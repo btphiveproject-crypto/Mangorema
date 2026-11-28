@@ -42,11 +42,18 @@ import {
   SubmittedSite,
   DirectChat,
   DirectChatMessage,
+  IdentityVerification,
+  AccountType,
+  StoreVisit,
+  StoreVisitSource,
+  ListingLike,
+  StoreOffer,
 } from './types';
 import type { ProfileSubTab } from './components/views/ProfileView';
 import type { SiteContributionDraftInput } from './components/SiteContributionsSection';
 import type { SubmittedSiteDraftInput } from './components/SubmitSiteSection';
 import type { ChatRecipientTarget } from './components/PrivateChatSection';
+import type { SubmitIdentityDraftInput } from './components/ProfileVerificationModal';
 import { useLanguage } from './contexts/LanguageContext';
 import { useCart } from './contexts/CartContext';
 import { TRANSLATIONS } from './i18n/translations';
@@ -73,7 +80,23 @@ import { ExpeditionShareModal } from './components/ExpeditionShareModal';
 import { GoogleAuthHelpModal } from './components/GoogleAuthHelpModal';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceModeBar } from './components/WorkspaceModeBar';
-import { proProfileToExpertGuide } from './data/partnerSpecialties';
+import {
+  AccessIdentificationScreen,
+  type IdentificationStarterDraft,
+} from './components/AccessIdentificationScreen';
+import {
+  accountTypeToWorkspaceMode,
+  getAccountTypeLabel,
+  getAccountTypeMeta,
+  getAccountTypeShortLabel,
+} from './data/accountTypes';
+import {
+  localizeEcoChallenge,
+  localizeEvent,
+  localizeGabonLandscape,
+  localizeShuttle,
+} from './i18n/catalogTranslations';
+import { proProfileToExpertGuide, PRO_SPECIALTIES } from './data/partnerSpecialties';
 import {
   GABON_LANDSCAPES,
   LandscapePreference,
@@ -118,6 +141,12 @@ const CommunityHubModal = React.lazy(() =>
 const VendorPortalModal = React.lazy(() =>
   import('./components/VendorPortalModal').then((m) => ({ default: m.VendorPortalModal }))
 );
+const ProfileVerificationModal = React.lazy(() =>
+  import('./components/ProfileVerificationModal').then((m) => ({ default: m.ProfileVerificationModal }))
+);
+const StoreModerationModal = React.lazy(() =>
+  import('./components/store/StoreModerationModal').then((m) => ({ default: m.StoreModerationModal }))
+);
 import { WifiOff, CheckCircle2, BellRing, X, ArrowRight } from 'lucide-react';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { getStoredNotifications, checkDueNotifications } from './utils/notificationService';
@@ -144,6 +173,7 @@ import {
   logoutUser,
   loadOrCreateUserProfile,
   updateUserProfileFields,
+  updateUserAccountType,
   saveBookingToFirestore,
   subscribeUserBookings,
   saveIncidentToFirestore,
@@ -172,8 +202,11 @@ import {
   saveMarketplaceOrderToFirestore,
   updateMarketplaceOrderStatusInFirestore,
   subscribeUserMarketplaceOrders,
+  uploadVendorListingPhoto,
   saveVendorListingToFirestore,
+  updateVendorListingStockOrStatusInFirestore,
   updateVendorListingInFirestore,
+  moderateVendorListingInFirestore,
   deleteVendorListingFromFirestore,
   subscribeVendorListings,
   saveProProfileToFirestore,
@@ -199,6 +232,23 @@ import {
   sendDirectChatMessage,
   deleteDirectChatMessage,
   subscribeUserDirectChats,
+  uploadIdentityDocumentPhoto,
+  requestPhoneVerificationOtp,
+  confirmPhoneVerificationOtp,
+  savePhoneVerifiedStatus,
+  submitIdentityVerification,
+  subscribeMyIdentityVerification,
+  subscribeAllIdentityVerifications,
+  reviewIdentityVerification,
+  recordStoreVisitToFirestore,
+  subscribeStoreVisitsForOwner,
+  toggleListingLikeInFirestore,
+  subscribeListingLikesForStoreOwner,
+  subscribeMyListingLikes,
+  createStoreOfferInFirestore,
+  updateStoreOfferStatusInFirestore,
+  subscribeStoreOffersForOwner,
+  subscribeMyReceivedStoreOffers,
 } from './firebase';
 import { getGuestOrderControlToken } from './utils/guestOrderTokens';
 import {
@@ -217,8 +267,8 @@ import {
 
 export default function App() {
   const isOnline = useOnlineStatus();
-  const { lang, t } = useLanguage();
-  const { addEventToCart, setIsCartOpen } = useCart();
+  const { lang, locale, t, tr } = useLanguage();
+  const { addEventToCart, addProductToCart, addRentalToCart, setIsCartOpen } = useCart();
 
   // Theme & Time-of-Day Automatic Mode State
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => getStoredThemeMode());
@@ -266,10 +316,28 @@ export default function App() {
   }, [themeMode, themeSchedule]);
 
   // Core Data States
+  const getStoredAccountType = (): AccountType => {
+    try {
+      const saved = localStorage.getItem('mangorema_account_type_v1');
+      if (saved === 'COMMERCE' || saved === 'PROFESSION_GUIDE' || saved === 'PARTICULIER') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 'PARTICULIER';
+  };
+
+  const selectedAccountTypeRef = React.useRef<AccountType>(getStoredAccountType());
+  const pendingIdentificationDraftRef = React.useRef<IdentificationStarterDraft | null>(null);
+
   const [events] = useState<ExpeditionEvent[]>(INITIAL_EVENTS);
   const [shuttles, setShuttles] = useState<ShuttleService[]>(INITIAL_SHUTTLES);
   const [incidents, setIncidents] = useState<SafetyIncident[]>(INITIAL_INCIDENTS);
-  const [user, setUser] = useState<UserProfile>(INITIAL_USER);
+  const [user, setUser] = useState<UserProfile>(() => ({
+    ...INITIAL_USER,
+    accountType: selectedAccountTypeRef.current,
+  }));
   const [bookings, setBookings] = useState<Booking[]>([
     {
       id: 'bk-default-1',
@@ -319,10 +387,20 @@ export default function App() {
   const [selectedExpertForBooking, setSelectedExpertForBooking] = useState<ExpertGuide | null>(null);
   const [isRentalModalOpen, setIsRentalModalOpen] = useState(false);
   const [isOfflineMapsModalOpen, setIsOfflineMapsModalOpen] = useState(false);
+  const [myIdentityVerification, setMyIdentityVerification] = useState<IdentityVerification | null>(null);
+  const [allIdentityVerifications, setAllIdentityVerifications] = useState<IdentityVerification[]>([]);
+  const [isVerificationModalOpen, setIsVerificationModalOpen] = useState(false);
+  const [isStoreModerationModalOpen, setIsStoreModerationModalOpen] = useState(false);
   const [marketplaceOrders, setMarketplaceOrders] = useState<MarketplaceOrder[]>([]);
   const [vendorListings, setVendorListings] = useState<VendorListing[]>([]);
   const [liveStockMap, setLiveStockMap] = useState<Record<string, number>>({});
   const [vendorOrders, setVendorOrders] = useState<VendorOrderFulfillment[]>([]);
+  const [storeVisits, setStoreVisits] = useState<StoreVisit[]>([]);
+  const [storeListingLikes, setStoreListingLikes] = useState<ListingLike[]>([]);
+  const [myListingLikes, setMyListingLikes] = useState<ListingLike[]>([]);
+  const [storeOffers, setStoreOffers] = useState<StoreOffer[]>([]);
+  const [myReceivedStoreOffers, setMyReceivedStoreOffers] = useState<StoreOffer[]>([]);
+  const storeVisitThrottleRef = React.useRef<Map<string, number>>(new Map());
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => getOfflineQueue().length);
   const [proProfiles, setProProfiles] = useState<ProfessionalProfile[]>(() => {
     try {
@@ -424,12 +502,16 @@ export default function App() {
       if (redirectedUser) {
         setGoogleAuthIssue(null);
         showToast(
-          'Connexion Google Réussie',
-          `Bienvenue ${redirectedUser.displayName || redirectedUser.email} ! Données synchronisées.`
+          tr('Connexion Google Réussie', 'Google Sign-In Successful', 'تم تسجيل الدخول عبر Google بنجاح'),
+          tr(
+            `Bienvenue ${redirectedUser.displayName || redirectedUser.email} ! Données synchronisées.`,
+            `Welcome ${redirectedUser.displayName || redirectedUser.email}! Data synced.`,
+            `مرحبًا ${redirectedUser.displayName || redirectedUser.email}! تمت مزامنة البيانات.`
+          )
         );
       } else if (error) {
         setGoogleAuthIssue(error.info);
-        showToast('Connexion Google', error.message);
+        showToast(tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'), error.message);
       }
     });
 
@@ -450,6 +532,13 @@ export default function App() {
     let unsubSiteContributions: (() => void) | null = null;
     let unsubSubmittedSites: (() => void) | null = null;
     let unsubDirectChats: (() => void) | null = null;
+    let unsubMyKyc: (() => void) | null = null;
+    let unsubAllKyc: (() => void) | null = null;
+    let unsubStoreVisits: (() => void) | null = null;
+    let unsubStoreLikes: (() => void) | null = null;
+    let unsubMyLikes: (() => void) | null = null;
+    let unsubStoreOffers: (() => void) | null = null;
+    let unsubMyReceivedOffers: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       if (unsubBookings) {
@@ -520,9 +609,44 @@ export default function App() {
         unsubDirectChats();
         unsubDirectChats = null;
       }
+      if (unsubMyKyc) {
+        unsubMyKyc();
+        unsubMyKyc = null;
+      }
+      if (unsubAllKyc) {
+        unsubAllKyc();
+        unsubAllKyc = null;
+      }
+      if (unsubStoreVisits) {
+        unsubStoreVisits();
+        unsubStoreVisits = null;
+      }
+      if (unsubStoreLikes) {
+        unsubStoreLikes();
+        unsubStoreLikes = null;
+      }
+      if (unsubMyLikes) {
+        unsubMyLikes();
+        unsubMyLikes = null;
+      }
+      if (unsubStoreOffers) {
+        unsubStoreOffers();
+        unsubStoreOffers = null;
+      }
+      if (unsubMyReceivedOffers) {
+        unsubMyReceivedOffers();
+        unsubMyReceivedOffers = null;
+      }
 
       if (!fbUser) {
         clearGoogleAccessToken();
+        setMyIdentityVerification(null);
+        setAllIdentityVerifications([]);
+        setStoreVisits([]);
+        setStoreListingLikes([]);
+        setMyListingLikes([]);
+        setStoreOffers([]);
+        setMyReceivedStoreOffers([]);
       }
 
       setFirebaseUser(fbUser);
@@ -530,8 +654,37 @@ export default function App() {
 
       if (fbUser && fbUser.emailVerified) {
         try {
-          const syncedProfile = await loadOrCreateUserProfile(fbUser, INITIAL_USER);
-          setUser(syncedProfile);
+          const fallbackWithAccountType: UserProfile = {
+            ...INITIAL_USER,
+            accountType: selectedAccountTypeRef.current,
+          };
+          const syncedProfile = await loadOrCreateUserProfile(fbUser, fallbackWithAccountType);
+          const resolvedType: AccountType = syncedProfile.accountType || selectedAccountTypeRef.current;
+          selectedAccountTypeRef.current = resolvedType;
+          try {
+            localStorage.setItem('mangorema_account_type_v1', resolvedType);
+          } catch {
+            // Ignore storage errors
+          }
+
+          let pendingDraft = pendingIdentificationDraftRef.current;
+          if (!pendingDraft) {
+            try {
+              const rawDraft = sessionStorage.getItem('mangorema_pending_id_draft_v1');
+              if (rawDraft) {
+                pendingDraft = JSON.parse(rawDraft) as IdentificationStarterDraft;
+              }
+            } catch {
+              pendingDraft = null;
+            }
+          }
+
+          if (pendingDraft) {
+            pendingIdentificationDraftRef.current = null;
+            await applyIdentificationDraft(pendingDraft, fbUser, syncedProfile);
+          } else {
+            setUser(syncedProfile);
+          }
 
           unsubBookings = subscribeUserBookings(
             fbUser.uid,
@@ -625,8 +778,11 @@ export default function App() {
                 void getCurrentIdToken().then((idToken) => {
                   if (!idToken) return;
                   cloudListings.forEach((l) => {
-                    if (
+                    const isAllowedForCatalog =
                       l.status === 'ACTIVE' &&
+                      (l.listingKind === 'activity' || l.moderationStatus === 'APPROVED');
+                    if (
+                      isAllowedForCatalog &&
                       (l.ownerUserId === fbUser.uid || fbUser.email === 'stephaneakagah@gmail.com')
                     ) {
                       fetch('/api/payments/register-listing', {
@@ -646,6 +802,7 @@ export default function App() {
                           storeId: l.storeId,
                           storeName: l.storeName,
                           deliveryAvailable: l.deliveryAvailable,
+                          moderationStatus: l.moderationStatus,
                         }),
                       }).catch(() => {});
                     }
@@ -706,6 +863,90 @@ export default function App() {
             },
             (err) => console.error('Firestore direct chats sync error:', err)
           );
+
+          unsubMyKyc = subscribeMyIdentityVerification(
+            fbUser.uid,
+            (dossier) => {
+              setMyIdentityVerification(dossier);
+              if (dossier) {
+                setUser((prev) => ({
+                  ...prev,
+                  phoneVerified: prev.phoneVerified || dossier.phoneVerified,
+                  identityVerified: dossier.status === 'VERIFIED',
+                  verificationStatus: dossier.status,
+                }));
+              }
+            },
+            (err) => console.error('Firestore KYC sync error:', err)
+          );
+
+          if (fbUser.email === 'stephaneakagah@gmail.com') {
+            unsubAllKyc = subscribeAllIdentityVerifications(
+              (list) => {
+                setAllIdentityVerifications(list);
+              },
+              (err) => console.error('Firestore admin KYC list error:', err)
+            );
+          } else {
+            setAllIdentityVerifications([]);
+          }
+
+          unsubStoreVisits = subscribeStoreVisitsForOwner(
+            fbUser.uid,
+            (visits) => setStoreVisits(visits),
+            (err) => console.error('Firestore store visits sync error:', err)
+          );
+
+          unsubStoreLikes = subscribeListingLikesForStoreOwner(
+            fbUser.uid,
+            (likes) => setStoreListingLikes(likes),
+            (err) => console.error('Firestore store likes sync error:', err)
+          );
+
+          unsubMyLikes = subscribeMyListingLikes(
+            fbUser.uid,
+            (likes) => setMyListingLikes(likes),
+            (err) => console.error('Firestore my likes sync error:', err)
+          );
+
+          unsubStoreOffers = subscribeStoreOffersForOwner(
+            fbUser.uid,
+            (offers) => {
+              setStoreOffers(offers);
+              if (fbUser.emailVerified) {
+                void getCurrentIdToken().then((idToken) => {
+                  if (!idToken) return;
+                  offers.forEach((offer) => {
+                    if (offer.status === 'ACTIVE' && offer.expiresAtMs > Date.now()) {
+                      fetch('/api/payments/register-offer', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${idToken}`,
+                        },
+                        body: JSON.stringify({
+                          id: offer.id,
+                          listingId: offer.listingId,
+                          recipientUserId: offer.recipientUserId,
+                          offerPrice: offer.offerPrice,
+                          discountPercent: offer.discountPercent,
+                          status: offer.status,
+                          expiresAtMs: offer.expiresAtMs,
+                        }),
+                      }).catch(() => {});
+                    }
+                  });
+                });
+              }
+            },
+            (err) => console.error('Firestore store offers sync error:', err)
+          );
+
+          unsubMyReceivedOffers = subscribeMyReceivedStoreOffers(
+            fbUser.uid,
+            (offers) => setMyReceivedStoreOffers(offers),
+            (err) => console.error('Firestore received offers sync error:', err)
+          );
         } catch (err) {
           console.error('Erreur chargement profil Firestore:', err);
         }
@@ -731,6 +972,13 @@ export default function App() {
       if (unsubSiteContributions) unsubSiteContributions();
       if (unsubSubmittedSites) unsubSubmittedSites();
       if (unsubDirectChats) unsubDirectChats();
+      if (unsubMyKyc) unsubMyKyc();
+      if (unsubAllKyc) unsubAllKyc();
+      if (unsubStoreVisits) unsubStoreVisits();
+      if (unsubStoreLikes) unsubStoreLikes();
+      if (unsubMyLikes) unsubMyLikes();
+      if (unsubStoreOffers) unsubStoreOffers();
+      if (unsubMyReceivedOffers) unsubMyReceivedOffers();
     };
   }, []);
 
@@ -741,24 +989,41 @@ export default function App() {
       const signedIn = await signInWithGoogle();
       if (signedIn) {
         showToast(
-          'Connexion Google Réussie',
-          `Bienvenue ${signedIn.displayName || signedIn.email} ! Données synchronisées.`
+          tr('Connexion Google Réussie', 'Google Sign-In Successful', 'تم تسجيل الدخول عبر Google بنجاح'),
+          tr(
+            `Bienvenue ${signedIn.displayName || signedIn.email} ! Données synchronisées.`,
+            `Welcome ${signedIn.displayName || signedIn.email}! Data synced.`,
+            `مرحبًا ${signedIn.displayName || signedIn.email}! تمت مزامنة البيانات.`
+          )
         );
       } else {
-        showToast('Connexion Google', 'Redirection vers Google en cours pour validation...');
+        showToast(
+          tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'),
+          tr(
+            'Redirection vers Google en cours pour validation...',
+            'Redirecting to Google for verification...',
+            'جارٍ إعادة التوجيه إلى Google للتحقق...'
+          )
+        );
       }
     } catch (err: unknown) {
       if (err instanceof GoogleAuthDiagnosticError) {
         const code = err.info.code;
         if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-          showToast('Connexion Google', err.message);
+          showToast(tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'), err.message);
         } else {
           setGoogleAuthIssue(err.info);
-          showToast('Connexion Google impossible', err.message);
+          showToast(
+            tr('Connexion Google impossible', 'Google Sign-In Unavailable', 'تعذر تسجيل الدخول عبر Google'),
+            err.message
+          );
         }
       } else {
-        const msg = err instanceof Error ? err.message : 'Connexion annulée.';
-        showToast('Connexion Google', msg);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : tr('Connexion annulée.', 'Sign-in cancelled.', 'تم إلغاء تسجيل الدخول.');
+        showToast(tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'), msg);
       }
     } finally {
       setIsAuthLoading(false);
@@ -772,10 +1037,17 @@ export default function App() {
     } catch (err: unknown) {
       if (err instanceof GoogleAuthDiagnosticError) {
         setGoogleAuthIssue(err.info);
-        showToast('Connexion Google', err.message);
+        showToast(tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'), err.message);
       } else {
-        const msg = err instanceof Error ? err.message : 'Impossible de lancer la redirection Google.';
-        showToast('Connexion Google', msg);
+        const msg =
+          err instanceof Error
+            ? err.message
+            : tr(
+                'Impossible de lancer la redirection Google.',
+                'Unable to launch Google redirect.',
+                'تعذر بدء إعادة التوجيه إلى Google.'
+              );
+        showToast(tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google'), msg);
       }
       setIsAuthLoading(false);
     }
@@ -783,8 +1055,14 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
+      pendingIdentificationDraftRef.current = null;
+      try {
+        sessionStorage.removeItem('mangorema_pending_id_draft_v1');
+      } catch {
+        // Ignore storage errors
+      }
       await logoutUser();
-      setUser(INITIAL_USER);
+      setUser({ ...INITIAL_USER, accountType: selectedAccountTypeRef.current });
       setIncidents(INITIAL_INCIDENTS);
       setReviews(INITIAL_EXPEDITION_REVIEWS);
       setEcoChallenges([]);
@@ -799,11 +1077,23 @@ export default function App() {
       setSiteContributions([]);
       setSubmittedSites([]);
       setDirectChats([]);
+      setMyIdentityVerification(null);
+      setAllIdentityVerifications([]);
       setInitialChatRecipient(null);
-      showToast('Déconnecté', 'Session Google fermée. Vos données restent sauvegardées sur Firestore.');
+      showToast(
+        tr('Déconnecté', 'Signed Out', 'تم تسجيل الخروج'),
+        tr(
+          'Session Google fermée. Vos données restent sauvegardées sur Firestore.',
+          'Google session closed. Your data remains safely stored in Firestore.',
+          'تم إنهاء جلسة Google. تبقى بياناتك محفوظة في Firestore.'
+        )
+      );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur lors de la déconnexion.';
-      showToast('Erreur Déconnexion', msg);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tr('Erreur lors de la déconnexion.', 'Error while signing out.', 'حدث خطأ أثناء تسجيل الخروج.');
+      showToast(tr('Erreur Déconnexion', 'Sign-Out Error', 'خطأ في تسجيل الخروج'), msg);
     }
   };
 
@@ -822,10 +1112,16 @@ export default function App() {
     elevationM?: number;
   }) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour publier une activité.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour publier une activité.',
+          'Please sign in with Google to publish an activity.',
+          'يرجى تسجيل الدخول عبر Google لنشر نشاط.'
+        )
+      );
     }
     const activityId = `act-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const createdAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -845,12 +1141,26 @@ export default function App() {
       elevationM: payload.elevationM,
       createdAtLabel,
     });
-    showToast('Activité Publiée !', 'Votre sortie est désormais visible et ouverte aux commentaires.');
+    showToast(
+      tr('Activité Publiée !', 'Activity Published!', 'تم نشر النشاط!'),
+      tr(
+        'Votre sortie est désormais visible et ouverte aux commentaires.',
+        'Your outing is now live and open for comments.',
+        'أصبحت رحلتك مرئية الآن ومفتوحة للتعليقات.'
+      )
+    );
   };
 
   const handleDeleteCommunityActivity = async (activityId: string) => {
     await deleteCommunityActivity(activityId);
-    showToast('Activité Supprimée', 'Votre publication a été retirée du fil communautaire.');
+    showToast(
+      tr('Activité Supprimée', 'Activity Deleted', 'تم حذف النشاط'),
+      tr(
+        'Votre publication a été retirée du fil communautaire.',
+        'Your post has been removed from the community feed.',
+        'تمت إزالة منشورك من موجز المجتمع.'
+      )
+    );
   };
 
   const handleSendCommunityChatMessage = async (payload: {
@@ -858,10 +1168,16 @@ export default function App() {
     text: string;
   }): Promise<CommunityChatMessage> => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour envoyer un message.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour envoyer un message.',
+          'Please sign in with Google to send a message.',
+          'يرجى تسجيل الدخول عبر Google لإرسال رسالة.'
+        )
+      );
     }
     const messageId = `msg-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const createdAtLabel = new Date().toLocaleTimeString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -892,10 +1208,16 @@ export default function App() {
     photoUrl?: string;
   }) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour publier un avis sur Firestore.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour publier un avis sur Firestore.',
+          'Please sign in with Google to post a review.',
+          'يرجى تسجيل الدخول عبر Google لنشر تقييم.'
+        )
+      );
     }
     const reviewId = `rev-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const createdAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -912,12 +1234,26 @@ export default function App() {
       createdAtLabel,
     });
 
-    showToast('Avis Publié !', 'Votre note et votre commentaire ont été synchronisés avec Firestore.');
+    showToast(
+      tr('Avis Publié !', 'Review Published!', 'تم نشر التقييم!'),
+      tr(
+        'Votre note et votre commentaire ont été synchronisés avec Firestore.',
+        'Your rating and review have been saved.',
+        'تمت مزامنة تقييمك وتعليقك بنجاح.'
+      )
+    );
   };
 
   const handleDeleteExpeditionReview = async (reviewId: string) => {
     await deleteExpeditionReviewFromFirestore(reviewId);
-    showToast('Avis Supprimé', 'Votre commentaire a été retiré de Firestore.');
+    showToast(
+      tr('Avis Supprimé', 'Review Deleted', 'تم حذف التقييم'),
+      tr(
+        'Votre commentaire a été retiré de Firestore.',
+        'Your review has been removed.',
+        'تمت إزالة تعليقك.'
+      )
+    );
   };
 
   const handleCompleteEcoChallenge = async (payload: {
@@ -927,10 +1263,16 @@ export default function App() {
     proofStoragePath?: string;
   }) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour valider ce défi sur Firestore.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour valider ce défi sur Firestore.',
+          'Please sign in with Google to validate this challenge.',
+          'يرجى تسجيل الدخول عبر Google لتأكيد هذا التحدي.'
+        )
+      );
     }
 
-    const completedAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const completedAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -968,17 +1310,36 @@ export default function App() {
       zeroWasteExpeditionsCount: progress.zeroWasteExpeditionsCount,
       unlockedBadgeIds: progress.unlockedBadgeIds,
     }));
+    const localizedChallenge = localizeEcoChallenge(payload.challenge, lang);
     showToast(
-      `Badge Débloqué : ${payload.challenge.badge.name}`,
+      tr(
+        `Badge Débloqué : ${localizedChallenge.badge.name}`,
+        `Badge Unlocked: ${localizedChallenge.badge.name}`,
+        `تم فتح الشارة: ${localizedChallenge.badge.name}`
+      ),
       payload.proofPhotoUrl
-        ? `+${payload.challenge.ecoPoints} pts éco + preuve photo synchronisés sur Firebase.`
-        : `+${payload.challenge.ecoPoints} pts éco synchronisés avec votre profil Firebase.`
+        ? tr(
+            `+${payload.challenge.ecoPoints} pts éco + preuve photo synchronisés sur Firebase.`,
+            `+${payload.challenge.ecoPoints} eco pts + photo proof synced to Firebase.`,
+            `+${payload.challenge.ecoPoints} نقطة بيئية + إثبات الصورة تمت مزامنتها.`
+          )
+        : tr(
+            `+${payload.challenge.ecoPoints} pts éco synchronisés avec votre profil Firebase.`,
+            `+${payload.challenge.ecoPoints} eco pts synced with your Firebase profile.`,
+            `+${payload.challenge.ecoPoints} نقطة بيئية تمت مزامنتها مع ملفك.`
+          )
     );
   };
 
   const handleRemoveEcoChallenge = async (challengeId: string) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour modifier vos défis.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour modifier vos défis.',
+          'Please sign in with Google to edit your challenges.',
+          'يرجى تسجيل الدخول عبر Google لتعديل تحدياتك.'
+        )
+      );
     }
 
     const target = ecoChallenges.find((c) => c.id === challengeId);
@@ -997,7 +1358,14 @@ export default function App() {
       zeroWasteExpeditionsCount: progress.zeroWasteExpeditionsCount,
       unlockedBadgeIds: progress.unlockedBadgeIds,
     }));
-    showToast('Défi Retiré', 'Validation Zéro Déchet supprimée de votre profil Firestore.');
+    showToast(
+      tr('Défi Retiré', 'Challenge Removed', 'تمت إزالة التحدي'),
+      tr(
+        'Validation Zéro Déchet supprimée de votre profil Firestore.',
+        'Zero-Waste validation removed from your profile.',
+        'تمت إزالة تأكيد صفر نفايات من ملفك.'
+      )
+    );
   };
 
   const handleAddEcoLog = async (
@@ -1026,59 +1394,137 @@ export default function App() {
         },
       });
       setOfflineQueueCount(getOfflineQueue().length);
-      showToast('Observation Hors-Ligne', `"${entry.speciesName}" sera synchronisée dès le retour du réseau.`);
+      showToast(
+        tr('Observation Hors-Ligne', 'Offline Observation', 'رصد دون اتصال'),
+        tr(
+          `"${entry.speciesName}" sera synchronisée dès le retour du réseau.`,
+          `"${entry.speciesName}" will sync automatically once back online.`,
+          `ستتم مزامنة "${entry.speciesName}" فور عودة الاتصال.`
+        )
+      );
       return;
     }
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour enregistrer une observation.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour enregistrer une observation.',
+          'Please sign in with Google to save an observation.',
+          'يرجى تسجيل الدخول عبر Google لحفظ الملاحظة.'
+        )
+      );
     }
     const logId = `ecolog-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     await saveEcoLogToFirestore(firebaseUser.uid, {
       ...entry,
       id: logId,
     });
-    showToast('Observation Enregistrée', `"${entry.speciesName}" ajoutée à votre Carnet Éco-Log.`);
+    showToast(
+      tr('Observation Enregistrée', 'Observation Saved', 'تم حفظ الملاحظة'),
+      tr(
+        `"${entry.speciesName}" ajoutée à votre Carnet Éco-Log.`,
+        `"${entry.speciesName}" added to your Eco-Logbook.`,
+        `تمت إضافة "${entry.speciesName}" إلى سجل الطبيعة.`
+      )
+    );
   };
 
   const handleUpdateEcoLog = async (entry: EcoLogEntry) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour modifier cette observation.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour modifier cette observation.',
+          'Please sign in with Google to update this observation.',
+          'يرجى تسجيل الدخول عبر Google لتعديل هذه الملاحظة.'
+        )
+      );
     }
     await updateEcoLogInFirestore(firebaseUser.uid, entry);
-    showToast('Carnet Mis à Jour', `"${entry.speciesName}" actualisée sur Firestore.`);
+    showToast(
+      tr('Carnet Mis à Jour', 'Logbook Updated', 'تم تحديث السجل'),
+      tr(
+        `"${entry.speciesName}" actualisée sur Firestore.`,
+        `"${entry.speciesName}" updated in Firestore.`,
+        `تم تحديث "${entry.speciesName}".`
+      )
+    );
   };
 
   const handleDeleteEcoLog = async (logId: string) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour supprimer cette observation.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour supprimer cette observation.',
+          'Please sign in with Google to delete this observation.',
+          'يرجى تسجيل الدخول عبر Google لحذف هذه الملاحظة.'
+        )
+      );
     }
     await deleteEcoLogFromFirestore(firebaseUser.uid, logId);
-    showToast('Observation Supprimée', 'Entrée retirée de votre Carnet Éco-Log.');
+    showToast(
+      tr('Observation Supprimée', 'Observation Deleted', 'تم حذف الملاحظة'),
+      tr(
+        'Entrée retirée de votre Carnet Éco-Log.',
+        'Entry removed from your Eco-Logbook.',
+        'تمت إزالة الإدخال من سجل الطبيعة.'
+      )
+    );
   };
 
   const handleSaveTrustedContact = async (
     contact: Omit<TrustedContact, 'id' | 'userId' | 'createdAtMs'>
   ) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour synchroniser ce contact.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour synchroniser ce contact.',
+          'Please sign in with Google to sync this contact.',
+          'يرجى تسجيل الدخول عبر Google لمزامنة جهة الاتصال.'
+        )
+      );
     }
     await saveTrustedContactToFirestore(firebaseUser.uid, contact);
-    showToast('Proche Synchronisé', `${contact.displayName} enregistré(e) dans vos contacts de confiance.`);
+    showToast(
+      tr('Proche Synchronisé', 'Contact Synced', 'تمت مزامنة جهة الاتصال'),
+      tr(
+        `${contact.displayName} enregistré(e) dans vos contacts de confiance.`,
+        `${contact.displayName} saved in your trusted contacts.`,
+        `تم حفظ ${contact.displayName} ضمن جهات الاتصال الموثوقة.`
+      )
+    );
   };
 
   const handleUpdateTrustedContact = async (contact: TrustedContact) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour modifier ce contact.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour modifier ce contact.',
+          'Please sign in with Google to update this contact.',
+          'يرجى تسجيل الدخول عبر Google لتعديل جهة الاتصال.'
+        )
+      );
     }
     await updateTrustedContactPreferences(firebaseUser.uid, contact);
   };
 
   const handleDeleteTrustedContact = async (contactId: string) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour retirer ce contact.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour retirer ce contact.',
+          'Please sign in with Google to remove this contact.',
+          'يرجى تسجيل الدخول عبر Google لإزالة جهة الاتصال.'
+        )
+      );
     }
     await deleteTrustedContactFromFirestore(firebaseUser.uid, contactId);
-    showToast('Proche Retiré', 'Contact supprimé de votre liste Firestore.');
+    showToast(
+      tr('Proche Retiré', 'Contact Removed', 'تمت إزالة جهة الاتصال'),
+      tr(
+        'Contact supprimé de votre liste Firestore.',
+        'Contact removed from your trusted list.',
+        'تم حذف جهة الاتصال من قائمتك.'
+      )
+    );
   };
 
   // Tab, Landscape & Modals Navigation
@@ -1093,15 +1539,26 @@ export default function App() {
   const handleChangeLandscape = (pref: LandscapePreference) => {
     setLandscapePref(pref);
     saveLandscapePreference(pref);
-    const chosen =
+    const rawChosen =
       pref === 'auto'
         ? resolveLandscapeForContext('auto', workspaceMode, activeTab)
         : GABON_LANDSCAPES.find((l) => l.id === pref) || resolvedLandscape;
+    const chosen = localizeGabonLandscape(rawChosen, lang);
     showToast(
-      pref === 'auto' ? 'Ambiance Gabon Dynamique' : `Paysage : ${chosen.name}`,
       pref === 'auto'
-        ? 'Le décor naturel s’adapte automatiquement à chaque espace.'
-        : `${chosen.province} affiché en toile de fond.`
+        ? tr('Ambiance Gabon Dynamique', 'Dynamic Gabon Ambiance', 'أجواء الغابون التلقائية')
+        : `${tr('Paysage :', 'Landscape:', 'المنظر:')} ${chosen.name}`,
+      pref === 'auto'
+        ? tr(
+            'Le décor naturel s’adapte automatiquement à chaque espace.',
+            'The natural backdrop automatically adapts to each space.',
+            'تتكيّف الخلفية الطبيعية تلقائيًا مع كل مساحة.'
+          )
+        : tr(
+            `${chosen.province} affiché en toile de fond.`,
+            `${chosen.province} displayed as backdrop.`,
+            `تم عرض ${chosen.province} كخلفية.`
+          )
     );
   };
   const [selectedEventForCart, setSelectedEventForCart] = useState<ExpeditionEvent | null>(null);
@@ -1111,7 +1568,8 @@ export default function App() {
   const [isGPSTrackerOpen, setIsGPSTrackerOpen] = useState(false);
   const [isCapacitorGuideOpen, setIsCapacitorGuideOpen] = useState(false);
   const [isChecklistOpen, setIsChecklistOpen] = useState(false);
-  const [showSplash, setShowSplash] = useState(true); // Displays official logo screen when app opens
+  const [showSplash, setShowSplash] = useState(false); // Triggered via Presentation / Replay Onboarding
+  const [showIdentificationGate, setShowIdentificationGate] = useState(true);
 
   // Toast feedback
   const [toastMsg, setToastMsg] = useState<{ title: string; desc: string } | null>(null);
@@ -1126,10 +1584,20 @@ export default function App() {
     setThemeMode(nextMode);
     saveThemeMode(nextMode);
     showToast(
-      nextMode === 'dark' ? 'Mode Sombre Activé' : 'Mode Clair Activé',
       nextMode === 'dark'
-        ? 'Affichage sombre activé manuellement pour la lecture nocturne.'
-        : 'Affichage clair activé manuellement pour une lisibilité optimale en plein jour.'
+        ? tr('Mode Sombre Activé', 'Dark Mode Enabled', 'تم تفعيل الوضع الداكن')
+        : tr('Mode Clair Activé', 'Light Mode Enabled', 'تم تفعيل الوضع الفاتح'),
+      nextMode === 'dark'
+        ? tr(
+            'Affichage sombre activé manuellement pour la lecture nocturne.',
+            'Dark display manually enabled for night reading.',
+            'تم تفعيل العرض الداكن يدويًا للقراءة الليلية.'
+          )
+        : tr(
+            'Affichage clair activé manuellement pour une lisibilité optimale en plein jour.',
+            'Light display manually enabled for crisp daylight readability.',
+            'تم تفعيل العرض الفاتح يدويًا لوضوح مثالي في النهار.'
+          )
     );
   };
 
@@ -1139,13 +1607,23 @@ export default function App() {
     setClockTick(new Date());
     if (mode === 'auto') {
       showToast(
-        'Bascule Automatique Activée',
-        `Mode Clair dès ${formatHourLabel(themeSchedule.dayStartHour)} · Mode Sombre dès ${formatHourLabel(themeSchedule.nightStartHour)}.`
+        tr('Bascule Automatique Activée', 'Auto Schedule Enabled', 'تم تفعيل التبديل التلقائي'),
+        tr(
+          `Mode Clair dès ${formatHourLabel(themeSchedule.dayStartHour)} · Mode Sombre dès ${formatHourLabel(themeSchedule.nightStartHour)}.`,
+          `Light from ${formatHourLabel(themeSchedule.dayStartHour)} · Dark from ${formatHourLabel(themeSchedule.nightStartHour)}.`,
+          `فاتح من ${formatHourLabel(themeSchedule.dayStartHour)} · داكن من ${formatHourLabel(themeSchedule.nightStartHour)}.`
+        )
       );
     } else {
       showToast(
-        mode === 'dark' ? 'Mode Sombre Manuel' : 'Mode Clair Manuel',
-        'Votre préférence d’affichage a été enregistrée.'
+        mode === 'dark'
+          ? tr('Mode Sombre Manuel', 'Manual Dark Mode', 'الوضع الداكن اليدوي')
+          : tr('Mode Clair Manuel', 'Manual Light Mode', 'الوضع الفاتح اليدوي'),
+        tr(
+          'Votre préférence d’affichage a été enregistrée.',
+          'Your display preference has been saved.',
+          'تم حفظ تفضيل العرض الخاص بك.'
+        )
       );
     }
   };
@@ -1157,8 +1635,12 @@ export default function App() {
     saveThemeMode('auto');
     setClockTick(new Date());
     showToast(
-      'Horaires Automatiques Enregistrés',
-      `Clair à ${formatHourLabel(saved.dayStartHour)} · Sombre à ${formatHourLabel(saved.nightStartHour)}.`
+      tr('Horaires Automatiques Enregistrés', 'Auto Schedule Saved', 'تم حفظ المواعيد التلقائية'),
+      tr(
+        `Clair à ${formatHourLabel(saved.dayStartHour)} · Sombre à ${formatHourLabel(saved.nightStartHour)}.`,
+        `Light at ${formatHourLabel(saved.dayStartHour)} · Dark at ${formatHourLabel(saved.nightStartHour)}.`,
+        `فاتح عند ${formatHourLabel(saved.dayStartHour)} · داكن عند ${formatHourLabel(saved.nightStartHour)}.`
+      )
     );
   };
 
@@ -1169,7 +1651,14 @@ export default function App() {
         console.error('Erreur sauvegarde billet Firestore:', err)
       );
     }
-    showToast('Réservation Validée !', `Pass ${newBooking.refNumber} généré.`);
+    showToast(
+      tr('Réservation Validée !', 'Booking Confirmed!', 'تم تأكيد الحجز!'),
+      tr(
+        `Pass ${newBooking.refNumber} généré.`,
+        `Pass ${newBooking.refNumber} generated.`,
+        `تم إنشاء البطاقة ${newBooking.refNumber}.`
+      )
+    );
   };
 
   const handleBookShuttle = (shuttle: ShuttleService) => {
@@ -1179,22 +1668,23 @@ export default function App() {
       )
     );
 
+    const locShuttle = localizeShuttle(shuttle, lang);
     const ref = `MANG-NAV-${Math.floor(100000 + Math.random() * 900000)}`;
     const shuttleBooking: Booking = {
       id: `bk-shut-${Date.now()}`,
       refNumber: ref,
       eventId: shuttle.id,
-      eventTitle: `Navette ${shuttle.type} → ${shuttle.destination}`,
-      eventDate: `Départ ${shuttle.departureTime}`,
-      location: shuttle.departurePoint,
+      eventTitle: `${tr('Navette', 'Shuttle', 'حافلة')} ${locShuttle.type} → ${locShuttle.destination}`,
+      eventDate: `${tr('Départ', 'Departure', 'المغادرة')} ${shuttle.departureTime}`,
+      location: locShuttle.departurePoint,
       shuttleIncluded: true,
-      shuttleDetail: `${shuttle.model} (${shuttle.departureTime})`,
+      shuttleDetail: `${locShuttle.model} (${shuttle.departureTime})`,
       tentIncluded: false,
       guideIncluded: false,
       totalAmount: shuttle.price,
       paymentMethod: 'AIRTEL',
       payerPhone: user.phone,
-      timestamp: new Date().toLocaleDateString('fr-FR', {
+      timestamp: new Date().toLocaleDateString(locale, {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
@@ -1212,20 +1702,36 @@ export default function App() {
       );
     }
 
-    showToast('Navette Confirmée', `Place réservée (${shuttle.departurePoint}) · Pass ${ref} ajouté.`);
+    showToast(
+      tr('Navette Confirmée', 'Shuttle Confirmed', 'تم تأكيد الحافلة'),
+      tr(
+        `Place réservée (${locShuttle.departurePoint}) · Pass ${ref} ajouté.`,
+        `Seat reserved (${locShuttle.departurePoint}) · Pass ${ref} added.`,
+        `تم حجز المقعد (${locShuttle.departurePoint}) · أُضيفت التذكرة ${ref}.`
+      )
+    );
   };
 
   const handleAddIncident = (newInc: Omit<SafetyIncident, 'id' | 'reportedAt'>) => {
     const created: SafetyIncident = {
       ...newInc,
       id: `inc-${Date.now()}`,
-      reportedAt: isOnline ? "À l'instant" : 'En attente de réseau',
+      reportedAt: isOnline
+        ? tr("À l'instant", 'Just now', 'الآن')
+        : tr('En attente de réseau', 'Pending network', 'بانتظار الشبكة'),
     };
     setIncidents((prev) => [created, ...prev]);
     if (!isOnline) {
       enqueueOfflineAction({ kind: 'INCIDENT', payload: newInc });
       setOfflineQueueCount(getOfflineQueue().length);
-      showToast('Signalement Hors-Ligne', 'Enregistré localement, synchronisation auto dès retour réseau.');
+      showToast(
+        tr('Signalement Hors-Ligne', 'Offline Report', 'بلاغ دون اتصال'),
+        tr(
+          'Enregistré localement, synchronisation auto dès retour réseau.',
+          'Saved locally, auto-syncing once back online.',
+          'تم الحفظ محليًا، ستتم المزامنة تلقائيًا عند عودة الشبكة.'
+        )
+      );
       return;
     }
     if (firebaseUser && authReady) {
@@ -1233,7 +1739,14 @@ export default function App() {
         console.error('Erreur sauvegarde incident Firestore:', err)
       );
     }
-    showToast('Signalement Transmis', 'Alerte sentier partagée avec les écogardes ANPN.');
+    showToast(
+      tr('Signalement Transmis', 'Report Submitted', 'تم إرسال البلاغ'),
+      tr(
+        'Alerte sentier partagée avec les écogardes ANPN.',
+        'Trail alert shared with ANPN rangers.',
+        'تمت مشاركة تنبيه المسار مع حراس ANPN.'
+      )
+    );
   };
 
   const handleFinishGPSActivity = (stats: { km: number; ascent: number; durationSeconds: number }) => {
@@ -1251,7 +1764,14 @@ export default function App() {
       }
       return updated;
     });
-    showToast('Sortie Enregistrée', `+${stats.km} km ajoutés à vos statistiques.`);
+    showToast(
+      tr('Sortie Enregistrée', 'Outing Recorded', 'تم تسجيل الرحلة'),
+      tr(
+        `+${stats.km} km ajoutés à vos statistiques.`,
+        `+${stats.km} km added to your stats.`,
+        `تمت إضافة +${stats.km} كم إلى إحصائياتك.`
+      )
+    );
   };
 
   const handleSaveFavoritePhotos = (newFavoriteIds: string[], updatedPhotos: ExpeditionPhoto[]) => {
@@ -1268,7 +1788,14 @@ export default function App() {
       }
       return updated;
     });
-    showToast('Photos Coup de Cœur Mises à Jour', `${newFavoriteIds.length} photo(s) affichée(s) sur votre profil.`);
+    showToast(
+      tr('Photos Coup de Cœur Mises à Jour', 'Favorite Photos Updated', 'تم تحديث الصور المفضلة'),
+      tr(
+        `${newFavoriteIds.length} photo(s) affichée(s) sur votre profil.`,
+        `${newFavoriteIds.length} photo(s) displayed on your profile.`,
+        `يتم عرض ${newFavoriteIds.length} صورة في ملفك الشخصي.`
+      )
+    );
   };
 
   const handleSaveTopThreePhotos = (newTopThreeIds: string[], updatedPhotos?: ExpeditionPhoto[]) => {
@@ -1287,7 +1814,14 @@ export default function App() {
       }
       return updated;
     });
-    showToast('Top 3 Mis à Jour', 'Vos 3 photos d\'expéditions favorites sont affichées en tête de profil.');
+    showToast(
+      tr('Top 3 Mis à Jour', 'Top 3 Updated', 'تم تحديث أفضل 3 صور'),
+      tr(
+        'Vos 3 photos d\'expéditions favorites sont affichées en tête de profil.',
+        'Your top 3 expedition photos are now featured at the top of your profile.',
+        'يتم عرض أفضل 3 صور رحلات في أعلى ملفك الشخصي.'
+      )
+    );
   };
 
   const handleToggleFavoriteSinglePhoto = (photoId: string) => {
@@ -1341,6 +1875,7 @@ export default function App() {
   const handleUpdateProfileDetails = async (patch: {
     name: string;
     role: string;
+    accountType?: AccountType;
     phone: string;
     bio?: string;
     homeCity?: string;
@@ -1352,7 +1887,13 @@ export default function App() {
     let nextAvatar = user.avatar;
     if (patch.avatarBlob) {
       if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-        throw new Error('Connectez-vous avec Google pour téléverser une nouvelle photo de profil.');
+        throw new Error(
+          tr(
+            'Connectez-vous avec Google pour téléverser une nouvelle photo de profil.',
+            'Sign in with Google to upload a new profile photo.',
+            'سجّل الدخول عبر Google لرفع صورة ملف شخصي جديدة.'
+          )
+        );
       }
       const uploaded = await uploadProfileAvatarPhoto(
         firebaseUser.uid,
@@ -1362,10 +1903,12 @@ export default function App() {
       nextAvatar = uploaded.downloadUrl;
     }
 
+    const nextAccountType: AccountType = patch.accountType || user.accountType || 'PARTICULIER';
     const updatedProfile: UserProfile = {
       ...user,
       name: patch.name,
       role: patch.role,
+      accountType: nextAccountType,
       phone: patch.phone,
       bio: patch.bio,
       homeCity: patch.homeCity,
@@ -1374,11 +1917,223 @@ export default function App() {
       avatar: nextAvatar,
     };
 
+    selectedAccountTypeRef.current = nextAccountType;
+    try {
+      localStorage.setItem('mangorema_account_type_v1', nextAccountType);
+    } catch {
+      // Ignore storage errors
+    }
+
     setUser(updatedProfile);
     if (firebaseUser && firebaseUser.emailVerified && authReady) {
       await updateUserProfileFields(firebaseUser.uid, updatedProfile);
     }
-    showToast('Profil Mis à Jour', 'Vos informations et votre fiche publique sont enregistrées.');
+    if (patch.accountType && patch.accountType !== user.accountType) {
+      handleChangeWorkspaceMode(accountTypeToWorkspaceMode(patch.accountType));
+    }
+    showToast(
+      tr('Profil Mis à Jour', 'Profile Updated', 'تم تحديث الملف الشخصي'),
+      tr(
+        'Vos informations et votre fiche publique sont enregistrées.',
+        'Your details and public card have been saved.',
+        'تم حفظ معلوماتك وبطاقتك العامة.'
+      )
+    );
+  };
+
+  const handleRequestPhoneOtp = async (phone: string) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour vérifier votre numéro de téléphone.',
+          'Sign in with Google to verify your phone number.',
+          'سجّل الدخول عبر Google للتحقق من رقم هاتفك.'
+        )
+      );
+    }
+    return requestPhoneVerificationOtp(phone);
+  };
+
+  const handleConfirmPhoneOtp = async (phone: string, code: string) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour confirmer votre numéro.',
+          'Sign in with Google to confirm your phone number.',
+          'سجّل الدخول عبر Google لتأكيد رقمك.'
+        )
+      );
+    }
+    const res = await confirmPhoneVerificationOtp(phone, code);
+    await savePhoneVerifiedStatus(firebaseUser.uid, user.verificationStatus, res.verifiedPhone);
+    setUser((prev) => ({
+      ...prev,
+      phone: res.verifiedPhone,
+      phoneVerified: true,
+      verificationStatus:
+        prev.verificationStatus === 'VERIFIED' || prev.verificationStatus === 'PENDING_REVIEW'
+          ? prev.verificationStatus
+          : 'PHONE_VERIFIED',
+    }));
+    showToast(
+      tr('Téléphone Confirmé', 'Phone Verified', 'تم تأكيد الهاتف'),
+      tr(
+        `Numéro ${res.verifiedPhone} vérifié par SMS.`,
+        `Number ${res.verifiedPhone} verified via SMS.`,
+        `تم التحقق من الرقم ${res.verifiedPhone} عبر رسالة قصيرة.`
+      )
+    );
+    return res;
+  };
+
+  const handleSubmitIdentityDossier = async (input: SubmitIdentityDraftInput) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour soumettre votre dossier d’identité.',
+          'Sign in with Google to submit your identity verification dossier.',
+          'سجّل الدخول عبر Google لتقديم ملف التحقق من الهوية.'
+        )
+      );
+    }
+
+    let frontPhotoUrl = myIdentityVerification?.frontPhotoUrl;
+    let frontStoragePath = myIdentityVerification?.frontStoragePath;
+    if (input.frontBlob) {
+      const uploadedFront = await uploadIdentityDocumentPhoto(
+        firebaseUser.uid,
+        'front',
+        input.frontBlob,
+        (pct) =>
+          input.onUploadProgress?.(
+            tr('Recto document', 'Document front', 'أمام الوثيقة'),
+            pct
+          )
+      );
+      frontPhotoUrl = uploadedFront.downloadUrl;
+      frontStoragePath = uploadedFront.storagePath;
+    }
+
+    let backPhotoUrl = myIdentityVerification?.backPhotoUrl;
+    let backStoragePath = myIdentityVerification?.backStoragePath;
+    if (input.backBlob) {
+      const uploadedBack = await uploadIdentityDocumentPhoto(
+        firebaseUser.uid,
+        'back',
+        input.backBlob,
+        (pct) =>
+          input.onUploadProgress?.(
+            tr('Verso document', 'Document back', 'خلف الوثيقة'),
+            pct
+          )
+      );
+      backPhotoUrl = uploadedBack.downloadUrl;
+      backStoragePath = uploadedBack.storagePath;
+    }
+
+    let selfiePhotoUrl = myIdentityVerification?.selfiePhotoUrl;
+    let selfieStoragePath = myIdentityVerification?.selfieStoragePath;
+    if (input.selfieBlob) {
+      const uploadedSelfie = await uploadIdentityDocumentPhoto(
+        firebaseUser.uid,
+        'selfie',
+        input.selfieBlob,
+        (pct) =>
+          input.onUploadProgress?.(
+            tr('Selfie de contrôle', 'Verification selfie', 'صورة سيلفي للتحقق'),
+            pct
+          )
+      );
+      selfiePhotoUrl = uploadedSelfie.downloadUrl;
+      selfieStoragePath = uploadedSelfie.storagePath;
+    }
+
+    if (!frontPhotoUrl || !selfiePhotoUrl) {
+      throw new Error(
+        tr(
+          'Veuillez fournir la photo recto de votre pièce et votre selfie de confirmation.',
+          'Please provide the front photo of your ID and your confirmation selfie.',
+          'يرجى إرفاق صورة أمامية للوثيقة وصورة سيلفي للتأكيد.'
+        )
+      );
+    }
+
+    const submittedAtLabel = new Date().toLocaleString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const isPhoneVerified = Boolean(user.phoneVerified || myIdentityVerification?.phoneVerified);
+
+    await submitIdentityVerification(firebaseUser.uid, {
+      applicantName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      applicantEmail: firebaseUser.email || undefined,
+      documentType: input.documentType,
+      documentNumber: input.documentNumber,
+      fullNameOnId: input.fullNameOnId,
+      birthDate: input.birthDate,
+      nationality: input.nationality,
+      phoneNumber: input.phoneNumber,
+      phoneVerified: isPhoneVerified,
+      phoneVerifiedAtLabel: myIdentityVerification?.phoneVerifiedAtLabel,
+      frontPhotoUrl,
+      frontStoragePath,
+      backPhotoUrl,
+      backStoragePath,
+      selfiePhotoUrl,
+      selfieStoragePath,
+      submittedAtLabel,
+    });
+
+    setUser((prev) => ({
+      ...prev,
+      phone: input.phoneNumber,
+      verificationStatus: 'PENDING_REVIEW',
+    }));
+    showToast(
+      tr('Dossier Transmis', 'Dossier Submitted', 'تم إرسال الملف'),
+      tr(
+        'Votre confirmation d’identité est en attente de validation.',
+        'Your identity verification is awaiting review.',
+        'طلب التحقق من هويتك قيد المراجعة.'
+      )
+    );
+  };
+
+  const handleAdminReviewDossier = async (
+    targetUid: string,
+    decision: 'VERIFIED' | 'REJECTED',
+    rejectionReason?: string
+  ) => {
+    if (!firebaseUser?.email) {
+      throw new Error(
+        tr(
+          'Session administrateur requise.',
+          'Administrator session required.',
+          'مطلوب جلسة مشرف.'
+        )
+      );
+    }
+    await reviewIdentityVerification(firebaseUser.email, targetUid, decision, rejectionReason);
+    showToast(
+      decision === 'VERIFIED'
+        ? tr('Identité Validée', 'Identity Verified', 'تم التحقق من الهوية')
+        : tr('Dossier Refusé', 'Dossier Rejected', 'تم رفض الملف'),
+      decision === 'VERIFIED'
+        ? tr(
+            'Le profil explorateur dispose désormais du statut vérifié.',
+            'This explorer profile now holds verified status.',
+            'أصبح هذا الملف يحمل حالة موثّق الآن.'
+          )
+        : tr(
+            'Le motif de refus a été transmis au membre.',
+            'The rejection reason has been sent to the member.',
+            'تم إرسال سبب الرفض إلى العضو.'
+          )
+    );
   };
 
   const isFreeTier = user.subscription === 'Gratuit (0 F)';
@@ -1415,7 +2170,13 @@ export default function App() {
 
   const handlePublishSiteContribution = async (input: SiteContributionDraftInput) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Connectez-vous avec Google pour publier sur les sites du Gabon.');
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour publier sur les sites du Gabon.',
+          'Sign in with Google to post about Gabon sites.',
+          'سجّل الدخول عبر Google للنشر عن مواقع الغابون.'
+        )
+      );
     }
     const contributionId = `sc-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     let photoUrl: string | undefined;
@@ -1432,7 +2193,7 @@ export default function App() {
       storagePath = uploaded.storagePath;
     }
 
-    const createdAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',
@@ -1458,7 +2219,14 @@ export default function App() {
       siteContributions.filter((c) => c.userId === firebaseUser.uid).length + 1;
     void syncPublicExplorerProfile(firebaseUser.uid, user, newOwnCount).catch(() => undefined);
 
-    showToast('Contribution Publiée', `Partagée sur ${input.parkName}.`);
+    showToast(
+      tr('Contribution Publiée', 'Contribution Published', 'تم نشر المساهمة'),
+      tr(
+        `Partagée sur ${input.parkName}.`,
+        `Shared on ${input.parkName}.`,
+        `تمت المشاركة في ${input.parkName}.`
+      )
+    );
   };
 
   const handleDeleteSiteContribution = async (item: SiteContribution) => {
@@ -1469,12 +2237,25 @@ export default function App() {
       siteContributions.filter((c) => c.userId === firebaseUser.uid && c.id !== item.id).length
     );
     void syncPublicExplorerProfile(firebaseUser.uid, user, nextOwnCount).catch(() => undefined);
-    showToast('Contribution Supprimée', `"${item.title}" retirée du site.`);
+    showToast(
+      tr('Contribution Supprimée', 'Contribution Deleted', 'تم حذف المساهمة'),
+      tr(
+        `"${item.title}" retirée du site.`,
+        `"${item.title}" removed from the site.`,
+        `تمت إزالة "${item.title}" من الموقع.`
+      )
+    );
   };
 
   const handleSubmitNewSite = async (input: SubmittedSiteDraftInput) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Connectez-vous avec Google pour soumettre un nouveau site.');
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour soumettre un nouveau site.',
+          'Sign in with Google to submit a new site.',
+          'سجّل الدخول عبر Google لاقتراح موقع جديد.'
+        )
+      );
     }
     const siteId = `site-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     let photoUrl: string | undefined;
@@ -1491,7 +2272,7 @@ export default function App() {
       storagePath = uploaded.storagePath;
     }
 
-    const createdAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
@@ -1513,13 +2294,27 @@ export default function App() {
       createdAtLabel,
     });
 
-    showToast('Site Soumis', `"${input.siteName}" enregistré avec son type de site.`);
+    showToast(
+      tr('Site Soumis', 'Site Submitted', 'تم إرسال الموقع'),
+      tr(
+        `"${input.siteName}" enregistré avec son type de site.`,
+        `"${input.siteName}" saved with its site category.`,
+        `تم حفظ "${input.siteName}" مع نوع الموقع.`
+      )
+    );
   };
 
   const handleDeleteSubmittedSite = async (site: SubmittedSite) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
     await deleteSubmittedSiteFromFirestore(site.id, site.storagePath);
-    showToast('Site Supprimé', `"${site.siteName}" a été retiré.`);
+    showToast(
+      tr('Site Supprimé', 'Site Removed', 'تم حذف الموقع'),
+      tr(
+        `"${site.siteName}" a été retiré.`,
+        `"${site.siteName}" has been removed.`,
+        `تمت إزالة "${site.siteName}".`
+      )
+    );
   };
 
   const handleSendDirectChatMessage = async (params: {
@@ -1531,7 +2326,13 @@ export default function App() {
     onUploadProgress?: (pct: number) => void;
   }): Promise<string> => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Connectez-vous avec Google pour envoyer un message privé.');
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour envoyer un message privé.',
+          'Sign in with Google to send a private message.',
+          'سجّل الدخول عبر Google لإرسال رسالة خاصة.'
+        )
+      );
     }
 
     const chatId = buildDirectChatId(firebaseUser.uid, params.recipientUid);
@@ -1549,7 +2350,7 @@ export default function App() {
       storagePath = uploaded.storagePath;
     }
 
-    const createdAtLabel = new Date().toLocaleTimeString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleTimeString(locale, {
       hour: '2-digit',
       minute: '2-digit',
     });
@@ -1593,13 +2394,29 @@ export default function App() {
     if (firebaseUser && firebaseUser.emailVerified && authReady) {
       try {
         await saveMarketplaceOrderToFirestore(firebaseUser.uid, order);
+        const usedOfferIds = Array.from(
+          new Set(
+            order.items
+              .map((it) => it.meta?.offerId)
+              .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+          )
+        );
+        for (const usedOfferId of usedOfferIds) {
+          await updateStoreOfferStatusInFirestore(usedOfferId, 'ACCEPTED').catch(() => {});
+        }
       } catch (err) {
         console.error('Erreur sauvegarde commande unifiée Firestore:', err);
       }
     }
     showToast(
-      order.paymentStatus === 'PENDING' ? 'Transaction en attente' : 'Paiement Vérifié !',
-      `Commande ${order.refNumber} enregistrée (${order.grandTotalCharged.toLocaleString('fr-FR')} F).`
+      order.paymentStatus === 'PENDING'
+        ? tr('Transaction en attente', 'Pending Transaction', 'معاملة قيد الانتظار')
+        : tr('Paiement Vérifié !', 'Payment Verified!', 'تم التحقق من الدفع!'),
+      tr(
+        `Commande ${order.refNumber} enregistrée (${order.grandTotalCharged.toLocaleString(locale)} F).`,
+        `Order ${order.refNumber} recorded (${order.grandTotalCharged.toLocaleString(locale)} F).`,
+        `تم تسجيل الطلب ${order.refNumber} (${order.grandTotalCharged.toLocaleString(locale)} F).`
+      )
     );
   };
 
@@ -1618,7 +2435,10 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast('Validation USSD', data.error || 'Transaction introuvable.');
+      showToast(
+        tr('Validation USSD', 'USSD Validation', 'التحقق عبر USSD'),
+        data.error || tr('Transaction introuvable.', 'Transaction not found.', 'المعاملة غير موجودة.')
+      );
       return;
     }
     const updated: MarketplaceOrder = {
@@ -1633,7 +2453,14 @@ export default function App() {
         fulfillmentStatus: 'CONFIRMED',
       });
     }
-    showToast('Paiement Confirmé', `Commande ${order.refNumber} validée.`);
+    showToast(
+      tr('Paiement Confirmé', 'Payment Confirmed', 'تم تأكيد الدفع'),
+      tr(
+        `Commande ${order.refNumber} validée.`,
+        `Order ${order.refNumber} confirmed.`,
+        `تم اعتماد الطلب ${order.refNumber}.`
+      )
+    );
   };
 
   const handleUpdateOrderFulfillment = async (order: MarketplaceOrder, nextStatus: FulfillmentStatus) => {
@@ -1645,7 +2472,10 @@ export default function App() {
         fulfillmentStatus: nextStatus,
       });
     }
-    showToast('Statut Logistique Mis à Jour', `${order.refNumber} → ${nextStatus}`);
+    showToast(
+      tr('Statut Logistique Mis à Jour', 'Fulfillment Status Updated', 'تم تحديث حالة التجهيز'),
+      `${order.refNumber} → ${nextStatus}`
+    );
   };
 
   const handleRefundOrder = async (order: MarketplaceOrder, reason: string) => {
@@ -1672,7 +2502,15 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast('Remboursement', data.error || 'Impossible de traiter le remboursement.');
+      showToast(
+        tr('Remboursement', 'Refund', 'استرداد المبلغ'),
+        data.error ||
+          tr(
+            'Impossible de traiter le remboursement.',
+            'Unable to process refund.',
+            'تعذر معالجة الاسترداد.'
+          )
+      );
       return;
     }
     const updated: MarketplaceOrder = {
@@ -1692,7 +2530,14 @@ export default function App() {
       });
     }
     void refreshLiveStock();
-    showToast('Remboursement Effectué', `${(data.refundedAmount ?? order.grandTotalCharged).toLocaleString('fr-FR')} F recrédités.`);
+    showToast(
+      tr('Remboursement Effectué', 'Refund Completed', 'تم رد المبلغ'),
+      tr(
+        `${(data.refundedAmount ?? order.grandTotalCharged).toLocaleString(locale)} F recrédités.`,
+        `${(data.refundedAmount ?? order.grandTotalCharged).toLocaleString(locale)} F refunded.`,
+        `تمت إعادة ${(data.refundedAmount ?? order.grandTotalCharged).toLocaleString(locale)} F.`
+      )
+    );
   };
 
   const refreshLiveStock = async () => {
@@ -1732,7 +2577,14 @@ export default function App() {
   const handleUpdateVendorOrderStatus = async (orderId: string, nextStatus: FulfillmentStatus) => {
     const idToken = await getCurrentIdToken();
     if (!idToken) {
-      showToast('Session requise', 'Reconnectez Google pour mettre à jour ce statut.');
+      showToast(
+        tr('Session requise', 'Session Required', 'الجلسة مطلوبة'),
+        tr(
+          'Reconnectez Google pour mettre à jour ce statut.',
+          'Sign in again with Google to update this status.',
+          'أعد تسجيل الدخول عبر Google لتحديث هذه الحالة.'
+        )
+      );
       return;
     }
     const res = await fetch(`/api/vendor/orders/${encodeURIComponent(orderId)}/status`, {
@@ -1745,7 +2597,10 @@ export default function App() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast('Mise à jour commande', data.error || 'Action non autorisée.');
+      showToast(
+        tr('Mise à jour commande', 'Order Update', 'تحديث الطلب'),
+        data.error || tr('Action non autorisée.', 'Action not authorized.', 'إجراء غير مصرح به.')
+      );
       return;
     }
     setVendorOrders((prev) =>
@@ -1754,7 +2609,10 @@ export default function App() {
     setMarketplaceOrders((prev) =>
       prev.map((o) => (o.id === orderId ? { ...o, fulfillmentStatus: nextStatus } : o))
     );
-    showToast('Statut Commande Mis à Jour', `Statut → ${nextStatus}`);
+    showToast(
+      tr('Statut Commande Mis à Jour', 'Order Status Updated', 'تم تحديث حالة الطلب'),
+      `${tr('Statut', 'Status', 'الحالة')} → ${nextStatus}`
+    );
   };
 
   useEffect(() => {
@@ -1788,7 +2646,7 @@ export default function App() {
             await saveIncidentToFirestore(firebaseUser.uid, {
               ...item.payload,
               id: `inc-sync-${item.createdAtMs}`,
-              reportedAt: 'Synchronisé (hors-ligne)',
+              reportedAt: tr('Synchronisé (hors-ligne)', 'Synced (offline)', 'تمت المزامنة (دون اتصال)'),
             });
             removeOfflineQueueItem(item.id);
             syncedCount += 1;
@@ -1808,8 +2666,12 @@ export default function App() {
         setOfflineQueueCount(getOfflineQueue().length);
         if (syncedCount > 0) {
           showToast(
-            'Synchronisation Terrain Réussie',
-            `${syncedCount} donnée(s) hors-ligne transmise(s) au cloud.`
+            tr('Synchronisation Terrain Réussie', 'Field Sync Complete', 'نجحت المزامنة الميدانية'),
+            tr(
+              `${syncedCount} donnée(s) hors-ligne transmise(s) au cloud.`,
+              `${syncedCount} offline item(s) synced to the cloud.`,
+              `تم إرسال ${syncedCount} عناصر محفوظة دون اتصال إلى السحابة.`
+            )
           );
         }
       }
@@ -1830,12 +2692,229 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const applyIdentificationDraft = async (
+    draft: IdentificationStarterDraft,
+    signedInUser: User | null,
+    loadedBaseProfile?: UserProfile
+  ) => {
+    const meta = getAccountTypeMeta(draft.accountType);
+    const defaultRoleSet = new Set([
+      'Explorateur Rang 3 · Gabon',
+      'Explorateur Particulier',
+      'Commerce & Équipementier Outdoor',
+      'Guide & Professionnel Certifié',
+      'Écotouriste Gabon',
+    ]);
+
+    selectedAccountTypeRef.current = draft.accountType;
+    try {
+      localStorage.setItem('mangorema_account_type_v1', draft.accountType);
+      sessionStorage.removeItem('mangorema_pending_id_draft_v1');
+    } catch {
+      // Ignore storage errors
+    }
+
+    const base = loadedBaseProfile || user;
+    const nextRole =
+      base.role && !defaultRoleSet.has(base.role) && draft.accountType === base.accountType
+        ? base.role
+        : meta.defaultRoleFr;
+
+    const updatedProfile: UserProfile = {
+      ...base,
+      accountType: draft.accountType,
+      name: draft.displayName || base.name,
+      role: nextRole,
+      homeCity: draft.homeCity || base.homeCity || 'Libreville, Gabon',
+      favoritePark: draft.favoritePark || base.favoritePark,
+    };
+
+    setUser(updatedProfile);
+
+    if (signedInUser && signedInUser.emailVerified) {
+      try {
+        await updateUserProfileFields(signedInUser.uid, updatedProfile);
+      } catch {
+        await updateUserAccountType(signedInUser.uid, draft.accountType, nextRole).catch(
+          () => undefined
+        );
+      }
+
+      const existingStore = storeProfiles.find((s) => s.ownerUserId === signedInUser.uid);
+      const existingPro = proProfiles.find((p) => p.ownerUserId === signedInUser.uid);
+
+      const createdAtLabel = new Date().toLocaleDateString(locale, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      if (draft.accountType === 'COMMERCE' && !existingStore && draft.storeType) {
+        await saveStoreProfileToFirestore(signedInUser.uid, {
+          id: `store-${signedInUser.uid}`,
+          storeName: draft.displayName || updatedProfile.name,
+          storeType: draft.storeType,
+          cityZone: draft.homeCity || 'Libreville, Gabon',
+          pickupAddress: draft.homeCity || 'Libreville, Gabon',
+          openingHours: 'Lun - Sam · 08h00 - 18h30',
+          deliveryAvailable: true,
+          deliveryFee: 3500,
+          description: 'Boutique et équipementier outdoor partenaire sur MANGOREMA.',
+          status: 'ACTIVE',
+          createdAtLabel,
+        }).catch(() => undefined);
+      }
+
+      if (draft.accountType === 'PROFESSION_GUIDE' && !existingPro && draft.proSpecialty) {
+        const spMeta =
+          PRO_SPECIALTIES.find((sp) => sp.id === draft.proSpecialty) || PRO_SPECIALTIES[0];
+        await saveProProfileToFirestore(signedInUser.uid, {
+          id: `pro-${signedInUser.uid}`,
+          displayName: draft.displayName || updatedProfile.name,
+          specialty: draft.proSpecialty,
+          title: spMeta.defaultTitle,
+          anpnLicense: draft.anpnLicense,
+          certifications: draft.anpnLicense ? [`Agrément ${draft.anpnLicense}`] : ['Écotourisme Gabon'],
+          parks: updatedProfile.favoritePark
+            ? [updatedProfile.favoritePark]
+            : ['Parc National de la Mondah'],
+          languages: ['Français'],
+          expertiseTags: spMeta.defaultTags,
+          dayRate: 35000,
+          availability: 'DISPONIBLE',
+          bio: 'Guide et professionnel certifié de l’écotourisme au Gabon.',
+          status: 'ACTIVE',
+          createdAtLabel,
+        }).catch(() => undefined);
+      }
+    } else {
+      const createdAtLabel = new Date().toLocaleDateString(locale, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      if (draft.accountType === 'COMMERCE' && draft.storeType && !myStoreProfile) {
+        await handleSaveStoreProfile({
+          id: 'store-local-preview',
+          storeName: draft.displayName || updatedProfile.name,
+          storeType: draft.storeType,
+          cityZone: draft.homeCity || 'Libreville, Gabon',
+          pickupAddress: draft.homeCity || 'Libreville, Gabon',
+          openingHours: 'Lun - Sam · 08h00 - 18h30',
+          deliveryAvailable: true,
+          deliveryFee: 3500,
+          description: 'Boutique outdoor partenaire (mode aperçu).',
+          status: 'ACTIVE',
+          createdAtLabel,
+        });
+      }
+      if (draft.accountType === 'PROFESSION_GUIDE' && draft.proSpecialty && !myProProfile) {
+        const spMeta =
+          PRO_SPECIALTIES.find((sp) => sp.id === draft.proSpecialty) || PRO_SPECIALTIES[0];
+        await handleSaveProProfile({
+          id: 'pro-local-preview',
+          displayName: draft.displayName || updatedProfile.name,
+          specialty: draft.proSpecialty,
+          title: spMeta.defaultTitle,
+          anpnLicense: draft.anpnLicense,
+          certifications: draft.anpnLicense ? [`Agrément ${draft.anpnLicense}`] : ['Écotourisme Gabon'],
+          parks: ['Parc National de la Mondah'],
+          languages: ['Français'],
+          expertiseTags: spMeta.defaultTags,
+          dayRate: 35000,
+          availability: 'DISPONIBLE',
+          bio: 'Professionnel & guide certifié (mode aperçu).',
+          status: 'ACTIVE',
+          createdAtLabel,
+        });
+      }
+    }
+
+    const targetMode = accountTypeToWorkspaceMode(draft.accountType);
+    handleChangeWorkspaceMode(targetMode);
+    if (targetMode === 'explorer') {
+      setActiveTab('accueil');
+    }
+    setShowIdentificationGate(false);
+    const shortTypeLabel = getAccountTypeShortLabel(draft.accountType, lang);
+    const fullTypeLabel = getAccountTypeLabel(draft.accountType, lang);
+    showToast(
+      tr(`Espace ${shortTypeLabel}`, `${shortTypeLabel} Space`, `مساحة ${shortTypeLabel}`),
+      tr(
+        `Bienvenue dans votre espace ${fullTypeLabel}.`,
+        `Welcome to your ${fullTypeLabel} workspace.`,
+        `مرحبًا بك في مساحة ${fullTypeLabel}.`
+      )
+    );
+  };
+
+  const handleEnterIdentificationGoogle = async (draft: IdentificationStarterDraft) => {
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await applyIdentificationDraft(draft, firebaseUser, user);
+      return;
+    }
+
+    pendingIdentificationDraftRef.current = draft;
+    selectedAccountTypeRef.current = draft.accountType;
+    try {
+      localStorage.setItem('mangorema_account_type_v1', draft.accountType);
+      sessionStorage.setItem('mangorema_pending_id_draft_v1', JSON.stringify(draft));
+    } catch {
+      // Ignore storage errors
+    }
+
+    await handleSignInGoogle();
+  };
+
+  const handleEnterIdentificationPreview = (draft: IdentificationStarterDraft) => {
+    void applyIdentificationDraft(draft, null, user);
+  };
+
+  const handleSwitchAccountType = async (nextType: AccountType) => {
+    const meta = getAccountTypeMeta(nextType);
+    selectedAccountTypeRef.current = nextType;
+    try {
+      localStorage.setItem('mangorema_account_type_v1', nextType);
+    } catch {
+      // Ignore storage errors
+    }
+    const nextRole = meta.defaultRoleFr;
+    setUser((prev) => ({
+      ...prev,
+      accountType: nextType,
+      role: nextRole,
+    }));
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await updateUserAccountType(firebaseUser.uid, nextType, nextRole).catch((err) =>
+        console.error('Erreur mise à jour type de profil:', err)
+      );
+    }
+    handleChangeWorkspaceMode(accountTypeToWorkspaceMode(nextType));
+    const shortTypeLabel = getAccountTypeShortLabel(nextType, lang);
+    const fullTypeLabel = getAccountTypeLabel(nextType, lang);
+    showToast(
+      tr(`Profil ${shortTypeLabel}`, `${shortTypeLabel} Profile`, `ملف ${shortTypeLabel}`),
+      tr(
+        `Espace ${fullTypeLabel} activé.`,
+        `${fullTypeLabel} workspace activated.`,
+        `تم تفعيل مساحة ${fullTypeLabel}.`
+      )
+    );
+  };
+
   const handleSaveProProfile = async (
     profile: Omit<ProfessionalProfile, 'ownerUserId' | 'createdAtMs'>
   ) => {
     if (firebaseUser && firebaseUser.emailVerified && authReady) {
       await saveProProfileToFirestore(firebaseUser.uid, profile);
-      showToast('Profil Pro Publié', `"${profile.displayName}" est visible dans Explorer.`);
+      showToast(
+        tr('Profil Pro Publié', 'Pro Profile Published', 'تم نشر الملف المهني'),
+        tr(
+          `"${profile.displayName}" est visible dans Explorer.`,
+          `"${profile.displayName}" is now visible in Explore.`,
+          `أصبح "${profile.displayName}" مرئيًا في الاستكشاف.`
+        )
+      );
       return;
     }
     const localProfile: ProfessionalProfile = {
@@ -1849,7 +2928,14 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-    showToast('Brouillon Pro Sauvegardé', 'Connectez Google pour synchroniser sur Firestore.');
+    showToast(
+      tr('Brouillon Pro Sauvegardé', 'Pro Draft Saved', 'تم حفظ المسودة المهنية'),
+      tr(
+        'Connectez Google pour synchroniser sur Firestore.',
+        'Sign in with Google to sync with Firestore.',
+        'سجّل الدخول عبر Google للمزامنة مع Firestore.'
+      )
+    );
   };
 
   const handleSaveStoreProfile = async (
@@ -1857,7 +2943,14 @@ export default function App() {
   ) => {
     if (firebaseUser && firebaseUser.emailVerified && authReady) {
       await saveStoreProfileToFirestore(firebaseUser.uid, store);
-      showToast('Vitrine Magasin Publiée', `"${store.storeName}" est visible dans Équipement.`);
+      showToast(
+        tr('Vitrine Magasin Publiée', 'Storefront Published', 'تم نشر واجهة المتجر'),
+        tr(
+          `"${store.storeName}" est visible dans Équipement.`,
+          `"${store.storeName}" is now visible in Gear.`,
+          `أصبح "${store.storeName}" مرئيًا في المعدات.`
+        )
+      );
       return;
     }
     const localStore: StoreProfile = {
@@ -1871,7 +2964,14 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-    showToast('Brouillon Magasin Sauvegardé', 'Connectez Google pour synchroniser sur Firestore.');
+    showToast(
+      tr('Brouillon Magasin Sauvegardé', 'Store Draft Saved', 'تم حفظ مسودة المتجر'),
+      tr(
+        'Connectez Google pour synchroniser sur Firestore.',
+        'Sign in with Google to sync with Firestore.',
+        'سجّل الدخول عبر Google للمزامنة مع Firestore.'
+      )
+    );
   };
 
   const handleSaveBusinessSettings = async (
@@ -1907,16 +3007,45 @@ export default function App() {
     depositAmount?: number;
     stockOrCapacity: number;
     description: string;
+    specs?: string[];
+    imageUrl?: string;
+    photoBlob?: Blob | null;
+    onPhotoProgress?: (pct: number) => void;
   }) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
-      throw new Error('Veuillez vous connecter avec Google pour publier une offre.');
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour publier une offre.',
+          'Please sign in with Google to publish a listing.',
+          'يرجى تسجيل الدخول عبر Google لنشر عرض.'
+        )
+      );
     }
     const id = `vnd-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const createdAtLabel = new Date().toLocaleDateString('fr-FR', {
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     });
+
+    let uploadedImageUrl = payload.imageUrl;
+    let uploadedStoragePath: string | undefined;
+    if (payload.photoBlob) {
+      const uploaded = await uploadVendorListingPhoto(
+        firebaseUser.uid,
+        id,
+        payload.photoBlob,
+        payload.onPhotoProgress
+      );
+      uploadedImageUrl = uploaded.downloadUrl;
+      uploadedStoragePath = uploaded.storagePath;
+    }
+
+    const requiresModeration =
+      payload.ownerRole === 'store' ||
+      payload.listingKind === 'product' ||
+      payload.listingKind === 'rental';
+
     const [fallbackLat, fallbackLng] = resolveParkCoords(payload.location);
     const newListing: VendorListing = {
       id,
@@ -1951,55 +3080,228 @@ export default function App() {
       depositAmount: payload.depositAmount,
       stockOrCapacity: payload.stockOrCapacity,
       description: payload.description,
-      status: 'ACTIVE',
+      specs: payload.specs,
+      imageUrl: uploadedImageUrl,
+      imageStoragePath: uploadedStoragePath,
+      moderationStatus: requiresModeration ? 'PENDING_REVIEW' : undefined,
+      status: requiresModeration ? 'PAUSED' : 'ACTIVE',
       createdAtLabel,
     };
 
     await saveVendorListingToFirestore(firebaseUser.uid, newListing);
-    const idToken = await getCurrentIdToken();
-    const matchedStore = storeProfiles.find(
-      (s) => s.id === newListing.storeId || s.ownerUserId === firebaseUser.uid
-    );
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (idToken) headers.Authorization = `Bearer ${idToken}`;
-    await fetch('/api/payments/register-listing', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...newListing,
-        storeDeliveryFee: matchedStore?.deliveryFee,
-      }),
-    }).catch(() => {});
-    void refreshLiveStock();
-    showToast('Offre Publiée !', `"${payload.title}" est maintenant disponible dans MANGOREMA.`);
-  };
 
-  const handleUpdateVendorListing = async (listing: VendorListing) => {
-    await updateVendorListingInFirestore(listing);
-    const idToken = await getCurrentIdToken();
-    const matchedStore = storeProfiles.find(
-      (s) => s.id === listing.storeId || s.ownerUserId === listing.ownerUserId
-    );
-    if (idToken && listing.status === 'ACTIVE') {
+    if (!requiresModeration) {
+      const idToken = await getCurrentIdToken();
+      const matchedStore = storeProfiles.find(
+        (s) => s.id === newListing.storeId || s.ownerUserId === firebaseUser.uid
+      );
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
       await fetch('/api/payments/register-listing', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
+        headers,
         body: JSON.stringify({
-          ...listing,
+          ...newListing,
           storeDeliveryFee: matchedStore?.deliveryFee,
         }),
       }).catch(() => {});
     }
     void refreshLiveStock();
-    showToast('Offre Mise à Jour', `"${listing.title}" actualisée.`);
+    showToast(
+      requiresModeration
+        ? tr('Soumis pour modération !', 'Submitted for review!', 'تم الإرسال للمراجعة!')
+        : tr('Offre Publiée !', 'Listing Published!', 'تم نشر العرض!'),
+      requiresModeration
+        ? tr(
+            `"${payload.title}" sera visible dans la boutique après validation par un modérateur.`,
+            `"${payload.title}" will appear in the store once approved by a moderator.`,
+            `سيظهر "${payload.title}" في المتجر بعد موافقة المشرف.`
+          )
+        : tr(
+            `"${payload.title}" est maintenant disponible dans MANGOREMA.`,
+            `"${payload.title}" is now available on MANGOREMA.`,
+            `أصبح "${payload.title}" متاحًا الآن على MANGOREMA.`
+          )
+    );
   };
 
-  const handleDeleteVendorListing = async (listingId: string) => {
-    await deleteVendorListingFromFirestore(listingId);
-    showToast('Offre Supprimée', 'L’annonce a été retirée du catalogue.');
+  const handleUpdateVendorListing = async (
+    listing: VendorListing,
+    options?: {
+      photoBlob?: Blob | null;
+      onPhotoProgress?: (pct: number) => void;
+      stockOrStatusOnly?: boolean;
+    }
+  ) => {
+    const isCommerce =
+      listing.ownerRole === 'store' ||
+      listing.listingKind === 'product' ||
+      listing.listingKind === 'rental';
+
+    if (options?.stockOrStatusOnly) {
+      await updateVendorListingStockOrStatusInFirestore(listing.id, {
+        stockOrCapacity: listing.stockOrCapacity,
+        status: listing.status,
+      });
+      const canSyncCatalog =
+        listing.status === 'ACTIVE' && (!isCommerce || listing.moderationStatus === 'APPROVED');
+      if (canSyncCatalog) {
+        const idToken = await getCurrentIdToken();
+        const matchedStore = storeProfiles.find(
+          (s) => s.id === listing.storeId || s.ownerUserId === listing.ownerUserId
+        );
+        if (idToken) {
+          await fetch('/api/payments/register-listing', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              ...listing,
+              storeDeliveryFee: matchedStore?.deliveryFee,
+            }),
+          }).catch(() => {});
+        }
+      }
+      void refreshLiveStock();
+      showToast(
+        tr('Stock / Statut Mis à Jour', 'Stock / Status Updated', 'تم تحديث المخزون / الحالة'),
+        tr(
+          `"${listing.title}" actualisé.`,
+          `"${listing.title}" updated.`,
+          `تم تحديث "${listing.title}".`
+        )
+      );
+      return;
+    }
+
+    let nextListing: VendorListing = { ...listing };
+    if (options?.photoBlob && firebaseUser) {
+      const uploaded = await uploadVendorListingPhoto(
+        firebaseUser.uid,
+        listing.id,
+        options.photoBlob,
+        options.onPhotoProgress
+      );
+      nextListing = {
+        ...nextListing,
+        imageUrl: uploaded.downloadUrl,
+        imageStoragePath: uploaded.storagePath,
+      };
+    }
+
+    await updateVendorListingInFirestore(nextListing, { resubmitForModeration: isCommerce });
+
+    if (!isCommerce && nextListing.status === 'ACTIVE') {
+      const idToken = await getCurrentIdToken();
+      const matchedStore = storeProfiles.find(
+        (s) => s.id === nextListing.storeId || s.ownerUserId === nextListing.ownerUserId
+      );
+      if (idToken) {
+        await fetch('/api/payments/register-listing', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            ...nextListing,
+            storeDeliveryFee: matchedStore?.deliveryFee,
+          }),
+        }).catch(() => {});
+      }
+    }
+    void refreshLiveStock();
+    showToast(
+      isCommerce
+        ? tr('Modifié · En attente de validation', 'Updated · Pending review', 'تم التعديل · بانتظار المراجعة')
+        : tr('Offre Mise à Jour', 'Listing Updated', 'تم تحديث العرض'),
+      isCommerce
+        ? tr(
+            `Les modifications de "${listing.title}" ont été soumises aux modérateurs.`,
+            `Updates to "${listing.title}" have been submitted to moderators.`,
+            `تم إرسال تعديلات "${listing.title}" إلى المشرفين.`
+          )
+        : tr(
+            `"${listing.title}" actualisée.`,
+            `"${listing.title}" updated.`,
+            `تم تحديث "${listing.title}".`
+          )
+    );
+  };
+
+  const handleModerateVendorListing = async (
+    listingId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    reason?: string
+  ) => {
+    if (!firebaseUser || firebaseUser.email !== 'stephaneakagah@gmail.com') {
+      throw new Error(
+        tr(
+          'Action réservée aux modérateurs MANGOREMA.',
+          'Action restricted to MANGOREMA moderators.',
+          'إجراء مخصص لمشرفي MANGOREMA فقط.'
+        )
+      );
+    }
+    await moderateVendorListingInFirestore({
+      listingId,
+      decision,
+      moderatorEmail: firebaseUser.email,
+      reason,
+    });
+    const target = vendorListings.find((l) => l.id === listingId);
+    if (decision === 'APPROVED' && target) {
+      const idToken = await getCurrentIdToken();
+      const matchedStore = storeProfiles.find(
+        (s) => s.id === target.storeId || s.ownerUserId === target.ownerUserId
+      );
+      if (idToken) {
+        await fetch('/api/payments/register-listing', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            ...target,
+            status: 'ACTIVE',
+            moderationStatus: 'APPROVED',
+            storeDeliveryFee: matchedStore?.deliveryFee,
+          }),
+        }).catch(() => {});
+      }
+      void refreshLiveStock();
+    }
+    showToast(
+      decision === 'APPROVED'
+        ? tr('Article validé & publié', 'Item Approved & Live', 'تمت الموافقة ونشر المنتج')
+        : tr('Article refusé', 'Item Rejected', 'تم رفض المنتج'),
+      decision === 'APPROVED'
+        ? tr(
+            `"${target?.title || 'L’article'}" est maintenant visible en boutique.`,
+            `"${target?.title || 'The item'}" is now live in the store.`,
+            `أصبح "${target?.title || 'المنتج'}" مرئيًا الآن في المتجر.`
+          )
+        : tr(
+            `Le commerce pourra corriger et resoumettre "${target?.title || 'l’article'}".`,
+            `The store can edit and resubmit "${target?.title || 'the item'}".`,
+            `يمكن للمتجر تعديل وإعادة إرسال "${target?.title || 'المنتج'}".`
+          )
+    );
+  };
+
+  const handleDeleteVendorListing = async (listingId: string, imageStoragePath?: string) => {
+    await deleteVendorListingFromFirestore(listingId, imageStoragePath);
+    showToast(
+      tr('Offre Supprimée', 'Listing Deleted', 'تم حذف العرض'),
+      tr(
+        'L’annonce a été retirée du catalogue.',
+        'The listing has been removed from the catalog.',
+        'تمت إزالة الإعلان من الكتالوج.'
+      )
+    );
   };
 
   const myProProfile = useMemo(() => {
@@ -2025,6 +3327,16 @@ export default function App() {
     return vendorListings.filter((l) => isAdminAccount || l.ownerUserId === uid);
   }, [vendorListings, firebaseUser]);
 
+  const pendingStoreModerationCount = useMemo(
+    () =>
+      vendorListings.filter(
+        (l) =>
+          (l.ownerRole === 'store' || l.listingKind === 'product' || l.listingKind === 'rental') &&
+          (!l.moderationStatus || l.moderationStatus === 'PENDING_REVIEW')
+      ).length,
+    [vendorListings]
+  );
+
   const dynamicExperts: ExpertGuide[] = useMemo(() => {
     const published = proProfiles
       .filter((p) => p.status === 'ACTIVE')
@@ -2042,16 +3354,33 @@ export default function App() {
     setShowActivityLocations(next);
     saveStoredActivityLocationsEnabled(next);
     showToast(
-      next ? 'Localisations activées' : 'Localisations masquées',
       next
-        ? 'Les repères GPS et distances des activités sont désormais affichés.'
-        : 'Les repères GPS des activités sont temporairement masqués.'
+        ? tr('Localisations activées', 'Locations Enabled', 'تم تفعيل المواقع')
+        : tr('Localisations masquées', 'Locations Hidden', 'تم إخفاء المواقع'),
+      next
+        ? tr(
+            'Les repères GPS et distances des activités sont désormais affichés.',
+            'Activity GPS pins and distances are now displayed.',
+            'يتم الآن عرض نقاط GPS والمسافات للأنشطة.'
+          )
+        : tr(
+            'Les repères GPS des activités sont temporairement masqués.',
+            'Activity GPS pins are temporarily hidden.',
+            'تم إخفاء نقاط GPS للأنشطة مؤقتًا.'
+          )
     );
   };
 
   const handleActivateUserLocation = () => {
     if (!navigator.geolocation) {
-      showToast('GPS Indisponible', 'La géolocalisation n’est pas supportée sur cet appareil.');
+      showToast(
+        tr('GPS Indisponible', 'GPS Unavailable', 'نظام GPS غير متاح'),
+        tr(
+          'La géolocalisation n’est pas supportée sur cet appareil.',
+          'Geolocation is not supported on this device.',
+          'تحديد الموقع غير مدعوم على هذا الجهاز.'
+        )
+      );
       return;
     }
     setIsLocatingUser(true);
@@ -2066,15 +3395,23 @@ export default function App() {
           saveStoredActivityLocationsEnabled(true);
         }
         showToast(
-          'Position GPS Activée',
-          `Distances calculées en direct (${coords[0].toFixed(3)}, ${coords[1].toFixed(3)}).`
+          tr('Position GPS Activée', 'GPS Location Active', 'تم تفعيل موقع GPS'),
+          tr(
+            `Distances calculées en direct (${coords[0].toFixed(3)}, ${coords[1].toFixed(3)}).`,
+            `Live distances computed (${coords[0].toFixed(3)}, ${coords[1].toFixed(3)}).`,
+            `يتم حساب المسافات مباشرة (${coords[0].toFixed(3)}, ${coords[1].toFixed(3)}).`
+          )
         );
       },
       () => {
         setIsLocatingUser(false);
         showToast(
-          'Accès GPS refusé',
-          'Autorisez la géolocalisation dans votre navigateur pour calculer les distances.'
+          tr('Accès GPS refusé', 'GPS Access Denied', 'تم رفض الوصول إلى GPS'),
+          tr(
+            'Autorisez la géolocalisation dans votre navigateur pour calculer les distances.',
+            'Allow location access in your browser to compute distances.',
+            'اسمح بالوصول إلى الموقع في متصفحك لحساب المسافات.'
+          )
         );
       },
       { enableHighAccuracy: true, timeout: 8000 }
@@ -2084,8 +3421,12 @@ export default function App() {
   const handleFocusActivityOnMap = (evt: ExpeditionEvent) => {
     if (evt.locationEnabled === false) {
       showToast(
-        'Localisation restreinte',
-        'L’organisateur communique le point GPS exact après confirmation.'
+        tr('Localisation restreinte', 'Location Restricted', 'الموقع مقيد'),
+        tr(
+          'L’organisateur communique le point GPS exact après confirmation.',
+          'The organizer shares the exact GPS pin after booking confirmation.',
+          'يشارك المنظم نقطة GPS الدقيقة بعد تأكيد الحجز.'
+        )
       );
       return;
     }
@@ -2119,7 +3460,7 @@ export default function App() {
           title: l.title,
           category: 'PRIVATE' as const,
           discipline: 'AVENTURE' as const,
-          date: 'Dates flexibles · Gabon',
+          date: tr('Dates flexibles · Gabon', 'Flexible dates · Gabon', 'تواريخ مرنة · الغابون'),
           location: l.location,
           parkName: l.location,
           coords: resolvedCoords,
@@ -2127,7 +3468,7 @@ export default function App() {
           organizer: l.ownerName,
           basePrice: l.price,
           description: l.description,
-          duration: '1 Jour',
+          duration: tr('1 Jour', '1 Day', 'يوم واحد'),
           difficulty: 'Modéré' as const,
           image: '/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg',
           elevation: '+210m',
@@ -2141,8 +3482,332 @@ export default function App() {
     ...events,
   ];
 
+  const handleVisitStore = (
+    store: StoreProfile,
+    source: StoreVisitSource = 'STOREFRONT',
+    itemTitle?: string
+  ) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (!store.id || !store.ownerUserId || store.ownerUserId === firebaseUser.uid) return;
+
+    const throttleKey = `${store.id}:${source}:${itemTitle || ''}`;
+    const lastTs = storeVisitThrottleRef.current.get(throttleKey) || 0;
+    if (Date.now() - lastTs < 8000) return;
+    storeVisitThrottleRef.current.set(throttleKey, Date.now());
+
+    void recordStoreVisitToFirestore({
+      storeId: store.id,
+      storeName: store.storeName,
+      storeOwnerId: store.ownerUserId,
+      visitorUid: firebaseUser.uid,
+      visitorName: firebaseUser.displayName || user.name,
+      visitorAvatar: firebaseUser.photoURL || user.avatar,
+      source,
+      itemTitle,
+    }).catch((err) => console.error('Erreur enregistrement visite magasin:', err));
+  };
+
+  const handleToggleProductLike = async (item: {
+    id: string;
+    title: string;
+    kind: 'product' | 'rental';
+    price: number;
+    image?: string;
+    storeId?: string;
+    storeName?: string;
+    storeOwnerId?: string;
+  }) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      showToast(
+        tr('Connexion requise', 'Sign-In Required', 'تسجيل الدخول مطلوب'),
+        tr(
+          'Connectez votre compte Google pour enregistrer vos favoris.',
+          'Sign in with Google to save your favorites.',
+          'سجّل الدخول بحساب Google لحفظ المفضلة.'
+        )
+      );
+      return;
+    }
+    if (!item.storeOwnerId) return;
+
+    try {
+      const liked = await toggleListingLikeInFirestore({
+        listingId: item.id,
+        listingTitle: item.title,
+        listingKind: item.kind,
+        listingPrice: item.price,
+        listingImageUrl: item.image,
+        storeId: item.storeId,
+        storeName: item.storeName,
+        storeOwnerId: item.storeOwnerId,
+        userId: firebaseUser.uid,
+        userName: firebaseUser.displayName || user.name,
+        userAvatar: firebaseUser.photoURL || user.avatar,
+      });
+      showToast(
+        liked
+          ? tr('Produit aimé !', 'Product Liked!', 'تم الإعجاب بالمنتج!')
+          : tr('Like retiré', 'Like Removed', 'تمت إزالة الإعجاب'),
+        liked
+          ? tr(
+              `"${item.title}" ajouté à vos coups de cœur.`,
+              `"${item.title}" added to your favorites.`,
+              `تمت إضافة "${item.title}" إلى مفضلتك.`
+            )
+          : tr(
+              `"${item.title}" retiré de vos likes.`,
+              `"${item.title}" removed from your likes.`,
+              `تمت إزالة "${item.title}" من إعجاباتك.`
+            )
+      );
+    } catch (err) {
+      showToast(
+        tr('Action impossible', 'Action Failed', 'تعذر تنفيذ الإجراء'),
+        err instanceof Error
+          ? err.message
+          : tr('Erreur lors de la mise à jour du like.', 'Failed to update like.', 'حدث خطأ أثناء تحديث الإعجاب.')
+      );
+    }
+  };
+
+  const handleCreateStoreOffer = async (payload: {
+    recipientUserId: string;
+    recipientName: string;
+    recipientAvatar?: string;
+    listing: VendorListing;
+    discountPercent: number;
+    offerPrice: number;
+    validDays: number;
+    message: string;
+    storeProfile?: StoreProfile | null;
+  }) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connexion Google requise pour envoyer une offre personnalisée.',
+          'Google sign-in required to send a personalized offer.',
+          'تسجيل الدخول عبر Google مطلوب لإرسال عرض مخصص.'
+        )
+      );
+    }
+
+    const offerId = `off-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const expiresAtMs = Date.now() + payload.validDays * 24 * 60 * 60 * 1000;
+    const expiresAtLabel = new Date(expiresAtMs).toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+    });
+
+    const newOffer: Omit<StoreOffer, 'createdAtMs' | 'updatedAtMs'> = {
+      id: offerId,
+      storeId: payload.storeProfile?.id || payload.listing.storeId,
+      storeName:
+        payload.storeProfile?.storeName || payload.listing.storeName || payload.listing.ownerName,
+      storeOwnerId: firebaseUser.uid,
+      recipientUserId: payload.recipientUserId,
+      recipientName: payload.recipientName,
+      recipientAvatar: payload.recipientAvatar,
+      listingId: payload.listing.id,
+      listingTitle: payload.listing.title,
+      listingKind: payload.listing.listingKind === 'rental' ? 'rental' : 'product',
+      listingImageUrl: payload.listing.imageUrl,
+      originalPrice: payload.listing.price,
+      offerPrice: payload.offerPrice,
+      discountPercent: payload.discountPercent,
+      message: payload.message,
+      status: 'ACTIVE',
+      validDays: payload.validDays,
+      expiresAtMs,
+      expiresAtLabel,
+      createdAtLabel,
+    };
+
+    // Ensure server catalog & offer registry have the item + offer before recipient checks out
+    const idToken = await getCurrentIdToken();
+    if (idToken) {
+      await fetch('/api/payments/register-listing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id: payload.listing.id,
+          listingKind: payload.listing.listingKind,
+          title: payload.listing.title,
+          price: payload.listing.price,
+          depositAmount: payload.listing.depositAmount,
+          stockOrCapacity: payload.listing.stockOrCapacity,
+          ownerName: payload.listing.ownerName,
+          storeId: payload.listing.storeId,
+          storeName: payload.listing.storeName,
+          deliveryAvailable: payload.listing.deliveryAvailable,
+          moderationStatus: payload.listing.moderationStatus || 'APPROVED',
+        }),
+      }).catch(() => {});
+
+      await fetch('/api/payments/register-offer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id: offerId,
+          listingId: payload.listing.id,
+          recipientUserId: payload.recipientUserId,
+          offerPrice: payload.offerPrice,
+          discountPercent: payload.discountPercent,
+          status: 'ACTIVE',
+          expiresAtMs,
+        }),
+      });
+    }
+
+    await createStoreOfferInFirestore(newOffer);
+    showToast(
+      tr('Offre personnalisée envoyée !', 'Personalized Offer Sent!', 'تم إرسال العرض المخصص!'),
+      tr(
+        `${payload.recipientName} bénéficie de -${payload.discountPercent}% sur "${payload.listing.title}".`,
+        `${payload.recipientName} now gets -${payload.discountPercent}% off "${payload.listing.title}".`,
+        `يحصل ${payload.recipientName} على خصم -${payload.discountPercent}% على "${payload.listing.title}".`
+      )
+    );
+  };
+
+  const handleCancelStoreOffer = async (offerId: string) => {
+    await updateStoreOfferStatusInFirestore(offerId, 'CANCELLED');
+    const idToken = await getCurrentIdToken();
+    if (idToken) {
+      await fetch('/api/payments/update-offer-status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ id: offerId, status: 'CANCELLED' }),
+      }).catch(() => {});
+    }
+    showToast(
+      tr('Offre annulée', 'Offer Cancelled', 'تم إلغاء العرض'),
+      tr(
+        'L’offre personnalisée a été retirée.',
+        'The personalized offer has been withdrawn.',
+        'تم سحب العرض المخصص.'
+      )
+    );
+  };
+
+  const handleUseStoreOffer = (offer: StoreOffer) => {
+    const matchedProd = dynamicExtraProducts.find((p) => p.id === offer.listingId);
+    const matchedRent = dynamicExtraRentals.find((r) => r.id === offer.listingId);
+    const override = {
+      offerId: offer.id,
+      offerPrice: offer.offerPrice,
+      originalPrice: offer.originalPrice,
+      discountPercent: offer.discountPercent,
+    };
+
+    if (offer.listingKind === 'rental') {
+      const targetRental: RentalItem = matchedRent || {
+        id: offer.listingId,
+        category: 'bivouac',
+        name: offer.listingTitle,
+        model: offer.storeName,
+        partnerName: offer.storeName,
+        pickupLocation: 'Libreville',
+        pricePerDay: offer.originalPrice,
+        depositAmount: 15000,
+        depositMethod: 'MOBILE_MONEY',
+        availableQuantity: 5,
+        totalQuantity: 5,
+        image: offer.listingImageUrl || '',
+        specs: [offer.message],
+        conditionChecklist: [tr('État vérifié au retrait', 'Condition checked at pickup', 'تم فحص الحالة عند الاستلام')],
+        storeId: offer.storeId,
+        storeOwnerId: offer.storeOwnerId,
+      };
+      addRentalToCart(targetRental, {
+        days: 2,
+        quantity: 1,
+        startDate: '2026-11-22',
+        fulfillmentMode: 'PICKUP',
+        offerOverride: override,
+      });
+    } else {
+      const targetProduct: StoreProduct = matchedProd || {
+        id: offer.listingId,
+        name: offer.listingTitle,
+        brand: offer.storeName,
+        category: 'randonnee',
+        price: offer.originalPrice,
+        stock: 5,
+        soldCount: 0,
+        description: offer.message,
+        specs: [tr('Offre personnalisée magasin', 'Personalized store offer', 'عرض متجر مخصص')],
+        deliveryOptions: ['RETRAIT', 'LIVRAISON'],
+        pickupLocation: 'Libreville',
+        weightOrSize: 'Standard',
+        image: offer.listingImageUrl || '',
+        gradientTheme: 'from-amber-600/30 via-slate-900 to-emerald-950',
+        iconName: 'package',
+        rating: 4.9,
+        storeId: offer.storeId,
+        storeOwnerId: offer.storeOwnerId,
+      };
+      addProductToCart(targetProduct, 1, 'PICKUP', override);
+    }
+
+    setIsCartOpen(true);
+    showToast(
+      tr(
+        `Offre -${offer.discountPercent}% appliquée`,
+        `-${offer.discountPercent}% Offer Applied`,
+        `تم تطبيق خصم -${offer.discountPercent}%`
+      ),
+      tr(
+        `"${offer.listingTitle}" ajouté au panier à ${offer.offerPrice.toLocaleString(locale)} F.`,
+        `"${offer.listingTitle}" added to cart for ${offer.offerPrice.toLocaleString(locale)} F.`,
+        `أُضيف "${offer.listingTitle}" إلى السلة بسعر ${offer.offerPrice.toLocaleString(locale)} F.`
+      )
+    );
+  };
+
+  const handleDeclineStoreOffer = async (offer: StoreOffer) => {
+    await updateStoreOfferStatusInFirestore(offer.id, 'DECLINED');
+    const idToken = await getCurrentIdToken();
+    if (idToken) {
+      await fetch('/api/payments/update-offer-status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ id: offer.id, status: 'DECLINED' }),
+      }).catch(() => {});
+    }
+    showToast(
+      tr('Offre déclinée', 'Offer Declined', 'تم رفض العرض'),
+      tr(
+        `"${offer.listingTitle}" a été retirée de vos offres.`,
+        `"${offer.listingTitle}" has been removed from your offers.`,
+        `تمت إزالة "${offer.listingTitle}" من عروضك.`
+      )
+    );
+  };
+
   const dynamicExtraProducts: StoreProduct[] = vendorListings
-    .filter((l) => l.status === 'ACTIVE' && l.listingKind === 'product')
+    .filter(
+      (l) =>
+        l.status === 'ACTIVE' &&
+        l.listingKind === 'product' &&
+        l.moderationStatus === 'APPROVED'
+    )
     .map((l) => ({
       id: l.id,
       name: l.title,
@@ -2151,10 +3816,14 @@ export default function App() {
       price: l.price,
       stock: l.stockOrCapacity,
       soldCount: 0,
+      image: l.imageUrl || '',
       description: l.description,
       specs: [
-        `Retrait : ${l.location}`,
-        l.deliveryAvailable === false ? 'Retrait magasin uniquement' : 'Retrait ou livraison locale',
+        ...(l.specs || []),
+        `${tr('Retrait :', 'Pickup:', 'الاستلام:')} ${l.location}`,
+        l.deliveryAvailable === false
+          ? tr('Retrait magasin uniquement', 'Store pickup only', 'الاستلام من المتجر فقط')
+          : tr('Retrait ou livraison locale', 'Pickup or local delivery', 'استلام أو توصيل محلي'),
       ],
       deliveryOptions: l.deliveryAvailable === false ? ['RETRAIT'] : ['RETRAIT', 'LIVRAISON'],
       pickupLocation: l.location,
@@ -2162,10 +3831,18 @@ export default function App() {
       gradientTheme: 'from-amber-600/30 via-slate-900 to-emerald-950',
       iconName: 'package',
       rating: 4.9,
+      storeId: l.storeId,
+      storeOwnerId: l.ownerUserId,
+      likesCount: l.likesCount || 0,
     }));
 
   const dynamicExtraRentals: RentalItem[] = vendorListings
-    .filter((l) => l.status === 'ACTIVE' && l.listingKind === 'rental')
+    .filter(
+      (l) =>
+        l.status === 'ACTIVE' &&
+        l.listingKind === 'rental' &&
+        l.moderationStatus === 'APPROVED'
+    )
     .map((l) => ({
       id: l.id,
       category: l.rentalCategory || 'bivouac',
@@ -2178,9 +3855,15 @@ export default function App() {
       depositMethod: 'MOBILE_MONEY',
       availableQuantity: l.stockOrCapacity,
       totalQuantity: l.stockOrCapacity,
-      image: '',
-      specs: [l.description, `Retrait : ${l.location}`],
-      conditionChecklist: ['État général vérifié au retrait', 'Complet avec accessoires'],
+      image: l.imageUrl || '',
+      specs: [l.description, ...(l.specs || []), `${tr('Retrait :', 'Pickup:', 'الاستلام:')} ${l.location}`],
+      conditionChecklist: [
+        tr('État général vérifié au retrait', 'General condition checked at pickup', 'تم فحص الحالة العامة عند الاستلام'),
+        tr('Complet avec accessoires', 'Complete with accessories', 'كامل مع الملحقات'),
+      ],
+      storeId: l.storeId,
+      storeOwnerId: l.ownerUserId,
+      likesCount: l.likesCount || 0,
     }));
 
   return (
@@ -2210,6 +3893,33 @@ export default function App() {
 
       {/* Animated Onboarding Splash (when user requests it) */}
       {showSplash && <SplashScreen onComplete={() => setShowSplash(false)} />}
+
+      {/* Access Identification Gate: Particulier / Commerce / Profession (Guide) */}
+      {showIdentificationGate && !showSplash && (
+        <AccessIdentificationScreen
+          initialAccountType={user.accountType || selectedAccountTypeRef.current}
+          user={user}
+          authUser={
+            firebaseUser
+              ? {
+                  uid: firebaseUser.uid,
+                  email: firebaseUser.email,
+                  displayName: firebaseUser.displayName,
+                  photoURL: firebaseUser.photoURL,
+                }
+              : null
+          }
+          isAuthLoading={isAuthLoading}
+          myProProfile={myProProfile}
+          myStoreProfile={myStoreProfile}
+          isDarkMode={isDarkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          onOpenPresentation={() => setShowSplash(true)}
+          onSignOut={handleSignOut}
+          onEnterWithGoogle={handleEnterIdentificationGoogle}
+          onEnterPreview={handleEnterIdentificationPreview}
+        />
+      )}
 
       {/* Global Toast Notification */}
       {toastMsg && (
@@ -2273,6 +3983,7 @@ export default function App() {
         landscapePref={landscapePref}
         activeLandscape={resolvedLandscape}
         onChangeLandscape={handleChangeLandscape}
+        onOpenIdentificationGate={() => setShowIdentificationGate(true)}
       />
 
       <div className="relative z-10 w-full max-w-6xl min-w-0 mx-auto bg-transparent flex-1 flex flex-col lg:border-x border-white/45 dark:border-white/10 transition-colors duration-200">
@@ -2286,7 +3997,7 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <span className="text-[9px] bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded font-bold uppercase tracking-wider inline-block">
-                  Alerte H-1 Départ Imminent
+                  {tr('Alerte H-1 Départ Imminent', 'H-1 Imminent Departure Alert', 'تنبيه قبل ساعة من الانطلاق')}
                 </span>
                 <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate mt-0.5">{activeAlertBanner.title}</h4>
                 <p className="text-[11px] text-slate-700 dark:text-slate-200 mt-0.5 leading-snug line-clamp-2">{activeAlertBanner.body}</p>
@@ -2297,15 +4008,15 @@ export default function App() {
                   }}
                   className="mt-1.5 text-[10px] text-amber-700 dark:text-amber-400 font-bold hover:underline flex items-center gap-1"
                 >
-                  <span>Consulter mon Pass & billet</span>
-                  <ArrowRight className="w-3 h-3" />
+                  <span>{tr('Consulter mon Pass & billet', 'View my Pass & ticket', 'عرض تذكرتي وبطاقتي')}</span>
+                  <ArrowRight className="w-3 h-3 rtl:rotate-180" />
                 </button>
               </div>
             </div>
             <button
               onClick={() => setActiveAlertBanner(null)}
               className="w-7 h-7 rounded-lg glass-surface hover:bg-white/75 dark:hover:bg-white/20 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white flex items-center justify-center transition shrink-0"
-              title="Fermer l'alerte"
+              title={tr("Fermer l'alerte", 'Dismiss alert', 'إغلاق التنبيه')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -2317,7 +4028,7 @@ export default function App() {
           <Suspense
             fallback={
               <div className="m-6 p-8 rounded-3xl glass-card border border-white/60 dark:border-white/15 text-center text-xs font-medium text-slate-700 dark:text-slate-300">
-                Chargement de l'espace MANGOREMA...
+                {tr("Chargement de l'espace MANGOREMA...", 'Loading MANGOREMA workspace...', 'جارٍ تحميل مساحة MANGOREMA...')}
               </div>
             }
           >
@@ -2384,6 +4095,14 @@ export default function App() {
               onDeleteListing={handleDeleteVendorListing}
               onUpdateOrderFulfillment={handleUpdateOrderFulfillment}
               onRefundOrder={handleRefundOrder}
+              pendingModerationCount={pendingStoreModerationCount}
+              onOpenModerationModal={() => setIsStoreModerationModalOpen(true)}
+              storeVisits={storeVisits}
+              listingLikes={storeListingLikes}
+              storeOffers={storeOffers}
+              publicProfiles={publicProfiles}
+              onCreateStoreOffer={handleCreateStoreOffer}
+              onCancelStoreOffer={handleCancelStoreOffer}
             />
           ) : (
             <>
@@ -2486,7 +4205,15 @@ export default function App() {
                   onSelectEvent={(evt) => setSelectedEventForCart(evt)}
                   onQuickAddToCart={(evt) => {
                     addEventToCart(evt, { participants: 1, guideIncluded: true });
-                    showToast('Ajouté au Panier Unifié', `"${evt.title}" ajouté (1 place + écoguide).`);
+                    const locEvt = localizeEvent(evt, lang);
+                    showToast(
+                      tr('Ajouté au Panier Unifié', 'Added to Unified Cart', 'تمت الإضافة إلى السلة الموحدة'),
+                      tr(
+                        `"${locEvt.title}" ajouté (1 place + écoguide).`,
+                        `"${locEvt.title}" added (1 spot + eco-guide).`,
+                        `تمت إضافة "${locEvt.title}" (مقعد واحد + مرشد بيئي).`
+                      )
+                    );
                   }}
                   onOpenEcoChallenge={(evt) => {
                     const challenge = getEcoChallengeByEventId(evt.id);
@@ -2509,6 +4236,12 @@ export default function App() {
                   extraRentals={dynamicExtraRentals}
                   partnerStores={activePartnerStores}
                   liveStockMap={liveStockMap}
+                  myLikedListingIds={myListingLikes.map((l) => l.listingId)}
+                  myReceivedOffers={myReceivedStoreOffers}
+                  onToggleProductLike={handleToggleProductLike}
+                  onVisitStore={handleVisitStore}
+                  onUseStoreOffer={handleUseStoreOffer}
+                  onDeclineStoreOffer={handleDeclineStoreOffer}
                   onOpenRentalChecklistModal={() => setIsRentalModalOpen(true)}
                   isFreeTier={isFreeTier}
                   dismissedAdIds={dismissedAdIds}
@@ -2526,13 +4259,23 @@ export default function App() {
                     setIsShuttleModalOpen(true);
                   }}
                   onOpenRental={() => setIsRentalModalOpen(true)}
-                  onAlertScheduled={(msg) => showToast('Alerte H-1 Programmée', msg)}
-                  onShuttleAddedToCart={(shuttle) =>
+                  onAlertScheduled={(msg) =>
                     showToast(
-                      'Navette ajoutée au Panier',
-                      `${shuttle.type} (${shuttle.departureTime}) ajoutée au Panier Unifié.`
+                      tr('Alerte H-1 Programmée', 'H-1 Alert Scheduled', 'تمت جدولة تنبيه قبل ساعة'),
+                      msg
                     )
                   }
+                  onShuttleAddedToCart={(shuttle) => {
+                    const locShuttle = localizeShuttle(shuttle, lang);
+                    showToast(
+                      tr('Navette ajoutée au Panier', 'Shuttle Added to Cart', 'تمت إضافة الحافلة إلى السلة'),
+                      tr(
+                        `${locShuttle.type} (${shuttle.departureTime}) ajoutée au Panier Unifié.`,
+                        `${locShuttle.type} (${shuttle.departureTime}) added to Unified Cart.`,
+                        `تمت إضافة ${locShuttle.type} (${shuttle.departureTime}) إلى السلة الموحدة.`
+                      )
+                    );
+                  }}
                 />
               )}
 
@@ -2651,12 +4394,23 @@ export default function App() {
                   onDeleteSubmittedSite={handleDeleteSubmittedSite}
                   publicProfiles={publicProfiles}
                   proProfiles={proProfiles}
+                  storeProfiles={storeProfiles}
                   directChats={directChats}
                   initialChatRecipient={initialChatRecipient}
                   onClearInitialChatRecipient={() => setInitialChatRecipient(null)}
                   onSendDirectChatMessage={handleSendDirectChatMessage}
                   onDeleteDirectChatMessage={handleDeleteDirectChatMessage}
                   onChangeSubscription={handleChangeSubscription}
+                  identityVerification={myIdentityVerification}
+                  pendingKycCount={allIdentityVerifications.filter((d) => d.status === 'PENDING_REVIEW').length}
+                  onOpenVerificationModal={() => setIsVerificationModalOpen(true)}
+                  pendingStoreModerationCount={pendingStoreModerationCount}
+                  onOpenStoreModerationModal={() => setIsStoreModerationModalOpen(true)}
+                  onSwitchAccountType={(nextType) => void handleSwitchAccountType(nextType)}
+                  onOpenIdentificationGate={() => setShowIdentificationGate(true)}
+                  myReceivedStoreOffers={myReceivedStoreOffers}
+                  onUseStoreOffer={handleUseStoreOffer}
+                  onDeclineStoreOffer={handleDeclineStoreOffer}
                 />
               )}
             </>
@@ -2786,7 +4540,16 @@ export default function App() {
             <OfflineMapsModal
               isOpen={isOfflineMapsModalOpen}
               onClose={() => setIsOfflineMapsModalOpen(false)}
-              onMapsUpdated={() => showToast('Stockage Mis à Jour', 'Cartes hors-ligne actualisées en mémoire locale.')}
+              onMapsUpdated={() =>
+                showToast(
+                  tr('Stockage Mis à Jour', 'Storage Updated', 'تم تحديث التخزين'),
+                  tr(
+                    'Cartes hors-ligne actualisées en mémoire locale.',
+                    'Offline maps updated in local storage.',
+                    'تم تحديث الخرائط دون اتصال في الذاكرة المحلية.'
+                  )
+                )
+              }
               onViewOfflineMap={() => {
                 setExplorerOfflineMode(true);
                 setActiveTab('explorer');
@@ -2886,7 +4649,15 @@ export default function App() {
             addEventToCart(evt, opts);
             setSelectedEventForDetail(null);
             setIsCartOpen(true);
-            showToast('Ajouté au Panier Unifié', `"${evt.title}" (${opts.participants} pers.) ajouté.`);
+            const locEvt = localizeEvent(evt, lang);
+            showToast(
+              tr('Ajouté au Panier Unifié', 'Added to Unified Cart', 'تمت الإضافة إلى السلة الموحدة'),
+              tr(
+                `"${locEvt.title}" (${opts.participants} pers.) ajouté.`,
+                `"${locEvt.title}" (${opts.participants} guest(s)) added.`,
+                `تمت إضافة "${locEvt.title}" (${opts.participants} أفراد).`
+              )
+            );
           }}
           onQuickCheckout={(evt) => {
             setSelectedEventForDetail(null);
@@ -2949,6 +4720,44 @@ export default function App() {
           onRetryPopup={() => void handleSignInGoogle()}
           onRetryRedirect={() => void handleRetryGoogleRedirect()}
         />
+
+        <Suspense fallback={null}>
+          {isVerificationModalOpen && (
+            <ProfileVerificationModal
+              isOpen={isVerificationModalOpen}
+              onClose={() => setIsVerificationModalOpen(false)}
+              user={user}
+              authUser={
+                firebaseUser
+                  ? {
+                      uid: firebaseUser.uid,
+                      email: firebaseUser.email,
+                      displayName: firebaseUser.displayName,
+                      photoURL: firebaseUser.photoURL,
+                    }
+                  : null
+              }
+              myDossier={myIdentityVerification}
+              allDossiers={allIdentityVerifications}
+              onSignInGoogle={handleSignInGoogle}
+              onRequestPhoneOtp={handleRequestPhoneOtp}
+              onConfirmPhoneOtp={handleConfirmPhoneOtp}
+              onSubmitIdentityDossier={handleSubmitIdentityDossier}
+              onAdminReviewDossier={handleAdminReviewDossier}
+            />
+          )}
+        </Suspense>
+
+        <Suspense fallback={null}>
+          {isStoreModerationModalOpen && (
+            <StoreModerationModal
+              isOpen={isStoreModerationModalOpen}
+              onClose={() => setIsStoreModerationModalOpen(false)}
+              listings={vendorListings}
+              onModerateListing={handleModerateVendorListing}
+            />
+          )}
+        </Suspense>
 
       </div>
     </div>

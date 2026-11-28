@@ -63,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { isInstallable, install } = usePWAInstall();
   const isOnline = useOnlineStatus();
-  const { lang, setLang, t } = useLanguage();
+  const { lang, setLang, t, tr } = useLanguage();
   const { totalCount, setIsCartOpen } = useCart();
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const langMenuRef = useRef<HTMLDivElement | null>(null);
@@ -226,7 +226,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 2: Clean Desktop Navigation Links */}
         <nav
-          aria-label="Navigation principale"
+          aria-label={tr('Navigation principale', 'Main navigation', 'التنقل الرئيسي')}
           className="hidden lg:flex items-center gap-5 xl:gap-6 text-[13px] font-semibold"
         >
           {desktopNavItems.map((item) => (

@@ -4,11 +4,13 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import {
-  WILDLIFE_SEASONAL_ALERTS,
-  getSeasonalAlertStatus,
-} from '../data/wildlifeAlerts';
+import { WILDLIFE_SEASONAL_ALERTS } from '../data/wildlifeAlerts';
 import { WildlifeAlertCategory, WildlifeSeasonalAlert } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  getLocalizedSeasonalAlertStatus,
+  localizeWildlifeAlert,
+} from '../i18n/catalogTranslations';
 import {
   getSubscribedWildlifeAlertIds,
   toggleWildlifeAlertSubscription,
@@ -35,19 +37,13 @@ interface WildlifeAlertsPanelProps {
 
 type FilterOption = 'ALL' | 'ACTIVE' | 'MARINE' | 'FAUNE' | 'FLORE_OISEAUX';
 
-const CATEGORY_LABELS: Record<WildlifeAlertCategory, string> = {
-  MARINE: 'Milieu marin',
-  FAUNE: 'Grande faune',
-  OISEAUX: 'Oiseaux',
-  FLORE: 'Flore & Orchidées',
-};
-
 export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
   compact = false,
   onNavigateToSafety,
   onNotifyBanner,
   onSyncNotificationsCount,
 }) => {
+  const { lang, tr } = useLanguage();
   const [filter, setFilter] = useState<FilterOption>('ALL');
   const [subscribedIds, setSubscribedIds] = useState<string[]>(() =>
     getSubscribedWildlifeAlertIds()
@@ -55,15 +51,25 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const now = useMemo(() => new Date(), []);
 
+  const categoryLabels: Record<WildlifeAlertCategory, string> = {
+    MARINE: tr('Milieu marin', 'Marine life', 'الحياة البحرية'),
+    FAUNE: tr('Grande faune', 'Large wildlife', 'الحياة البرية الكبرى'),
+    OISEAUX: tr('Oiseaux', 'Birds', 'الطيور'),
+    FLORE: tr('Flore & Orchidées', 'Flora & Orchids', 'النباتات والأوركيد'),
+  };
+
   const enrichedAlerts = useMemo(() => {
-    return WILDLIFE_SEASONAL_ALERTS.map((alert) => ({
-      alert,
-      status: getSeasonalAlertStatus(alert, now),
-    })).sort((a, b) => {
+    return WILDLIFE_SEASONAL_ALERTS.map((rawAlert) => {
+      const alert = localizeWildlifeAlert(rawAlert, lang);
+      return {
+        alert,
+        status: getLocalizedSeasonalAlertStatus(rawAlert, lang, now),
+      };
+    }).sort((a, b) => {
       const rank = { ACTIVE: 0, UPCOMING: 1, OFF_SEASON: 2 };
       return rank[a.status.state] - rank[b.status.state];
     });
-  }, [now]);
+  }, [lang, now]);
 
   const activeAlertsCount = enrichedAlerts.filter((e) => e.status.state === 'ACTIVE').length;
 
@@ -93,7 +99,7 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
 
     if (res.added && onNotifyBanner) {
       onNotifyBanner(
-        `${alert.icon} Alerte Nature activée`,
+        `${alert.icon} ${tr('Alerte Nature activée', 'Wildlife Alert Enabled', 'تم تفعيل تنبيه الطبيعة')}`,
         `${alert.title} (${alert.seasonLabel}) · ${alert.parkOrZone}`
       );
     }
@@ -104,8 +110,16 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
 
     setFeedback(
       res.added
-        ? `Alerte activée pour "${alert.species}".`
-        : `Alerte mise en pause pour "${alert.species}".`
+        ? tr(
+            `Alerte activée pour "${alert.species}".`,
+            `Alert enabled for "${alert.species}".`,
+            `تم تفعيل التنبيه لـ "${alert.species}".`
+          )
+        : tr(
+            `Alerte mise en pause pour "${alert.species}".`,
+            `Alert paused for "${alert.species}".`,
+            `تم إيقاف التنبيه مؤقتًا لـ "${alert.species}".`
+          )
     );
     setTimeout(() => setFeedback(null), 3500);
   };
@@ -122,10 +136,14 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-                Alertes Saisons Faune &amp; Flore
+                {tr('Alertes Saisons Faune & Flore', 'Seasonal Wildlife & Flora Alerts', 'تنبيهات مواسم الحياة البرية والنباتات')}
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
-                {activeAlertsCount} phénomène(s) actif(s) ce mois-ci au Gabon (tortues luth, éléphants, oiseaux, orchidées).
+                {tr(
+                  `${activeAlertsCount} phénomène(s) actif(s) ce mois-ci au Gabon (tortues luth, éléphants, oiseaux, orchidées).`,
+                  `${activeAlertsCount} active phenomenon(s) this month in Gabon (leatherback turtles, elephants, birds, orchids).`,
+                  `${activeAlertsCount} ظواهر نشطة هذا الشهر في الغابون (السلاحف الجلدية، الأفيال، الطيور، الأوركيد).`
+                )}
               </p>
             </div>
           </div>
@@ -136,8 +154,8 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
               onClick={onNavigateToSafety}
               className="min-h-[44px] px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 font-bold text-[11px] flex items-center gap-1 shrink-0 transition"
             >
-              <span>Tout voir</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>{tr('Tout voir', 'See all', 'عرض الكل')}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           )}
         </div>
@@ -180,10 +198,14 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
           </div>
           <div className="min-w-0">
             <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-              Alertes Faune, Flore &amp; Saisons Nature
+              {tr('Alertes Faune, Flore & Saisons Nature', 'Wildlife, Flora & Seasonal Nature Alerts', 'تنبيهات الحياة البرية والنباتات والمواسم')}
             </h3>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-              Tortues luth, baleines à bosse, éléphants, oiseaux &amp; floraisons du Gabon ({activeAlertsCount} saisons actives)
+              {tr(
+                `Tortues luth, baleines à bosse, éléphants, oiseaux & floraisons du Gabon (${activeAlertsCount} saisons actives)`,
+                `Leatherback turtles, humpback whales, elephants, birds & blooms of Gabon (${activeAlertsCount} active seasons)`,
+                `السلاحف الجلدية والحيتان الحدباء والأفيال والطيور وأزهار الغابون (${activeAlertsCount} مواسم نشطة)`
+              )}
             </p>
           </div>
         </div>
@@ -200,11 +222,11 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         {(
           [
-            { id: 'ALL', label: `Toutes (${enrichedAlerts.length})` },
-            { id: 'ACTIVE', label: `Actives ce mois (${activeAlertsCount})` },
-            { id: 'MARINE', label: '🐢 Tortues & Baleines' },
-            { id: 'FAUNE', label: '🐘 Éléphants & Primates' },
-            { id: 'FLORE_OISEAUX', label: '🦜 Oiseaux & Fleurs' },
+            { id: 'ALL', label: `${tr('Toutes', 'All', 'الكل')} (${enrichedAlerts.length})` },
+            { id: 'ACTIVE', label: `${tr('Actives ce mois', 'Active this month', 'نشطة هذا الشهر')} (${activeAlertsCount})` },
+            { id: 'MARINE', label: tr('🐢 Tortues & Baleines', '🐢 Turtles & Whales', '🐢 السلاحف والحيتان') },
+            { id: 'FAUNE', label: tr('🐘 Éléphants & Primates', '🐘 Elephants & Primates', '🐘 الأفيال والرئيسيات') },
+            { id: 'FLORE_OISEAUX', label: tr('🦜 Oiseaux & Fleurs', '🦜 Birds & Flora', '🦜 الطيور والأزهار') },
           ] as { id: FilterOption; label: string }[]
         ).map((tab) => (
           <button
@@ -255,7 +277,7 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
                       </span>
                       <span className="text-slate-400">·</span>
                       <span className="font-semibold text-slate-600 dark:text-slate-300">
-                        {CATEGORY_LABELS[alert.category]}
+                        {categoryLabels[alert.category]}
                       </span>
                     </div>
 
@@ -278,19 +300,27 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
                   }`}
                   title={
                     isSubscribed
-                      ? 'Désactiver le suivi de cette alerte saisonnière'
-                      : 'Activer une notification pour cette alerte saisonnière'
+                      ? tr(
+                          'Désactiver le suivi de cette alerte saisonnière',
+                          'Unsubscribe from this seasonal alert',
+                          'إلغاء متابعة هذا التنبيه الموسمي'
+                        )
+                      : tr(
+                          'Activer une notification pour cette alerte saisonnière',
+                          'Enable notification for this seasonal alert',
+                          'تفعيل إشعار لهذا التنبيه الموسمي'
+                        )
                   }
                 >
                   {isSubscribed ? (
                     <>
                       <BellRing className="w-3.5 h-3.5" />
-                      <span>Suivie</span>
+                      <span>{tr('Suivie', 'Following', 'متابَع')}</span>
                     </>
                   ) : (
                     <>
                       <Bell className="w-3.5 h-3.5" />
-                      <span>M&apos;alerter</span>
+                      <span>{tr("M'alerter", 'Alert me', 'نبّهني')}</span>
                     </>
                   )}
                 </button>
@@ -304,7 +334,9 @@ export const WildlifeAlertsPanel: React.FC<WildlifeAlertsPanelProps> = ({
                 <div className="flex items-start gap-1.5 text-slate-700 dark:text-slate-300">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-slate-900 dark:text-white">Protocole ANPN :</strong>{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {tr('Protocole ANPN :', 'ANPN Protocol:', 'بروتوكول ANPN:')}
+                    </strong>{' '}
                     {alert.observationRule}
                   </span>
                 </div>

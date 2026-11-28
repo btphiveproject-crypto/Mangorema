@@ -28,6 +28,7 @@ import {
 import {
   EcoChallengeDefinition,
   EcoChallengeCompletion,
+  WeeklyEcoChallengeDefinition,
 } from '../types';
 import {
   ECO_CHALLENGES_CATALOG,
@@ -36,6 +37,13 @@ import {
 } from '../data/ecoChallenges';
 import { uploadEcoChallengeProofPhoto } from '../firebase';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  localizeEcoChallenge,
+  localizeEcoRankLabel,
+  localizeVirtualBadge,
+  localizeWeeklyChallenge,
+} from '../i18n/catalogTranslations';
 
 interface AuthUserSummary {
   uid: string;
@@ -122,6 +130,17 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
   onConfirmCompletion,
   onRemoveCompletion,
 }) => {
+  const { lang, tr } = useLanguage();
+  const localizedChallenge = challenge
+    ? 'weekKey' in challenge
+      ? localizeWeeklyChallenge(challenge as WeeklyEcoChallengeDefinition, lang)
+      : localizeEcoChallenge(challenge, lang)
+    : null;
+  const formatSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} ${tr('o', 'B', 'بايت')}`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} ${tr('Ko', 'KB', 'ك.ب')}`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} ${tr('Mo', 'MB', 'م.ب')}`;
+  };
   const [wasteBagReturned, setWasteBagReturned] = useState(false);
   const [leaveNoTracePledge, setLeaveNoTracePledge] = useState(false);
   const [wasteNote, setWasteNote] = useState('');
@@ -208,7 +227,11 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
     setCameraError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setCameraError(
-        'Votre navigateur ne permet pas le flux caméra direct. Utilisez le bouton « Caméra / Photo » ci-dessous.'
+        tr(
+          'Votre navigateur ne permet pas le flux caméra direct. Utilisez le bouton « Appareil / Photo » ci-dessous.',
+          'Your browser does not support direct camera streaming. Use the "Device / Photo" button below.',
+          'متصفحك لا يدعم البث المباشر للكاميرا. استخدم زر « الجهاز / صورة » أدناه.'
+        )
       );
       return;
     }
@@ -231,15 +254,27 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       const name = err instanceof DOMException ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
         setCameraError(
-          'Accès à la caméra refusé. Autorisez la caméra dans votre navigateur ou utilisez « Caméra / Photo ».'
+          tr(
+            'Accès à la caméra refusé. Autorisez la caméra dans votre navigateur ou utilisez « Appareil / Photo ».',
+            'Camera access denied. Allow camera access in your browser or use "Device / Photo".',
+            'تم رفض الوصول إلى الكاميرا. اسمح بها في متصفحك أو استخدم « الجهاز / صورة ».'
+          )
         );
       } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
         setCameraError(
-          'Aucune caméra détectée sur cet appareil. Vous pouvez importer une photo avec le bouton ci-dessous.'
+          tr(
+            'Aucune caméra détectée sur cet appareil. Vous pouvez importer une photo avec le bouton ci-dessous.',
+            'No camera detected on this device. You can upload a photo using the button below.',
+            'لم يتم اكتشاف كاميرا على هذا الجهاز. يمكنك رفع صورة عبر الزر أدناه.'
+          )
         );
       } else {
         setCameraError(
-          'Flux caméra indisponible dans ce contexte. Utilisez « Caméra / Photo » pour prendre ou choisir une image.'
+          tr(
+            'Flux caméra indisponible dans ce contexte. Utilisez « Appareil / Photo » pour prendre ou choisir une image.',
+            'Camera stream unavailable here. Use "Device / Photo" to take or select a picture.',
+            'بث الكاميرا غير متاح هنا. استخدم « الجهاز / صورة » لالتقاط أو اختيار صورة.'
+          )
         );
       }
       stopCameraStream();
@@ -260,7 +295,13 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
     const rawW = video.videoWidth || 1280;
     const rawH = video.videoHeight || 720;
     if (!rawW || !rawH) {
-      setCameraError('La caméra démarre encore. Patientez une seconde avant de capturer.');
+      setCameraError(
+        tr(
+          'La caméra démarre encore. Patientez une seconde avant de capturer.',
+          'Camera is still starting. Wait a moment before capturing.',
+          'الكاميرا لا تزال قيد التشغيل. انتظر لحظة قبل الالتقاط.'
+        )
+      );
       return;
     }
 
@@ -276,7 +317,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       canvas.height = targetH;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
-        throw new Error('Canvas indisponible pour capturer la photo.');
+        throw new Error(tr('Canvas indisponible pour capturer la photo.', 'Canvas unavailable to capture photo.', 'تعذر التقاط الصورة.'));
       }
       ctx.drawImage(video, 0, 0, targetW, targetH);
 
@@ -284,7 +325,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
         canvas.toBlob((b) => resolve(b), 'image/jpeg', JPEG_COMPRESSION_QUALITY)
       );
       if (!blob || blob.size === 0) {
-        throw new Error('Impossible de capturer l’image.');
+        throw new Error(tr('Impossible de capturer l’image.', 'Unable to capture image.', 'تعذر التقاط الصورة.'));
       }
 
       clearCapturedPhoto();
@@ -294,7 +335,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       stopCameraStream();
     } catch (err) {
       setCameraError(
-        err instanceof Error ? err.message : 'Erreur lors de la capture photo.'
+        err instanceof Error ? err.message : tr('Erreur lors de la capture photo.', 'Error capturing photo.', 'خطأ أثناء التقاط الصورة.')
       );
     } finally {
       setIsProcessingPhoto(false);
@@ -307,7 +348,13 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
     if (!file) return;
 
     if (!/^image\/(png|jpe?g|webp|gif)$/i.test(file.type)) {
-      setCameraError('Veuillez sélectionner un fichier image valide (JPG, PNG, WEBP).');
+      setCameraError(
+        tr(
+          'Veuillez sélectionner un fichier image valide (JPG, PNG, WEBP).',
+          'Please select a valid image file (JPG, PNG, WEBP).',
+          'يرجى اختيار ملف صورة صالح (JPG, PNG, WEBP).'
+        )
+      );
       return;
     }
 
@@ -317,7 +364,13 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
     try {
       const compressed = await compressImageBlobToJpeg(file);
       if (compressed.size > 6 * 1024 * 1024) {
-        setCameraError('La photo reste trop lourde (> 6 Mo). Essayez une photo plus compacte.');
+        setCameraError(
+          tr(
+            'La photo reste trop lourde (> 6 Mo). Essayez une photo plus compacte.',
+            'Photo is still too large (> 6 MB). Try a smaller image.',
+            'الصورة كبيرة جدًا (> 6 م.ب). جرب صورة أصغر.'
+          )
+        );
         return;
       }
       clearCapturedPhoto();
@@ -325,13 +378,13 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       setCapturedBlob(compressed);
       setPreviewUrl(nextUrl);
     } catch {
-      setCameraError('Impossible de traiter cette image.');
+      setCameraError(tr('Impossible de traiter cette image.', 'Unable to process this image.', 'تعذر معالجة هذه الصورة.'));
     } finally {
       setIsProcessingPhoto(false);
     }
   };
 
-  if (!isOpen || !challenge) return null;
+  if (!isOpen || !challenge || !localizedChallenge) return null;
 
   const canSubmit =
     wasteBagReturned &&
@@ -381,7 +434,11 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       const msg =
         err instanceof Error
           ? err.message
-          : 'Impossible de synchroniser le défi avec Firebase.';
+          : tr(
+              'Impossible de synchroniser le défi avec Firebase.',
+              'Unable to sync challenge with cloud.',
+              'تعذر مزامنة التحدي سحابيًا.'
+            );
       setErrorMsg(msg);
     } finally {
       setIsSubmitting(false);
@@ -400,7 +457,11 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
       const msg =
         err instanceof Error
           ? err.message
-          : 'Impossible de retirer la validation sur Firestore.';
+          : tr(
+              'Impossible de retirer la validation sur Firestore.',
+              'Unable to remove validation.',
+              'تعذر إلغاء التوثيق.'
+            );
       setErrorMsg(msg);
     } finally {
       setIsSubmitting(false);
@@ -420,19 +481,19 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-2xl shrink-0">
-              {challenge.badge.icon}
+              {localizedChallenge.badge.icon}
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block truncate">
-                Défi Écologique · {challenge.parkName}
+                {tr(`Défi Écologique · ${localizedChallenge.parkName}`, `Eco-Challenge · ${localizedChallenge.parkName}`, `تحدي بيئي · ${localizedChallenge.parkName}`)}
               </span>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white leading-snug">
-                {challenge.challengeTitle}
+                {localizedChallenge.challengeTitle}
               </h3>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {challenge.eventTitle} ·{' '}
+                {localizedChallenge.eventTitle} ·{' '}
                 <strong className="text-amber-700 dark:text-amber-400 tabular-nums">
-                  +{challenge.ecoPoints} pts éco
+                  +{localizedChallenge.ecoPoints} {tr('pts éco', 'eco pts', 'نقطة بيئية')}
                 </strong>
               </p>
             </div>
@@ -441,7 +502,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer la fenêtre"
+            aria-label={tr('Fermer la fenêtre', 'Close window', 'إغلاق النافذة')}
             className="min-w-[44px] min-h-[44px] rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4" />
@@ -453,14 +514,14 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
               <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              Badge virtuel : {challenge.badge.name}
+              {tr(`Badge virtuel : ${localizedChallenge.badge.name}`, `Virtual badge: ${localizedChallenge.badge.name}`, `الشارة الافتراضية: ${localizedChallenge.badge.name}`)}
             </span>
             <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-              +{challenge.ecoPoints} pts
+              +{localizedChallenge.ecoPoints} {tr('pts', 'pts', 'نقطة')}
             </span>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            {challenge.challengeRules}
+            {localizedChallenge.challengeRules}
           </p>
         </div>
 
@@ -480,10 +541,14 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
             </div>
             <div className="space-y-1">
               <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                Synchronisation Firebase requise
+                {tr('Synchronisation Firebase requise', 'Cloud sync required', 'يلزم المزامنة السحابية')}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Connectez votre compte Google pour valider ce défi Zéro Déchet, joindre une preuve photo et enregistrer votre badge virtuel dans votre profil cloud.
+                {tr(
+                  'Connectez votre compte Google pour valider ce défi Zéro Déchet, joindre une preuve photo et enregistrer votre badge virtuel dans votre profil cloud.',
+                  'Sign in with Google to validate this Zero-Waste challenge, attach a photo proof, and save your virtual badge.',
+                  'سجّل الدخول بحساب غوغل لتوثيق تحدي صفر نفايات وإرفاق صورة إثبات وحفظ شارتك.'
+                )}
               </p>
             </div>
             {onSignInGoogle && (
@@ -498,7 +563,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                 ) : (
                   <LogIn className="w-4 h-4" />
                 )}
-                <span>Connexion Google pour valider</span>
+                <span>{tr('Connexion Google pour valider', 'Sign in with Google to validate', 'تسجيل الدخول عبر غوغل للتوثيق')}</span>
               </button>
             )}
           </div>
@@ -508,18 +573,20 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
-                  Défi validé &amp; synchronisé
+                  {tr('Défi validé & synchronisé', 'Challenge validated & synced', 'تم توثيق التحدي ومزامنته')}
                 </span>
                 <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
                   {existingCompletion.completedAtLabel}
                 </span>
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-200">
-                Le badge <strong>{existingCompletion.badgeIcon} {existingCompletion.badgeName}</strong> est actif sur votre profil Firebase.
+                {tr('Le badge', 'The badge', 'الشارة')}{' '}
+                <strong>{localizedChallenge.badge.icon} {localizedChallenge.badge.name}</strong>{' '}
+                {tr('est actif sur votre profil Firebase.', 'is active on your cloud profile.', 'نشطة على ملفك السحابي.')}
               </p>
               {existingCompletion.wasteNote && (
                 <p className="text-xs text-slate-600 dark:text-slate-300 italic border-t border-emerald-500/20 pt-2">
-                  Note terrain : « {existingCompletion.wasteNote} »
+                  {tr(`Note terrain : « ${existingCompletion.wasteNote} »`, `Field note: "${existingCompletion.wasteNote}"`, `ملاحظة ميدانية: « ${existingCompletion.wasteNote} »`)}
                 </p>
               )}
 
@@ -528,7 +595,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
                     <span className="flex items-center gap-1.5">
                       <Camera className="w-3.5 h-3.5" />
-                      Preuve photo ramassage (Firebase Storage)
+                      {tr('Preuve photo ramassage', 'Cleanup photo proof', 'صورة إثبات النظافة')}
                     </span>
                     <button
                       type="button"
@@ -536,7 +603,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       className="text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-1 font-bold"
                     >
                       <Maximize2 className="w-3 h-3" />
-                      <span>Agrandir</span>
+                      <span>{tr('Agrandir', 'Enlarge', 'تكبير')}</span>
                     </button>
                   </div>
                   <button
@@ -546,7 +613,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   >
                     <img
                       src={sanitizeImageUrl(existingCompletion.proofPhotoUrl)}
-                      alt={`Preuve ramassage ${existingCompletion.parkName}`}
+                      alt={tr(`Preuve ramassage ${localizedChallenge.parkName}`, `Cleanup proof ${localizedChallenge.parkName}`, `إثبات النظافة ${localizedChallenge.parkName}`)}
                       referrerPolicy="no-referrer"
                       className="w-full h-44 object-cover group-hover:scale-[1.02] transition duration-300"
                     />
@@ -568,7 +635,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   ) : (
                     <Trash2 className="w-3.5 h-3.5" />
                   )}
-                  <span>Annuler la validation</span>
+                  <span>{tr('Annuler la validation', 'Cancel validation', 'إلغاء التوثيق')}</span>
                 </button>
               )}
               <button
@@ -576,7 +643,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                 onClick={onClose}
                 className="flex-1 min-h-[44px] px-4 py-2 rounded-xl copper-gradient text-slate-950 font-black text-xs transition active:scale-95"
               >
-                Fermer
+                {tr('Fermer', 'Close', 'إغلاق')}
               </button>
             </div>
           </div>
@@ -591,7 +658,12 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   className="mt-0.5 w-5 h-5 rounded accent-emerald-600 shrink-0"
                 />
                 <span className="text-xs text-slate-800 dark:text-slate-200 leading-snug">
-                  <strong>Sac de tri rapatrié :</strong> j&apos;ai ramené 100 % de mes emballages, plastiques et piles hors du parc.
+                  <strong>{tr('Sac de tri rapatrié :', 'Waste bag returned:', 'إرجاع كيس الفرز:')}</strong>{' '}
+                  {tr(
+                    "j'ai ramené 100 % de mes emballages, plastiques et piles hors du parc.",
+                    'I carried out 100% of my wrappers, plastics, and batteries from the park.',
+                    'أعدت 100% من الأغلفة والبلاستيك والبطاريات خارج المحمية.'
+                  )}
                 </span>
               </label>
 
@@ -603,7 +675,12 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   className="mt-0.5 w-5 h-5 rounded accent-emerald-600 shrink-0"
                 />
                 <span className="text-xs text-slate-800 dark:text-slate-200 leading-snug">
-                  <strong>Charte Sans Trace ANPN :</strong> aucun déchet abandonné sur le campement, le sentier ou dans les cours d&apos;eau.
+                  <strong>{tr('Charte Sans Trace ANPN :', 'ANPN Leave-No-Trace Charter:', 'ميثاق ANPN بلا أثر:')}</strong>{' '}
+                  {tr(
+                    "aucun déchet abandonné sur le campement, le sentier ou dans les cours d'eau.",
+                    'zero waste left at camp, on trails, or in waterways.',
+                    'لا نفايات متروكة في المخيم أو المسار أو المجاري المائية.'
+                  )}
                 </span>
               </label>
             </div>
@@ -613,10 +690,10 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                   <Camera className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Preuve photo de ramassage</span>
+                  <span>{tr('Preuve photo de ramassage', 'Cleanup photo proof', 'صورة إثبات النظافة')}</span>
                 </span>
                 <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                  Synchronisée Firebase Storage
+                  {tr('Synchronisée cloud', 'Cloud synced', 'متزامنة سحابيًا')}
                 </span>
               </div>
 
@@ -646,8 +723,8 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       muted
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute top-2 left-2 bg-black/65 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm">
-                      Visée directe · Sac de déchets / site propre
+                    <div className="absolute top-2 start-2 bg-black/65 text-white text-[10px] font-bold px-2 py-1 rounded-lg backdrop-blur-sm">
+                      {tr('Visée directe · Sac de déchets / site propre', 'Live view · Waste bag / clean site', 'معاينة مباشرة · كيس النفايات / موقع نظيف')}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -662,12 +739,12 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       ) : (
                         <Camera className="w-4 h-4" />
                       )}
-                      <span>Capturer</span>
+                      <span>{tr('Capturer', 'Capture', 'التقاط')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleToggleFacingCamera}
-                      title="Changer de caméra"
+                      title={tr('Changer de caméra', 'Switch camera', 'تبديل الكاميرا')}
                       className="min-w-[44px] min-h-[44px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center transition"
                     >
                       <SwitchCamera className="w-4 h-4" />
@@ -677,7 +754,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       onClick={stopCameraStream}
                       className="min-h-[44px] px-3 rounded-xl bg-stone-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-bold transition"
                     >
-                      Annuler
+                      {tr('Annuler', 'Cancel', 'إلغاء')}
                     </button>
                   </div>
                 </div>
@@ -686,14 +763,14 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                   <div className="relative rounded-xl overflow-hidden border border-emerald-500/45 bg-black/10">
                     <img
                       src={sanitizeImageUrl(previewUrl, { allowBlob: true })}
-                      alt="Aperçu preuve ramassage de déchets"
+                      alt={tr('Aperçu preuve ramassage de déchets', 'Cleanup proof preview', 'معاينة صورة الإثبات')}
                       className="w-full h-44 object-cover"
                     />
-                    <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 bg-black/70 text-white text-[10px] font-semibold px-2.5 py-1.5 rounded-lg backdrop-blur-sm">
+                    <div className="absolute bottom-2 start-2 end-2 flex items-center justify-between gap-2 bg-black/70 text-white text-[10px] font-semibold px-2.5 py-1.5 rounded-lg backdrop-blur-sm">
                       <span className="truncate">
-                        Photo prête · {formatPhotoSize(capturedBlob.size)} (JPEG)
+                        {tr('Photo prête', 'Photo ready', 'الصورة جاهزة')} · {formatSize(capturedBlob.size)} (JPEG)
                       </span>
-                      <span className="text-emerald-300 font-bold shrink-0">Prêt</span>
+                      <span className="text-emerald-300 font-bold shrink-0">{tr('Prêt', 'Ready', 'جاهز')}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -704,7 +781,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       className="flex-1 min-h-[44px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 hover:border-emerald-500/40 text-slate-800 dark:text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reprendre</span>
+                      <span>{tr('Reprendre', 'Retake', 'إعادة الالتقاط')}</span>
                     </button>
                     <button
                       type="button"
@@ -713,7 +790,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                       className="min-h-[44px] px-3 py-1.5 rounded-xl border border-red-500/35 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-1.5 transition"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Retirer</span>
+                      <span>{tr('Retirer', 'Remove', 'إزالة')}</span>
                     </button>
                   </div>
                 </div>
@@ -730,7 +807,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                     ) : (
                       <Camera className="w-4 h-4" />
                     )}
-                    <span>Caméra directe</span>
+                    <span>{tr('Caméra directe', 'Live camera', 'كاميرا مباشرة')}</span>
                   </button>
                   <button
                     type="button"
@@ -743,7 +820,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                     ) : (
                       <ImagePlus className="w-4 h-4" />
                     )}
-                    <span>Appareil / Photo</span>
+                    <span>{tr('Appareil / Photo', 'Device / Photo', 'الجهاز / صورة')}</span>
                   </button>
                 </div>
               )}
@@ -752,7 +829,7 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
                 <label htmlFor="eco-waste-note" className="font-semibold">
-                  Note terrain optionnelle (bilan tri / collecte)
+                  {tr('Note terrain optionnelle (bilan tri / collecte)', 'Optional field note (sorting / cleanup summary)', 'ملاحظة ميدانية اختيارية (ملخص الفرز / الجمع)')}
                 </label>
                 <span className="font-mono tabular-nums">{wasteNote.length}/300</span>
               </div>
@@ -762,7 +839,11 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
                 maxLength={300}
                 value={wasteNote}
                 onChange={(e) => setWasteNote(e.target.value)}
-                placeholder="Ex : Gourdes réutilisables utilisées, sac de tri déposé à la sortie du parc."
+                placeholder={tr(
+                  'Ex : Gourdes réutilisables utilisées, sac de tri déposé à la sortie du parc.',
+                  'e.g. Reusable flasks used, sorted waste bag dropped at park exit.',
+                  'مثال: استخدام قوارير قابلة لإعادة الاستخدام وتسليم كيس الفرز عند المخرج.'
+                )}
                 className="w-full rounded-2xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 resize-none"
               />
             </div>
@@ -780,11 +861,11 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
               <span>
                 {isSubmitting
                   ? uploadProgress !== null && uploadProgress < 100
-                    ? `Envoi photo Firebase Storage (${uploadProgress}%)...`
-                    : 'Synchronisation Firestore...'
+                    ? tr(`Envoi photo (${uploadProgress}%)...`, `Uploading photo (${uploadProgress}%)...`, `جارٍ رفع الصورة (${uploadProgress}%)...`)
+                    : tr('Synchronisation Firestore...', 'Syncing to cloud...', 'جارٍ المزامنة سحابيًا...')
                   : capturedBlob
-                  ? `Valider avec photo (+${challenge.ecoPoints} pts)`
-                  : `Valider Zéro Déchet (+${challenge.ecoPoints} pts)`}
+                  ? tr(`Valider avec photo (+${localizedChallenge.ecoPoints} pts)`, `Validate with photo (+${localizedChallenge.ecoPoints} pts)`, `توثيق مع صورة (+${localizedChallenge.ecoPoints} نقطة)`)
+                  : tr(`Valider Zéro Déchet (+${localizedChallenge.ecoPoints} pts)`, `Validate Zero Waste (+${localizedChallenge.ecoPoints} pts)`, `توثيق صفر نفايات (+${localizedChallenge.ecoPoints} نقطة)`)}
               </span>
             </button>
           </form>
@@ -802,15 +883,15 @@ export const EcoChallengeValidationModal: React.FC<EcoChallengeValidationModalPr
         >
           <button
             type="button"
-            aria-label="Fermer l'aperçu photo"
+            aria-label={tr("Fermer l'aperçu photo", 'Close photo preview', 'إغلاق معاينة الصورة')}
             onClick={() => setExpandedProofUrl(null)}
-            className="absolute top-4 right-4 min-w-[44px] min-h-[44px] rounded-xl bg-white/15 text-white flex items-center justify-center"
+            className="absolute top-4 end-4 min-w-[44px] min-h-[44px] rounded-xl bg-white/15 text-white flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
           <img
             src={sanitizeImageUrl(expandedProofUrl)}
-            alt="Preuve photo ramassage de déchets"
+            alt={tr('Preuve photo ramassage de déchets', 'Cleanup photo proof', 'صورة إثبات النظافة')}
             referrerPolicy="no-referrer"
             className="max-w-full max-h-[85vh] rounded-2xl object-contain border border-white/20 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -842,9 +923,11 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
   ecoPoints,
   onOpenBadgesGallery,
 }) => {
+  const { lang, tr } = useLanguage();
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
 
   const computed = computeEcoProgress(completions);
+  const localizedRankLabel = localizeEcoRankLabel(computed.currentRankLabel, lang);
   const effectiveEcoPoints =
     completions.length > 0 ? computed.ecoPoints : (ecoPoints ?? 0);
   const effectiveUnlockedIds = new Set<string>([
@@ -861,12 +944,16 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
     completions.map((c) => [c.eventId, c])
   );
 
-  const visibleChallenges = ECO_CHALLENGES_CATALOG.filter((challenge) => {
-    const isDone = completionByEventId.has(challenge.eventId);
-    if (filter === 'PENDING') return !isDone;
-    if (filter === 'COMPLETED') return isDone;
-    return true;
-  });
+  const visibleChallenges = ECO_CHALLENGES_CATALOG.map((c) => localizeEcoChallenge(c, lang)).filter(
+    (challenge) => {
+      const isDone = completionByEventId.has(challenge.eventId);
+      if (filter === 'PENDING') return !isDone;
+      if (filter === 'COMPLETED') return isDone;
+      return true;
+    }
+  );
+
+  const localizedVirtualBadges = ALL_VIRTUAL_ECO_BADGES.map((b) => localizeVirtualBadge(b, lang));
 
   return (
     <section className="bg-white dark:bg-slate-900/90 border border-emerald-500/35 rounded-3xl p-4 space-y-4 shadow-lg">
@@ -878,10 +965,10 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
           </div>
           <div className="min-w-0">
             <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
-              Défis Écologiques Zéro Déchet
+              {tr('Défis Écologiques Zéro Déchet', 'Zero-Waste Eco-Challenges', 'تحديات بيئية صفر نفايات')}
             </h3>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-              {computed.currentRankLabel} · Badges &amp; preuves photo Firebase
+              {localizedRankLabel} · {tr('Badges & preuves photo Firebase', 'Badges & cloud photo proofs', 'شارات وإثباتات صور سحابية')}
             </p>
           </div>
         </div>
@@ -896,10 +983,14 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
         <div className="rounded-2xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 p-3 flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <span className="text-xs font-bold text-slate-900 dark:text-white block">
-              Synchronisez vos badges écologiques
+              {tr('Synchronisez vos badges écologiques', 'Sync your eco-badges', 'زامِن شاراتك البيئية')}
             </span>
             <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate">
-              Connectez Google pour sauvegarder vos défis &amp; preuves photo sur Firebase
+              {tr(
+                'Connectez Google pour sauvegarder vos défis & preuves photo sur Firebase',
+                'Sign in with Google to save your challenges & photo proofs',
+                'سجّل الدخول عبر غوغل لحفظ تحدياتك وصور الإثبات'
+              )}
             </span>
           </div>
           {onSignInGoogle && (
@@ -914,7 +1005,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
               ) : (
                 <LogIn className="w-3.5 h-3.5" />
               )}
-              <span>Connexion</span>
+              <span>{tr('Connexion', 'Sign in', 'دخول')}</span>
             </button>
           )}
         </div>
@@ -928,7 +1019,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
               {effectiveEcoPoints}
             </span>
             <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
-              Points Éco
+              {tr('Points Éco', 'Eco Points', 'نقاط بيئية')}
             </span>
           </div>
           <div>
@@ -936,7 +1027,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
               {completedCount}/{totalCatalog}
             </span>
             <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
-              Zéro Déchet
+              {tr('Zéro Déchet', 'Zero Waste', 'صفر نفايات')}
             </span>
           </div>
           <div>
@@ -944,7 +1035,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
               {effectiveUnlockedIds.size}/{ALL_VIRTUAL_ECO_BADGES.length}
             </span>
             <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
-              Badges Éco
+              {tr('Badges Éco', 'Eco Badges', 'شارات بيئية')}
             </span>
           </div>
         </div>
@@ -957,8 +1048,8 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-[10px] text-slate-600 dark:text-slate-400">
-            <span>Progression Clean Parks Gabon</span>
-            <span className="font-mono font-bold tabular-nums">{progressPct} %</span>
+            <span>{tr('Progression Clean Parks Gabon', 'Clean Parks Gabon Progress', 'تقدم محميات الغابون النظيفة')}</span>
+            <span className="font-mono font-bold tabular-nums">{progressPct}%</span>
           </div>
         </div>
       </div>
@@ -966,9 +1057,9 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
       {/* Filter Tabs */}
       <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 text-xs">
         {[
-          { id: 'ALL' as const, label: `Tous (${totalCatalog})` },
-          { id: 'PENDING' as const, label: `À relever (${totalCatalog - completedCount})` },
-          { id: 'COMPLETED' as const, label: `Validés (${completedCount})` },
+          { id: 'ALL' as const, label: tr(`Tous (${totalCatalog})`, `All (${totalCatalog})`, `الكل (${totalCatalog})`) },
+          { id: 'PENDING' as const, label: tr(`À relever (${totalCatalog - completedCount})`, `To do (${totalCatalog - completedCount})`, `المتبقي (${totalCatalog - completedCount})`) },
+          { id: 'COMPLETED' as const, label: tr(`Validés (${completedCount})`, `Validated (${completedCount})`, `المكتمل (${completedCount})`) },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -990,8 +1081,16 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
         {visibleChallenges.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-stone-300 dark:border-white/10 p-4 text-center text-xs text-slate-600 dark:text-slate-400">
             {filter === 'PENDING'
-              ? 'Bravo ! Tous les défis écologiques des 5 parcs ont été validés sans laisser de déchets.'
-              : 'Aucun défi validé pour le moment. Relevez votre première expédition sans déchets !'}
+              ? tr(
+                  'Bravo ! Tous les défis écologiques des 5 parcs ont été validés sans laisser de déchets.',
+                  'Bravo! All eco-challenges across the 5 parks have been validated leave-no-trace.',
+                  'أحسنت! تم توثيق جميع التحديات البيئية في المحميات الخمس بنجاح.'
+                )
+              : tr(
+                  'Aucun défi validé pour le moment. Relevez votre première expédition sans déchets !',
+                  'No challenges validated yet. Complete your first zero-waste expedition!',
+                  'لا توجد تحديات موثقة بعد. أنجز أول رحلة لك بلا نفايات!'
+                )}
           </div>
         ) : (
           visibleChallenges.map((challenge) => {
@@ -1014,7 +1113,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
                     </div>
                     <div className="min-w-0">
                       <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 block truncate">
-                        {challenge.parkName} · +{challenge.ecoPoints} pts
+                        {challenge.parkName} · +{challenge.ecoPoints} {tr('pts', 'pts', 'نقطة')}
                       </span>
                       <h4 className="font-bold text-xs text-slate-900 dark:text-white leading-snug">
                         {challenge.challengeTitle}
@@ -1029,12 +1128,12 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenChallengeModal(challenge)}
-                      title="Voir la preuve photo"
+                      title={tr('Voir la preuve photo', 'View photo proof', 'عرض صورة الإثبات')}
                       className="w-12 h-12 rounded-xl overflow-hidden border border-emerald-500/40 shrink-0"
                     >
                       <img
                         src={sanitizeImageUrl(completion?.proofPhotoUrl)}
-                        alt={`Preuve ${challenge.parkName}`}
+                        alt={tr(`Preuve ${challenge.parkName}`, `Proof ${challenge.parkName}`, `إثبات ${challenge.parkName}`)}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -1044,10 +1143,10 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
 
                 <div className="pt-2 border-t border-stone-200/80 dark:border-white/5 flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-slate-700 dark:text-slate-300 font-medium truncate">
-                    Badge : <strong>{challenge.badge.name}</strong>
+                    {tr('Badge :', 'Badge:', 'الشارة:')} <strong>{challenge.badge.name}</strong>
                     {completion?.proofPhotoUrl && (
-                      <span className="ml-1.5 text-emerald-700 dark:text-emerald-400 font-bold">
-                        · Photo jointe
+                      <span className="ms-1.5 text-emerald-700 dark:text-emerald-400 font-bold">
+                        · {tr('Photo jointe', 'Photo attached', 'صورة مرفقة')}
                       </span>
                     )}
                   </span>
@@ -1064,12 +1163,12 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
                     {isCompleted ? (
                       <>
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Validé · Détails</span>
+                        <span>{tr('Validé · Détails', 'Validated · Details', 'موثق · التفاصيل')}</span>
                       </>
                     ) : (
                       <>
                         <Recycle className="w-3.5 h-3.5" />
-                        <span>Valider Zéro Déchet</span>
+                        <span>{tr('Valider Zéro Déchet', 'Validate Zero Waste', 'توثيق صفر نفايات')}</span>
                       </>
                     )}
                   </button>
@@ -1085,7 +1184,13 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0 truncate">
             <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="truncate">Vitrine Badges Zéro Déchet ({effectiveUnlockedIds.size}/{ALL_VIRTUAL_ECO_BADGES.length})</span>
+            <span className="truncate">
+              {tr(
+                `Vitrine Badges Zéro Déchet (${effectiveUnlockedIds.size}/${ALL_VIRTUAL_ECO_BADGES.length})`,
+                `Zero-Waste Badges Showcase (${effectiveUnlockedIds.size}/${ALL_VIRTUAL_ECO_BADGES.length})`,
+                `عرض شارات صفر نفايات (${effectiveUnlockedIds.size}/${ALL_VIRTUAL_ECO_BADGES.length})`
+              )}
+            </span>
           </span>
           {onOpenBadgesGallery ? (
             <button
@@ -1093,7 +1198,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
               onClick={() => onOpenBadgesGallery()}
               className="min-h-[44px] px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline shrink-0"
             >
-              Galerie complète →
+              {tr('Galerie complète →', 'Full gallery →', 'المعرض الكامل ←')}
             </button>
           ) : (
             <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
@@ -1103,14 +1208,14 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          {ALL_VIRTUAL_ECO_BADGES.map((badge) => {
+          {localizedVirtualBadges.map((badge) => {
             const unlocked = effectiveUnlockedIds.has(badge.id);
             return (
               <button
                 key={badge.id}
                 type="button"
                 onClick={() => onOpenBadgesGallery?.(badge.id)}
-                className={`p-2.5 rounded-2xl border text-left flex items-start gap-2 transition active:scale-95 ${
+                className={`p-2.5 rounded-2xl border text-start flex items-start gap-2 transition active:scale-95 ${
                   unlocked
                     ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-500/40 hover:border-emerald-500'
                     : 'bg-stone-50 dark:bg-slate-950/50 border-stone-200 dark:border-white/5 opacity-70 hover:opacity-95'

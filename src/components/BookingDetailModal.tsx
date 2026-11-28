@@ -23,6 +23,7 @@ import {
 import { Booking, EcoChallengeCompletion, ExpeditionEvent } from '../types';
 import { ECO_CHALLENGES_CATALOG } from '../data/ecoChallenges';
 import { getGoogleCalendarUrl } from '../utils/calendar';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface BookingDetailModalProps {
   booking: Booking | null;
@@ -43,6 +44,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   onShareExpedition,
   onDownloadICS,
 }) => {
+  const { locale, tr } = useLanguage();
   if (!isOpen || !booking) return null;
 
   const matchedChallengeCompletion = ecoChallenges.find(
@@ -66,7 +68,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block truncate">
-              Pass Électronique · {booking.refNumber}
+              {tr('Pass Électronique', 'Digital Pass', 'تذكرة إلكترونية')} · {booking.refNumber}
             </span>
             <h3 className="font-serif-display font-bold text-lg text-slate-900 dark:text-white leading-snug mt-0.5">
               {booking.eventTitle}
@@ -76,7 +78,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer les détails de la réservation"
+            aria-label={tr('Fermer les détails de la réservation', 'Close booking details', 'إغلاق تفاصيل الحجز')}
             className="min-w-[44px] min-h-[44px] rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4" />
@@ -106,19 +108,24 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Statut : {booking.status === 'USED' ? 'Utilisé' : 'Confirmé ANPN'}</span>
+              <span>
+                {tr('Statut :', 'Status:', 'الحالة:')}{' '}
+                {booking.status === 'USED'
+                  ? tr('Utilisé', 'Used', 'مستخدم')
+                  : tr('Confirmé ANPN', 'ANPN Confirmed', 'مؤكد من ANPN')}
+              </span>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono truncate">
-              Clé contrôle : {booking.qrCodeSeed}
+              {tr('Clé contrôle :', 'Check key:', 'مفتاح التحقق:')} {booking.qrCodeSeed}
             </p>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
               <Clock className="w-3 h-3 shrink-0" />
-              <span>Émis le {booking.timestamp}</span>
+              <span>{tr('Émis le', 'Issued on', 'صدرت في')} {booking.timestamp}</span>
             </p>
           </div>
           <div className="w-16 h-16 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 flex flex-col items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 shadow-sm">
             <QrCode className="w-9 h-9" />
-            <span className="text-[8px] font-mono font-bold mt-0.5">PASS QR</span>
+            <span className="text-[8px] font-mono font-bold mt-0.5">{tr('PASS QR', 'QR PASS', 'بطاقة QR')}</span>
           </div>
         </div>
 
@@ -127,7 +134,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Date de départ</span>
+              <span>{tr('Date de départ', 'Departure date', 'تاريخ الانطلاق')}</span>
             </span>
             <strong className="text-slate-900 dark:text-white">{booking.eventDate}</strong>
           </div>
@@ -135,9 +142,9 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Lieu / Rassemblement</span>
+              <span>{tr('Lieu / Rassemblement', 'Location / Meeting point', 'المكان / نقطة التجمع')}</span>
             </span>
-            <strong className="text-slate-900 dark:text-white text-right">{booking.location}</strong>
+            <strong className="text-slate-900 dark:text-white text-end">{booking.location}</strong>
           </div>
 
           <div className="pt-2 border-t border-stone-200 dark:border-white/5 flex flex-wrap gap-2">
@@ -149,7 +156,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               }`}
             >
               <Bus className="w-3.5 h-3.5" />
-              <span>{booking.shuttleIncluded ? booking.shuttleDetail || 'Navette A/R incluse' : 'Sans navette'}</span>
+              <span>
+                {booking.shuttleIncluded
+                  ? booking.shuttleDetail || tr('Navette A/R incluse', 'Round-trip shuttle included', 'تشمل حافلة ذهاب وإياب')
+                  : tr('Sans navette', 'No shuttle', 'بدون حافلة')}
+              </span>
             </span>
 
             <span
@@ -160,7 +171,11 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               }`}
             >
               <Tent className="w-3.5 h-3.5" />
-              <span>{booking.tentIncluded ? 'Tente bivouac incluse' : 'Sans tente'}</span>
+              <span>
+                {booking.tentIncluded
+                  ? tr('Tente bivouac incluse', 'Bivouac tent included', 'تشمل خيمة تخييم')
+                  : tr('Sans tente', 'No tent', 'بدون خيمة')}
+              </span>
             </span>
 
             <span
@@ -171,17 +186,21 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              <span>{booking.guideIncluded ? 'Écoguide certifié' : 'Sans guide'}</span>
+              <span>
+                {booking.guideIncluded
+                  ? tr('Écoguide certifié', 'Certified eco-guide', 'مرشد بيئي معتمد')
+                  : tr('Sans guide', 'No guide', 'بدون مرشد')}
+              </span>
             </span>
           </div>
 
           <div className="pt-2 border-t border-stone-200 dark:border-white/5 flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <CreditCard className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Paiement {booking.paymentMethod} ({booking.payerPhone})</span>
+              <span>{tr('Paiement', 'Payment', 'الدفع')} {booking.paymentMethod} ({booking.payerPhone})</span>
             </span>
             <strong className="font-mono text-sm text-amber-700 dark:text-amber-400">
-              {booking.totalAmount.toLocaleString('fr-FR')} FCFA
+              {booking.totalAmount.toLocaleString(locale)} FCFA
             </strong>
           </div>
         </div>
@@ -196,31 +215,31 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               <Award className="w-3 h-3" />
               <span>
                 {matchedChallengeCompletion
-                  ? 'Défi Zéro Déchet Accompli'
-                  : 'Badge & Défi Associé'}
+                  ? tr('Défi Zéro Déchet Accompli', 'Zero-Waste Challenge Completed', 'اكتمل تحدي صفر نفايات')
+                  : tr('Badge & Défi Associé', 'Associated Badge & Challenge', 'الشارة والتحدي المرتبط')}
               </span>
             </span>
             <strong className="text-xs text-slate-900 dark:text-white block truncate mt-0.5">
               {matchedChallengeCompletion?.badgeName ||
                 catalogChallenge?.badge.name ||
-                'Explorateur Éco-Responsable MANGOREMA'}
+                tr('Explorateur Éco-Responsable MANGOREMA', 'MANGOREMA Eco-Responsible Explorer', 'مستكشف MANGOREMA الصديق للبيئة')}
             </strong>
             <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate">
               {matchedChallengeCompletion
-                ? `+${matchedChallengeCompletion.ecoPoints} pts éco · Validé le ${matchedChallengeCompletion.completedAtLabel}`
-                : catalogChallenge?.challengeTitle || 'Incluez votre badge sur votre carte souvenir'}
+                ? `+${matchedChallengeCompletion.ecoPoints} ${tr('pts éco · Validé le', 'eco pts · Verified on', 'نقطة بيئية · موثق في')} ${matchedChallengeCompletion.completedAtLabel}`
+                : catalogChallenge?.challengeTitle || tr('Incluez votre badge sur votre carte souvenir', 'Include your badge on your souvenir card', 'أضف شارتك إلى بطاقتك التذكارية')}
             </span>
           </div>
         </div>
 
-        {/* Primary CTA: Partager mon expédition */}
+        {/* Primary CTA */}
         <button
           type="button"
           onClick={() => onShareExpedition(booking)}
           className="w-full min-h-[46px] px-4 py-3 copper-gradient text-slate-950 font-black text-xs uppercase tracking-wider rounded-2xl flex items-center justify-center gap-2 shadow-lg hover:brightness-110 active:scale-95 transition"
         >
           <Share2 className="w-4 h-4" />
-          <span>Partager mon expédition</span>
+          <span>{tr('Partager mon expédition', 'Share my expedition', 'مشاركة رحلتي')}</span>
         </button>
 
         {/* Secondary Calendar & Close Actions */}
@@ -232,7 +251,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               className="min-h-[42px] px-3 py-2 rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition"
             >
               <CalendarPlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Exporter .ics</span>
+              <span>{tr('Exporter .ics', 'Export .ics', 'تصدير .ics')}</span>
             </button>
           )}
           <a
@@ -242,7 +261,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
             className="min-h-[42px] px-3 py-2 rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 text-slate-800 dark:text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-            <span>Google Agenda</span>
+            <span>{tr('Google Agenda', 'Google Calendar', 'تقويم Google')}</span>
           </a>
         </div>
       </div>

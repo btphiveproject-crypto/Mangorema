@@ -4,6 +4,7 @@
  */
 
 import { clearGoogleAccessToken } from '../firebase';
+import { getLocaleForLang, getStoredLanguage, pickLang } from '../contexts/LanguageContext';
 
 export interface GmailMessageSummary {
   id: string;
@@ -106,7 +107,15 @@ const STRICT_SINGLE_EMAIL_RE =
 function assertValidRecipientEmail(rawTo: string): string {
   const clean = rawTo.replace(/[\u0000-\u001F\u007F]/g, '').trim();
   if (!clean || clean.length > 254 || !STRICT_SINGLE_EMAIL_RE.test(clean)) {
-    throw new Error('Veuillez indiquer une adresse e-mail destinataire valide.');
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        'Veuillez indiquer une adresse e-mail destinataire valide.',
+        'Please provide a valid recipient email address.',
+        'يرجى إدخال عنوان بريد إلكتروني صالح للمستلم.'
+      )
+    );
   }
   return clean;
 }
@@ -190,7 +199,8 @@ function getHeader(headers: GmailHeader[] | undefined, name: string): string {
 function formatShortDate(rawDate: string, fallbackMs?: number): string {
   const parsed = rawDate ? new Date(rawDate) : fallbackMs ? new Date(fallbackMs) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return rawDate.slice(0, 22);
-  return parsed.toLocaleDateString('fr-FR', {
+  const locale = getLocaleForLang(getStoredLanguage());
+  return parsed.toLocaleDateString(locale, {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
@@ -234,12 +244,21 @@ export async function fetchGmailMessages(
 
   if (!listRes.ok) {
     const errText = await listRes.text();
-    throw new Error(`Erreur API Gmail (${listRes.status}): ${errText.slice(0, 160)}`);
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        `Erreur API Gmail (${listRes.status}): ${errText.slice(0, 160)}`,
+        `Gmail API error (${listRes.status}): ${errText.slice(0, 160)}`,
+        `خطأ واجهة Gmail (${listRes.status}): ${errText.slice(0, 160)}`
+      )
+    );
   }
 
   const listData = (await listRes.json()) as { messages?: Array<{ id: string; threadId: string }> };
   const stubs = listData.messages || [];
   if (stubs.length === 0) return [];
+  const lang = getStoredLanguage();
 
   const details = await Promise.all(
     stubs.slice(0, maxResults).map(async (stub): Promise<GmailMessageSummary | null> => {
@@ -251,7 +270,8 @@ export async function fetchGmailMessages(
       const data = (await msgRes.json()) as GmailMessageResponse;
       const headers = data.payload?.headers;
       const labelIds = data.labelIds || [];
-      const subject = getHeader(headers, 'Subject') || '(Sans objet)';
+      const subject =
+        getHeader(headers, 'Subject') || pickLang(lang, '(Sans objet)', '(No subject)', '(بدون موضوع)');
       const snippet = decodeHtmlEntities((data.snippet || '').trim());
       const bodyText = (extractBodyText(data.payload) || snippet).trim();
       const internalDateMs = Number(data.internalDate || 0) || Date.now();
@@ -261,7 +281,9 @@ export async function fetchGmailMessages(
         id: data.id,
         threadId: data.threadId || stub.threadId,
         subject,
-        from: getHeader(headers, 'From') || 'Expéditeur inconnu',
+        from:
+          getHeader(headers, 'From') ||
+          pickLang(lang, 'Expéditeur inconnu', 'Unknown sender', 'مرسل غير معروف'),
         to: getHeader(headers, 'To') || undefined,
         date: formatShortDate(getHeader(headers, 'Date'), internalDateMs),
         internalDateMs,
@@ -311,7 +333,15 @@ export async function sendGmailMessage(
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Échec d'envoi Gmail (${res.status}): ${errText.slice(0, 160)}`);
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        `Échec d'envoi Gmail (${res.status}): ${errText.slice(0, 160)}`,
+        `Failed to send Gmail (${res.status}): ${errText.slice(0, 160)}`,
+        `فشل الإرسال عبر Gmail (${res.status}): ${errText.slice(0, 160)}`
+      )
+    );
   }
 
   return (await res.json()) as { id: string; threadId?: string };
@@ -334,7 +364,15 @@ export async function createGmailDraft(
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Échec de création du brouillon Gmail (${res.status}): ${errText.slice(0, 160)}`);
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        `Échec de création du brouillon Gmail (${res.status}): ${errText.slice(0, 160)}`,
+        `Failed to create Gmail draft (${res.status}): ${errText.slice(0, 160)}`,
+        `فشل إنشاء مسودة Gmail (${res.status}): ${errText.slice(0, 160)}`
+      )
+    );
   }
 
   return (await res.json()) as { id: string };
@@ -357,7 +395,15 @@ export async function markGmailMessageRead(accessToken: string, messageId: strin
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Impossible de marquer comme lu (${res.status}): ${errText.slice(0, 140)}`);
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        `Impossible de marquer comme lu (${res.status}): ${errText.slice(0, 140)}`,
+        `Unable to mark as read (${res.status}): ${errText.slice(0, 140)}`,
+        `تعذر وضع علامة مقروء (${res.status}): ${errText.slice(0, 140)}`
+      )
+    );
   }
 }
 
@@ -372,6 +418,14 @@ export async function trashGmailMessage(accessToken: string, messageId: string):
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Impossible de déplacer en corbeille (${res.status}): ${errText.slice(0, 140)}`);
+    const lang = getStoredLanguage();
+    throw new Error(
+      pickLang(
+        lang,
+        `Impossible de déplacer en corbeille (${res.status}): ${errText.slice(0, 140)}`,
+        `Unable to move to trash (${res.status}): ${errText.slice(0, 140)}`,
+        `تعذر النقل إلى سلة المهملات (${res.status}): ${errText.slice(0, 140)}`
+      )
+    );
   }
 }

@@ -19,10 +19,12 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import {
+  AccountType,
   DirectChat,
   DirectChatMessage,
   ProfessionalProfile,
   PublicExplorerProfile,
+  StoreProfile,
   UserProfile,
 } from '../types';
 import {
@@ -32,6 +34,7 @@ import {
 import { MediaCaptureBox } from './MediaCaptureBox';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
+import { getAccountTypeShortLabel } from '../data/accountTypes';
 
 interface AuthUserSummary {
   uid: string;
@@ -45,6 +48,7 @@ export interface ChatRecipientTarget {
   displayName: string;
   avatarUrl?: string;
   subtitle?: string;
+  accountType?: AccountType;
 }
 
 interface PrivateChatSectionProps {
@@ -52,6 +56,7 @@ interface PrivateChatSectionProps {
   userProfile: UserProfile;
   publicProfiles: PublicExplorerProfile[];
   proProfiles: ProfessionalProfile[];
+  storeProfiles?: StoreProfile[];
   directChats: DirectChat[];
   initialRecipient?: ChatRecipientTarget | null;
   onClearInitialRecipient?: () => void;
@@ -72,6 +77,7 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
   userProfile,
   publicProfiles,
   proProfiles,
+  storeProfiles = [],
   directChats,
   initialRecipient = null,
   onClearInitialRecipient,
@@ -79,11 +85,12 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
   onSendMessage,
   onDeleteMessage,
 }) => {
-  const { t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const [selectedRecipient, setSelectedRecipient] = useState<ChatRecipientTarget | null>(
     initialRecipient
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [directoryFilter, setDirectoryFilter] = useState<'ALL' | AccountType>('ALL');
   const [showDirectoryPicker, setShowDirectoryPicker] = useState(false);
 
   const [messages, setMessages] = useState<DirectChatMessage[]>([]);
@@ -162,16 +169,30 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length, activeChatId]);
 
-  // Build unified directory of reachable members & guides
+  // Build separated directory across Particuliers, Commerces, and Guides/Professionals
   const contactDirectory = useMemo<ChatRecipientTarget[]>(() => {
     const map = new Map<string, ChatRecipientTarget>();
     for (const p of publicProfiles) {
       if (!p.uid || p.uid === authUser?.uid || p.isDiscoverable === false) continue;
+      const acctType: AccountType = p.accountType || 'PARTICULIER';
+      const typeLabel = getAccountTypeShortLabel(acctType, lang);
       map.set(p.uid, {
         uid: p.uid,
         displayName: p.displayName,
         avatarUrl: sanitizeImageUrl(p.avatarUrl),
-        subtitle: [p.role || 'Explorateur', p.homeCity || p.favoritePark].filter(Boolean).join(' · '),
+        accountType: acctType,
+        subtitle: [typeLabel, p.role, p.homeCity || p.favoritePark].filter(Boolean).join(' · '),
+      });
+    }
+    for (const s of storeProfiles) {
+      if (!s.ownerUserId || s.ownerUserId === authUser?.uid || s.status === 'PAUSED') continue;
+      const existing = map.get(s.ownerUserId);
+      map.set(s.ownerUserId, {
+        uid: s.ownerUserId,
+        displayName: s.storeName || existing?.displayName || tr('Commerce Outdoor', 'Outdoor Store', 'متجر معدات'),
+        avatarUrl: sanitizeImageUrl(s.logoUrl) || existing?.avatarUrl,
+        accountType: 'COMMERCE',
+        subtitle: [getAccountTypeShortLabel('COMMERCE', lang), s.cityZone].filter(Boolean).join(' · '),
       });
     }
     for (const g of proProfiles) {
@@ -181,19 +202,33 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
         uid: g.ownerUserId,
         displayName: existing?.displayName || g.displayName,
         avatarUrl: sanitizeImageUrl(g.photoUrl) || existing?.avatarUrl,
-        subtitle: g.title || 'Guide & Pro Certifié Gabon',
+        accountType: 'PROFESSION_GUIDE',
+        subtitle: [getAccountTypeShortLabel('PROFESSION_GUIDE', lang), g.title || tr('Guide Certifié', 'Certified Guide', 'مرشد معتمد')]
+          .filter(Boolean)
+          .join(' · '),
       });
     }
 
     const q = searchQuery.trim().toLowerCase();
     return Array.from(map.values()).filter((c) => {
+      if (directoryFilter !== 'ALL' && (c.accountType || 'PARTICULIER') !== directoryFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         c.displayName.toLowerCase().includes(q) ||
         (c.subtitle && c.subtitle.toLowerCase().includes(q))
       );
     });
-  }, [publicProfiles, proProfiles, authUser?.uid, searchQuery]);
+  }, [publicProfiles, storeProfiles, proProfiles, authUser?.uid, searchQuery, directoryFilter, lang, tr]);
+
+  const verifiedUidSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of publicProfiles) {
+      if (p.identityVerified) s.add(p.uid);
+    }
+    return s;
+  }, [publicProfiles]);
 
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -343,8 +378,31 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
 
           <div className="flex-1 overflow-y-auto max-h-[420px] p-2 space-y-1.5">
             {showDirectoryPicker || filteredChats.length === 0 ? (
-              <div className="space-y-1.5">
-                <p className="px-2 pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <div className="space-y-2">
+                <div className="flex items-center gap-1 p-1 rounded-xl glass-surface overflow-x-auto no-scrollbar">
+                  {(
+                    [
+                      { id: 'ALL', label: tr('Tous', 'All', 'الكل') },
+                      { id: 'PARTICULIER', label: tr('Particuliers', 'Individuals', 'الأفراد') },
+                      { id: 'COMMERCE', label: tr('Commerces', 'Stores', 'المتاجر') },
+                      { id: 'PROFESSION_GUIDE', label: tr('Guides', 'Guides', 'المرشدون') },
+                    ] as Array<{ id: 'ALL' | AccountType; label: string }>
+                  ).map((seg) => (
+                    <button
+                      key={seg.id}
+                      type="button"
+                      onClick={() => setDirectoryFilter(seg.id)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors shrink-0 ${
+                        directoryFilter === seg.id
+                          ? 'copper-gradient text-slate-950 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {seg.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="px-2 pt-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   {t.chat.reachableTitle} ({contactDirectory.length})
                 </p>
                 {contactDirectory.length === 0 ? (
@@ -381,8 +439,14 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {contact.displayName}
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
+                            <span className="truncate">{contact.displayName}</span>
+                            {verifiedUidSet.has(contact.uid) && (
+                              <ShieldCheck
+                                className="w-3.5 h-3.5 text-emerald-500 shrink-0"
+                                aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
+                              />
+                            )}
                           </p>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {contact.subtitle || t.chat.memberFallback}
@@ -426,8 +490,14 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {peerName}
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
+                          <span className="truncate">{peerName}</span>
+                          {verifiedUidSet.has(peerUid) && (
+                            <ShieldCheck
+                              className="w-3.5 h-3.5 text-emerald-500 shrink-0"
+                              aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
+                            />
+                          )}
                         </p>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
                           {chat.lastMessageAtLabel}
@@ -500,12 +570,22 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                   )}
 
                   <div className="min-w-0">
-                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
-                      {selectedRecipient.displayName}
+                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                      <span className="truncate">{selectedRecipient.displayName}</span>
+                      {verifiedUidSet.has(selectedRecipient.uid) && (
+                        <ShieldCheck
+                          className="w-4 h-4 text-emerald-500 shrink-0"
+                          aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
+                        />
+                      )}
                     </h4>
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 truncate">
                       <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span>{selectedRecipient.subtitle || t.chat.privateThreadFallback}</span>
+                      <span>
+                        {verifiedUidSet.has(selectedRecipient.uid)
+                          ? `${tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')} · ${selectedRecipient.subtitle || t.chat.privateThreadFallback}`
+                          : selectedRecipient.subtitle || t.chat.privateThreadFallback}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -552,7 +632,7 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                             >
                               <img
                                 src={safePhoto}
-                                alt="Pièce jointe"
+                                alt={tr('Pièce jointe', 'Attachment', 'مرفق')}
                                 referrerPolicy="no-referrer"
                                 className="max-h-48 w-auto object-cover rounded-xl"
                               />
@@ -577,7 +657,7 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                                 disabled={deletingMsgId === msg.id}
                                 onClick={() => handleDeleteMsg(msg)}
                                 className="opacity-75 hover:opacity-100 transition-opacity"
-                                aria-label="Supprimer le message"
+                                aria-label={tr('Supprimer le message', 'Delete message', 'حذف الرسالة')}
                               >
                                 <Trash2 className="w-3 h-3" />
                               </button>

@@ -22,6 +22,11 @@
           "maxLength": 80,
           "description": "Rôle ou niveau écotouriste."
         },
+        "accountType": {
+          "type": "string",
+          "enum": ["PARTICULIER", "COMMERCE", "PROFESSION_GUIDE"],
+          "description": "Catégorie de profil séparée (Particulier, Commerce ou Profession / Guide)."
+        },
         "phone": {
           "type": "string",
           "maxLength": 40,
@@ -93,6 +98,19 @@
         "unlockedBadgeIds": {
           "type": "array",
           "description": "Identifiants des badges virtuels écologiques débloqués (max 30)."
+        },
+        "phoneVerified": {
+          "type": "boolean",
+          "description": "Indique si le numéro de téléphone de l'utilisateur a été confirmé par code OTP."
+        },
+        "identityVerified": {
+          "type": "boolean",
+          "description": "Indique si le dossier d'identité (CNI/Passeport/Selfie) a été validé par l'administration."
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["UNVERIFIED", "PHONE_VERIFIED", "PENDING_REVIEW", "VERIFIED", "REJECTED"],
+          "description": "État global de la vérification de profil et d'identité."
         },
         "createdAt": {
           "type": "string",
@@ -628,7 +646,19 @@
         "depositAmount": { "type": "number", "minimum": 0, "maximum": 5000000 },
         "stockOrCapacity": { "type": "integer", "minimum": 0, "maximum": 1000 },
         "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "specs": { "type": "array", "description": "Caractéristiques techniques et détails produit (max 8)." },
+        "imageUrl": { "type": "string", "maxLength": 1000, "description": "Photo réelle du produit ou matériel téléversée par le commerce." },
+        "imageStoragePath": { "type": "string", "maxLength": 300, "description": "Chemin Firebase Storage de la photo produit." },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
+        "moderationStatus": {
+          "type": "string",
+          "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED"],
+          "description": "Statut de validation par un modérateur avant mise en ligne dans Équipement."
+        },
+        "moderationReason": { "type": "string", "maxLength": 400 },
+        "moderatedBy": { "type": "string", "maxLength": 160 },
+        "moderatedAtLabel": { "type": "string", "maxLength": 64 },
+        "likesCount": { "type": "integer", "minimum": 0, "maximum": 1000000 },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
         "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -734,6 +764,11 @@
         "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "role": { "type": "string", "maxLength": 80 },
+        "accountType": {
+          "type": "string",
+          "enum": ["PARTICULIER", "COMMERCE", "PROFESSION_GUIDE"],
+          "description": "Catégorie publique du profil (Particulier, Commerce ou Profession / Guide)."
+        },
         "bio": { "type": "string", "maxLength": 400 },
         "homeCity": { "type": "string", "maxLength": 80 },
         "favoritePark": { "type": "string", "maxLength": 100 },
@@ -741,6 +776,11 @@
         "ecoPoints": { "type": "number", "minimum": 0, "maximum": 1000000 },
         "contributionsCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
         "isDiscoverable": { "type": "boolean" },
+        "identityVerified": { "type": "boolean" },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["UNVERIFIED", "PHONE_VERIFIED", "PENDING_REVIEW", "VERIFIED", "REJECTED"]
+        },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -846,6 +886,134 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "chatId", "senderId", "senderName", "participantUids", "text", "createdAtLabel", "createdAt"]
+    },
+    "IdentityVerification": {
+      "title": "IdentityVerification",
+      "description": "Dossier privé de vérification d'identité et téléphone (strictement isolé : propriétaire + administrateur uniquement).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "applicantName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "applicantEmail": { "type": "string", "maxLength": 160 },
+        "documentType": {
+          "type": "string",
+          "enum": ["CNI_GABON", "PASSEPORT", "PERMIS_CONDUIRE", "CARTE_SEJOUR", "BADGE_ANPN"]
+        },
+        "documentNumber": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "fullNameOnId": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "birthDate": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "nationality": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phoneNumber": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "phoneVerified": { "type": "boolean" },
+        "phoneVerifiedAtLabel": { "type": "string", "maxLength": 64 },
+        "frontPhotoUrl": { "type": "string", "maxLength": 1000 },
+        "frontStoragePath": { "type": "string", "maxLength": 300 },
+        "backPhotoUrl": { "type": "string", "maxLength": 1000 },
+        "backStoragePath": { "type": "string", "maxLength": 300 },
+        "selfiePhotoUrl": { "type": "string", "maxLength": 1000 },
+        "selfieStoragePath": { "type": "string", "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING_REVIEW", "VERIFIED", "REJECTED"]
+        },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "reviewedBy": { "type": "string", "maxLength": 160 },
+        "reviewedAtLabel": { "type": "string", "maxLength": 64 },
+        "submittedAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "userId", "applicantName", "documentType", "documentNumber",
+        "fullNameOnId", "birthDate", "nationality", "phoneNumber",
+        "phoneVerified", "status", "submittedAtLabel", "createdAt", "updatedAt"
+      ]
+    },
+    "StoreVisit": {
+      "title": "StoreVisit",
+      "description": "Visite quotidienne d'un magasin virtuel partenaire par un utilisateur identifié (sans PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 160 },
+        "storeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "storeOwnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "visitorUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "visitorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "visitorAvatar": { "type": "string", "maxLength": 1000 },
+        "dayKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 16 },
+        "visitCount": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "lastSource": { "type": "string", "enum": ["STOREFRONT", "PRODUCT", "RENTAL"] },
+        "lastItemTitle": { "type": "string", "maxLength": 120 },
+        "visitedAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "storeId", "storeName", "storeOwnerId", "visitorUid", "visitorName",
+        "dayKey", "visitCount", "lastSource", "visitedAtLabel", "createdAt", "updatedAt"
+      ]
+    },
+    "ListingLike": {
+      "title": "ListingLike",
+      "description": "Like enregistré par un utilisateur sur un produit ou matériel de boutique (visible uniquement par l'auteur du like et le propriétaire du magasin).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 200 },
+        "listingId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "listingTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "listingKind": { "type": "string", "enum": ["activity", "product", "rental"] },
+        "listingPrice": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "listingImageUrl": { "type": "string", "maxLength": 1000 },
+        "storeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "storeName": { "type": "string", "maxLength": 100 },
+        "storeOwnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "userAvatar": { "type": "string", "maxLength": 1000 },
+        "likedAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "listingId", "listingTitle", "listingKind", "listingPrice",
+        "storeOwnerId", "userId", "userName", "likedAtLabel", "createdAt"
+      ]
+    },
+    "StoreOffer": {
+      "title": "StoreOffer",
+      "description": "Offre promotionnelle personnalisée envoyée par un commerce à un client spécifique sur un de ses produits ou locations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "storeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "storeOwnerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "recipientUserId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "recipientAvatar": { "type": "string", "maxLength": 1000 },
+        "listingId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "listingTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "listingKind": { "type": "string", "enum": ["product", "rental"] },
+        "listingImageUrl": { "type": "string", "maxLength": 1000 },
+        "originalPrice": { "type": "number", "minimum": 1, "maximum": 10000000 },
+        "offerPrice": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "discountPercent": { "type": "integer", "minimum": 1, "maximum": 90 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["ACTIVE", "ACCEPTED", "DECLINED", "CANCELLED"] },
+        "validDays": { "type": "integer", "minimum": 1, "maximum": 30 },
+        "expiresAtMs": { "type": "integer", "minimum": 0 },
+        "expiresAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "storeName", "storeOwnerId", "recipientUserId", "recipientName",
+        "listingId", "listingTitle", "listingKind", "originalPrice", "offerPrice",
+        "discountPercent", "message", "status", "validDays", "expiresAtMs",
+        "expiresAtLabel", "createdAtLabel", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -932,6 +1100,22 @@
     "/direct_chats/{chatId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/DirectChatMessage" },
       "description": "Messages privés temps réel d'une conversation 1-à-1."
+    },
+    "/identity_verifications/{userId}": {
+      "schema": { "$ref": "#/entities/IdentityVerification" },
+      "description": "Dossiers privés de confirmation d'identité (CNI, passeport, selfie, téléphone vérifié) accessibles uniquement par le propriétaire et l'administrateur."
+    },
+    "/store_visits/{visitId}": {
+      "schema": { "$ref": "#/entities/StoreVisit" },
+      "description": "Compteur et historique quotidien des visites d'un magasin virtuel par les utilisateurs."
+    },
+    "/listing_likes/{likeId}": {
+      "schema": { "$ref": "#/entities/ListingLike" },
+      "description": "Likes enregistrés par produit, lisibles uniquement par l'auteur du like et le propriétaire du commerce."
+    },
+    "/store_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/StoreOffer" },
+      "description": "Offres personnalisées privées entre un commerce et un client spécifique."
     }
   }
 }

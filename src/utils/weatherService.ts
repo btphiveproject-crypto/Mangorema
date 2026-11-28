@@ -4,6 +4,7 @@
  */
 
 import type { AppLanguage } from '../types';
+import { getLocaleForLang, getStoredLanguage } from '../contexts/LanguageContext';
 
 export interface WeatherZone {
   id: string;
@@ -273,18 +274,20 @@ interface OpenMeteoPayloadItem {
 }
 
 function parseOpenMeteoItem(zone: WeatherZone, json: OpenMeteoPayloadItem): ZoneWeatherData {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const current = json.current || {};
   const dailyRaw = json.daily;
 
   const code = typeof current.weather_code === 'number' ? current.weather_code : 2;
   const precipitation = typeof current.precipitation === 'number' ? current.precipitation : 0;
   const windSpeed = typeof current.wind_speed_10m === 'number' ? current.wind_speed_10m : 0;
-  const mapped = mapWmoCodeToLocalized(code, 'fr');
+  const mapped = mapWmoCodeToLocalized(code, lang);
   const nowMs = Date.now();
 
   const daily: DailyForecastItem[] = (dailyRaw?.time || []).map((date: string, idx: number) => ({
     date,
-    dayLabel: formatDayLabel(date, idx, 'fr'),
+    dayLabel: formatDayLabel(date, idx, lang),
     weatherCode: dailyRaw?.weather_code?.[idx] ?? 2,
     tempMax: Math.round(dailyRaw?.temperature_2m_max?.[idx] ?? 29),
     tempMin: Math.round(dailyRaw?.temperature_2m_min?.[idx] ?? 23),
@@ -303,9 +306,9 @@ function parseOpenMeteoItem(zone: WeatherZone, json: OpenMeteoPayloadItem): Zone
     weatherCode: code,
     conditionLabel: mapped.label,
     conditionEmoji: mapped.emoji,
-    trailAdvisory: getTrailAdvisory(code, precipitation, windSpeed, 'fr'),
+    trailAdvisory: getTrailAdvisory(code, precipitation, windSpeed, lang),
     daily,
-    fetchedAt: new Date(nowMs).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+    fetchedAt: new Date(nowMs).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }),
     fetchedAtMs: nowMs,
     isCached: false,
   };

@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { ExpeditionEvent, OfflineParkMapData } from '../types';
 import { Locate, WifiOff, Download, HardDrive, Globe, MapPin } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { localizeEvent } from '../i18n/catalogTranslations';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { buildDirectionsUrl, formatCoordsPair } from '../utils/activityLocation';
 
@@ -100,7 +101,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
   onDownloadParkOffline,
   isDownloadingPark = false,
 }) => {
-  const { t } = useLanguage();
+  const { lang, locale, t, tr } = useLanguage();
   const isOnline = useOnlineStatus();
   const effectiveOffline = offlineMode || !isOnline;
 
@@ -162,7 +163,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
           .bindPopup(
             `<div style="padding:2px 0;">
               <strong style="color:#f59e0b;font-size:12px;">${parkData.name}</strong>
-              <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1;">${parkData.region} · LocalStorage Hors-Ligne</p>
+              <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1;">${parkData.region} · ${tr('Stockage hors-ligne', 'Offline Storage', 'التخزين دون اتصال')}</p>
             </div>`
           );
 
@@ -230,8 +231,8 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
         .addTo(map)
         .bindPopup(
           `<div class="p-1">
-            <strong style="color:#10b981">Sentier Botanique Mondah</strong>
-            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">9.4 km · Dénivelé +180m · Canopée</p>
+            <strong style="color:#10b981">${tr('Sentier Botanique Mondah', 'Mondah Botanical Trail', 'مسار موندا النباتي')}</strong>
+            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">${tr('9.4 km · Dénivelé +180m · Canopée', '9.4 km · Elevation +180m · Canopy', '9.4 كم · ارتفاع +180م · ظلة الغابة')}</p>
           </div>`
         );
 
@@ -249,8 +250,8 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
         .addTo(map)
         .bindPopup(
           `<div class="p-1">
-            <strong style="color:#f59e0b">Sentier des Chutes de Djidji (Ivindo)</strong>
-            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">24.0 km · Expédition forêt primaire</p>
+            <strong style="color:#f59e0b">${tr('Sentier des Chutes de Djidji (Ivindo)', 'Djidji Falls Trail (Ivindo)', 'مسار شلالات دجيدجي (إيفيندو)')}</strong>
+            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">${tr('24.0 km · Expédition forêt primaire', '24.0 km · Primary forest expedition', '24.0 كم · رحلة الغابة الأولية')}</p>
           </div>`
         );
 
@@ -268,8 +269,8 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
         .addTo(map)
         .bindPopup(
           `<div class="p-1">
-            <strong style="color:#38bdf8">Piste Littorale Pointe Denis</strong>
-            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">Plages sauvages & nidification tortues luth</p>
+            <strong style="color:#38bdf8">${tr('Piste Littorale Pointe Denis', 'Pointe Denis Coastal Trail', 'المسار الساحلي لبوانت دوني')}</strong>
+            <p style="font-size:11px;margin:2px 0 0;color:#cbd5e1">${tr('Plages sauvages & nidification tortues luth', 'Wild beaches & leatherback turtle nesting', 'شواطئ برية وتعشيش السلاحف الجلدية')}</p>
           </div>`
         );
     }
@@ -289,7 +290,8 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
     if (showActivityLocations) {
       events
         .filter((evt) => evt.locationEnabled !== false)
-        .forEach((evt) => {
+        .forEach((rawEvt) => {
+          const evt = localizeEvent(rawEvt, lang);
           const customIcon = L.divIcon({
             className: 'custom-leaflet-pin',
             html: `
@@ -313,11 +315,11 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
               <p style="font-size: 11px; color: #cbd5e1; margin: 0 0 2px;">📅 ${escapeHtml(evt.date)}</p>
               <p style="font-size: 10px; font-family: monospace; color: #94a3b8; margin: 0 0 6px;">📍 ${escapeHtml(formatCoordsPair(evt.coords))}</p>
               <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 6px;">
-                <strong style="color: #fbbf24; font-size: 12px;">${evt.basePrice === 0 ? 'Gratuit' : evt.basePrice.toLocaleString('fr-FR') + ' F'}</strong>
+                <strong style="color: #fbbf24; font-size: 12px;">${evt.basePrice === 0 ? escapeHtml(t.common.free) : evt.basePrice.toLocaleString(locale) + ' F'}</strong>
                 <div style="display: flex; gap: 4px;">
-                  <a href="${dirUrl}" target="_blank" rel="noopener noreferrer" style="background: rgba(255,255,255,0.12); color: #ffffff; text-decoration: none; border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700;">Itinéraire</a>
+                  <a href="${dirUrl}" target="_blank" rel="noopener noreferrer" style="background: rgba(255,255,255,0.12); color: #ffffff; text-decoration: none; border-radius: 6px; padding: 4px 7px; font-size: 10px; font-weight: 700;">${escapeHtml(tr('Itinéraire', 'Directions', 'الاتجاهات'))}</a>
                   <button id="${safeBtnId}" style="background: #d97706; color: #080B09; border: none; border-radius: 6px; padding: 4px 9px; font-size: 10px; font-weight: 800; cursor: pointer;">
-                    Réserver
+                    ${escapeHtml(tr('Réserver', 'Book', 'احجز'))}
                   </button>
                 </div>
               </div>
@@ -329,7 +331,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
             const btn = document.getElementById(safeBtnId);
             if (btn) {
               btn.onclick = () => {
-                onSelectEventRef.current(evt);
+                onSelectEventRef.current(rawEvt);
                 map.closePopup();
               };
             }
@@ -347,7 +349,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
       }).addTo(map);
       userMarkerRef.current.bindPopup(
         `<div style="font-size:11px;font-weight:700;color:#10b981">
-          📍 Votre position GPS<br/>
+          📍 ${tr('Votre position GPS', 'Your GPS location', 'موقعك عبر GPS')}<br/>
           <span style="font-size:9px;color:#94a3b8">${userGpsCoords[0].toFixed(4)}, ${userGpsCoords[1].toFixed(4)}</span>
         </div>`
       );
@@ -377,7 +379,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
         mapInstanceRef.current = null;
       }
     };
-  }, [events, showActivityLocations, userGpsCoords, effectiveOffline, downloadedList.length]);
+  }, [events, showActivityLocations, userGpsCoords, effectiveOffline, downloadedList.length, lang, locale, t.common.free, tr]);
 
   useEffect(() => {
     if (!mapInstanceRef.current) return;
@@ -394,7 +396,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
 
   const handleLocateUser = () => {
     if (!navigator.geolocation) {
-      setGeoMessage('Géolocalisation indisponible sur cet appareil.');
+      setGeoMessage(tr('Géolocalisation indisponible sur cet appareil.', 'Geolocation unavailable on this device.', 'تحديد الموقع غير متاح على هذا الجهاز.'));
       setTimeout(() => setGeoMessage(null), 3000);
       return;
     }
@@ -422,7 +424,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
               }).addTo(map);
               userMarkerRef.current.bindPopup(
                 `<div style="font-size:11px;font-weight:700;color:#10b981">
-                  📍 Votre position GPS actuelle<br/>
+                  📍 ${tr('Votre position GPS actuelle', 'Your current GPS location', 'موقعك الحالي عبر GPS')}<br/>
                   <span style="font-size:9px;color:#94a3b8">${latitude.toFixed(4)}, ${longitude.toFixed(4)}</span>
                 </div>`
               );
@@ -437,7 +439,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
       },
       () => {
         setIsLocating(false);
-        setGeoMessage('Position GPS centrée sur Libreville.');
+        setGeoMessage(tr('Position GPS centrée sur Libreville.', 'GPS location centered on Libreville.', 'تم تمركز موقع GPS على ليبرفيل.'));
         setTimeout(() => setGeoMessage(null), 3000);
         if (mapInstanceRef.current) {
           mapInstanceRef.current.flyTo([0.3924, 9.4537], 12);
@@ -499,7 +501,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
             }`}
           >
             <MapPin className="w-3.5 h-3.5" />
-            <span>{showActivityLocations ? 'Activités : ON' : 'Activités : OFF'}</span>
+            <span>{showActivityLocations ? tr('Activités : ON', 'Activities: ON', 'الأنشطة: مفعّلة') : tr('Activités : OFF', 'Activities: OFF', 'الأنشطة: متوقفة')}</span>
           </button>
         )}
       </div>
@@ -510,8 +512,8 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
           type="button"
           onClick={handleLocateUser}
           disabled={isLocating}
-          title="Me localiser en direct"
-          aria-label="Me localiser en direct"
+          title={tr('Me localiser en direct', 'Locate me live', 'تحديد موقعي مباشرة')}
+          aria-label={tr('Me localiser en direct', 'Locate me live', 'تحديد موقعي مباشرة')}
           className="w-10 h-10 rounded-xl bg-white/95 dark:bg-[#121614]/95 backdrop-blur-md border border-stone-200 dark:border-white/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shadow-lg hover:bg-stone-100 dark:hover:bg-slate-800 transition active:scale-95"
         >
           <Locate className={`w-4 h-4 ${isLocating ? 'animate-spin text-emerald-600 dark:text-emerald-400' : ''}`} />
@@ -549,19 +551,19 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
       <div className="bg-white dark:bg-[#121614] border-t border-stone-200 dark:border-white/10 px-3.5 py-2 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
           <span className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className="w-2.5 h-1 bg-emerald-500 rounded-full inline-block" /> Mondah (9.4 km)
+            <span className="w-2.5 h-1 bg-emerald-500 rounded-full inline-block" /> {tr('Mondah (9.4 km)', 'Mondah (9.4 km)', 'موندا (9.4 كم)')}
           </span>
           <span className="flex items-center gap-1.5 whitespace-nowrap">
-            <span className="w-2.5 h-1 bg-amber-500 rounded-full inline-block" /> Ivindo Djidji
+            <span className="w-2.5 h-1 bg-amber-500 rounded-full inline-block" /> {tr('Ivindo Djidji', 'Ivindo Djidji', 'إيفيندو دجيدجي')}
           </span>
           {effectiveOffline && (
             <span className="flex items-center gap-1 whitespace-nowrap text-emerald-700 dark:text-emerald-400 font-semibold">
-              · {downloadedList.length} LocalStorage
+              · {downloadedList.length} {tr('Hors-ligne', 'Offline', 'دون اتصال')}
             </span>
           )}
         </div>
         <span className="text-amber-700 dark:text-amber-500/80 font-medium text-[10px] shrink-0 ms-2">
-          Touchez un repère
+          {tr('Touchez un repère', 'Tap a marker', 'اضغط على علامة')}
         </span>
       </div>
     </div>

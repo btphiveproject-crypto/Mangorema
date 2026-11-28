@@ -29,6 +29,7 @@ import {
   onSnapshot,
   serverTimestamp,
   writeBatch,
+  deleteField,
   Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -57,6 +58,7 @@ import {
   MarketplaceOrder,
   VendorListing,
   VendorListingKind,
+  VendorListingModerationStatus,
   PaymentMethodType,
   PaymentStatus,
   FulfillmentStatus,
@@ -76,9 +78,32 @@ import {
   SubmittedSiteDifficulty,
   DirectChat,
   DirectChatMessage,
+  VerificationStatus,
+  IdentityDocumentType,
+  IdentityVerification,
+  AccountType,
+  StoreVisit,
+  StoreVisitSource,
+  ListingLike,
+  StoreOffer,
+  StoreOfferStatus,
 } from './types';
 import { computeEcoProgress } from './data/ecoChallenges';
 import { sanitizeStoredMediaUrl } from './utils/urlSecurity';
+import { getLocaleForLang, getStoredLanguage, pickLang } from './contexts/LanguageContext';
+
+const fbLang = () => getStoredLanguage();
+const fbLocale = () => getLocaleForLang(fbLang());
+const fbPick = (fr: string, en: string, ar: string): string => pickLang(fbLang(), fr, en, ar);
+
+const VALID_ACCOUNT_TYPES: AccountType[] = ['PARTICULIER', 'COMMERCE', 'PROFESSION_GUIDE'];
+
+export function normalizeAccountType(raw: unknown): AccountType {
+  if (typeof raw === 'string' && VALID_ACCOUNT_TYPES.includes(raw as AccountType)) {
+    return raw as AccountType;
+  }
+  return 'PARTICULIER';
+}
 
 export const WORKSPACE_CONTACTS_SCOPES = [
   'https://www.googleapis.com/auth/contacts',
@@ -115,21 +140,19 @@ export const WORKSPACE_SCOPES = [
   ...WORKSPACE_GMAIL_SCOPES,
 ] as const;
 
+const rawDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 const firestoreDbId =
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  'ai-studio-mangoremasuperap-ea0501d1-5a71-451e-8bd8-6fb5ecff7f26';
+  typeof rawDbId === 'string' && rawDbId.trim().length > 0 ? rawDbId.trim() : undefined;
 
 // Initialize Firebase SDK with provisioned applet configuration
 const app = initializeApp(firebaseConfig);
 let dbInstance: Firestore;
 try {
-  dbInstance = initializeFirestore(
-    app,
-    { experimentalForceLongPolling: true },
-    firestoreDbId
-  );
+  dbInstance = firestoreDbId
+    ? initializeFirestore(app, { experimentalForceLongPolling: true }, firestoreDbId)
+    : initializeFirestore(app, { experimentalForceLongPolling: true });
 } catch {
-  dbInstance = getFirestore(app, firestoreDbId);
+  dbInstance = firestoreDbId ? getFirestore(app, firestoreDbId) : getFirestore(app);
 }
 export const db = dbInstance;
 export const auth = getAuth(app);
@@ -301,8 +324,11 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
   ) {
     return new GoogleAuthDiagnosticError({
       code: 'auth/webview-disallowed',
-      message:
+      message: fbPick(
         "Google bloque la connexion OAuth dans les WebViews intégrées (APK Android ou navigateur intégré). Ouvrez MANGOREMA dans Chrome ou Safari pour valider votre compte Google.",
+        'Google blocks OAuth sign-in inside embedded WebViews (Android APK or in-app browser). Open MANGOREMA in Chrome or Safari to verify your Google account.',
+        'تحظر Google تسجيل الدخول OAuth داخل المتصفحات المدمجة. افتح MANGOREMA في Chrome أو Safari للتحقق من حسابك.'
+      ),
       hostname,
       canRetryRedirect: false,
       isWebViewBlocked: true,
@@ -313,7 +339,11 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
   if (rawCode === 'auth/unauthorized-domain') {
     return new GoogleAuthDiagnosticError({
       code: 'auth/unauthorized-domain',
-      message: `Ce domaine (${hostname || 'inconnu'}) n'est pas encore autorisé dans Firebase Authentication -> Domaines autorisés.`,
+      message: fbPick(
+        `Ce domaine (${hostname || 'inconnu'}) n'est pas encore autorisé dans Firebase Authentication -> Domaines autorisés.`,
+        `This domain (${hostname || 'unknown'}) is not yet authorized in Firebase Authentication -> Authorized domains.`,
+        `هذا النطاق (${hostname || 'غير معروف'}) غير مصرّح به بعد في Firebase Authentication -> النطاقات المصرح بها.`
+      ),
       hostname,
       canRetryRedirect: false,
       isWebViewBlocked: false,
@@ -328,8 +358,16 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
     return new GoogleAuthDiagnosticError({
       code: rawCode as GoogleAuthDiagnosticCode,
       message: inIframe
-        ? "La fenêtre pop-up Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou ouvrez l'application dans un onglet Chrome/Safari."
-        : 'Le pop-up Google a été bloqué sur cet appareil. Utilisez la redirection Google directe ci-dessous.',
+        ? fbPick(
+            "La fenêtre pop-up Google a été bloquée par votre navigateur. Autorisez les pop-ups pour ce site ou ouvrez l'application dans un onglet Chrome/Safari.",
+            'The Google sign-in popup was blocked by your browser. Allow popups for this site or open the app in a Chrome/Safari tab.',
+            'حظر المتصفح نافذة تسجيل الدخول من Google. اسمح بالنوافذ المنبثقة أو افتح التطبيق في علامة تبويب جديدة.'
+          )
+        : fbPick(
+            'Le pop-up Google a été bloqué sur cet appareil. Utilisez la redirection Google directe ci-dessous.',
+            'The Google popup was blocked on this device. Use the direct Google redirect option below.',
+            'تم حظر نافذة Google المنبثقة على هذا الجهاز. استخدم خيار إعادة التوجيه المباشر أدناه.'
+          ),
       hostname,
       canRetryRedirect: !inIframe && !inWebView,
       isWebViewBlocked: false,
@@ -340,7 +378,11 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
   if (rawCode === 'auth/popup-closed-by-user' || rawCode === 'auth/cancelled-popup-request') {
     return new GoogleAuthDiagnosticError({
       code: rawCode as GoogleAuthDiagnosticCode,
-      message: 'Fenêtre de connexion Google fermée avant la fin de la validation.',
+      message: fbPick(
+        'Fenêtre de connexion Google fermée avant la fin de la validation.',
+        'Google sign-in popup was closed before completing verification.',
+        'تم إغلاق نافذة تسجيل الدخول من Google قبل إتمام التحقق.'
+      ),
       hostname,
       canRetryRedirect: !inIframe && !inWebView,
       isWebViewBlocked: false,
@@ -351,7 +393,11 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
   if (rawCode === 'auth/network-request-failed') {
     return new GoogleAuthDiagnosticError({
       code: 'auth/network-request-failed',
-      message: 'Connexion réseau instable ou hors-ligne : impossible de joindre les serveurs Google.',
+      message: fbPick(
+        'Connexion réseau instable ou hors-ligne : impossible de joindre les serveurs Google.',
+        'Unstable or offline network connection: unable to reach Google servers.',
+        'اتصال الشبكة غير مستقر أو غير متصل: تعذر الوصول إلى خوادم Google.'
+      ),
       hostname,
       canRetryRedirect: false,
       isWebViewBlocked: false,
@@ -362,8 +408,11 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
   if (rawCode === 'auth/web-storage-unsupported') {
     return new GoogleAuthDiagnosticError({
       code: 'auth/web-storage-unsupported',
-      message:
+      message: fbPick(
         'Le stockage local ou les cookies tiers sont désactivés dans votre navigateur. Activez les cookies pour vous connecter avec Google.',
+        'Local storage or third-party cookies are disabled in your browser. Enable cookies to sign in with Google.',
+        'التخزين المحلي أو ملفات تعريف الارتباط معطلة في متصفحك. فعّلها لتسجيل الدخول باستخدام Google.'
+      ),
       hostname,
       canRetryRedirect: false,
       isWebViewBlocked: false,
@@ -373,7 +422,13 @@ function mapFirebaseAuthError(err: unknown): GoogleAuthDiagnosticError {
 
   return new GoogleAuthDiagnosticError({
     code: 'auth/unknown',
-    message: rawMessage || 'Impossible de finaliser la connexion Google.',
+    message:
+      rawMessage ||
+      fbPick(
+        'Impossible de finaliser la connexion Google.',
+        'Unable to complete Google sign-in.',
+        'تعذر إكمال تسجيل الدخول عبر Google.'
+      ),
     hostname,
     canRetryRedirect: !inIframe && !inWebView,
     isWebViewBlocked: false,
@@ -453,7 +508,13 @@ export async function refreshWorkspaceAccessToken(): Promise<string> {
     const result = await signInWithPopup(auth, workspaceProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error("Impossible d'obtenir le jeton d'accès Google Workspace.");
+      throw new Error(
+        fbPick(
+          "Impossible d'obtenir le jeton d'accès Google Workspace.",
+          'Unable to obtain Google Workspace access token.',
+          'تعذر الحصول على رمز وصول Google Workspace.'
+        )
+      );
     }
     cachedGoogleAccessToken = credential.accessToken;
     return credential.accessToken;
@@ -538,7 +599,13 @@ export async function fetchGoogleContacts(accessToken: string): Promise<GoogleCo
 
   if (!res.ok) {
     const txt = await res.text();
-    throw new Error(`Erreur API Google Contacts (${res.status}): ${txt.slice(0, 160)}`);
+    throw new Error(
+      fbPick(
+        `Erreur API Google Contacts (${res.status}): ${txt.slice(0, 160)}`,
+        `Google Contacts API error (${res.status}): ${txt.slice(0, 160)}`,
+        `خطأ في واجهة Google Contacts (${res.status}): ${txt.slice(0, 160)}`
+      )
+    );
   }
 
   const data = (await res.json()) as { connections?: PeopleApiConnection[] };
@@ -603,102 +670,142 @@ export async function loadOrCreateUserProfile(
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
 
+  let snap;
   try {
-    const snap = await getDoc(userRef);
-    if (snap.exists()) {
-      const data = snap.data();
-      const loadedProfile: UserProfile = {
-        ...fallbackProfile,
-        name: typeof data.name === 'string' ? data.name : fallbackProfile.name,
-        role: typeof data.role === 'string' ? data.role : fallbackProfile.role,
-        phone: typeof data.phone === 'string' ? data.phone : fallbackProfile.phone,
-        avatar:
-          sanitizeStoredMediaUrl(typeof data.avatar === 'string' ? data.avatar : undefined) ||
-          sanitizeStoredMediaUrl(firebaseUser.photoURL) ||
-          fallbackProfile.avatar,
-        bio: typeof data.bio === 'string' ? data.bio : fallbackProfile.bio,
-        homeCity: typeof data.homeCity === 'string' ? data.homeCity : fallbackProfile.homeCity,
-        favoritePark: typeof data.favoritePark === 'string' ? data.favoritePark : fallbackProfile.favoritePark,
-        publicDiscoverable:
-          typeof data.publicDiscoverable === 'boolean' ? data.publicDiscoverable : true,
-        totalKm: typeof data.totalKm === 'number' ? data.totalKm : fallbackProfile.totalKm,
-        totalAscent: typeof data.totalAscent === 'number' ? data.totalAscent : fallbackProfile.totalAscent,
-        stepsCount: typeof data.stepsCount === 'number' ? data.stepsCount : fallbackProfile.stepsCount,
-        subscription: VALID_SUBSCRIPTIONS.includes(data.subscription)
-          ? data.subscription
-          : fallbackProfile.subscription,
-        favoritePhotoIds: Array.isArray(data.favoritePhotoIds)
-          ? data.favoritePhotoIds.slice(0, 20)
-          : fallbackProfile.favoritePhotoIds,
-        topThreePhotoIds: Array.isArray(data.topThreePhotoIds)
-          ? data.topThreePhotoIds.slice(0, 3)
-          : fallbackProfile.topThreePhotoIds,
-        ecoPoints:
-          typeof data.ecoPoints === 'number'
-            ? data.ecoPoints
-            : (fallbackProfile.ecoPoints ?? 0),
-        zeroWasteExpeditionsCount:
-          typeof data.zeroWasteExpeditionsCount === 'number'
-            ? data.zeroWasteExpeditionsCount
-            : (fallbackProfile.zeroWasteExpeditionsCount ?? 0),
-        unlockedBadgeIds: Array.isArray(data.unlockedBadgeIds)
-          ? data.unlockedBadgeIds.filter((x): x is string => typeof x === 'string').slice(0, 30)
-          : (fallbackProfile.unlockedBadgeIds ?? []),
-      };
-      void syncPublicExplorerProfile(uid, loadedProfile).catch(() => undefined);
-      return loadedProfile;
-    }
+    snap = await getDoc(userRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, userPath);
+  }
 
-    const safeAvatar =
-      sanitizeStoredMediaUrl(firebaseUser.photoURL) ||
-      sanitizeStoredMediaUrl(fallbackProfile.avatar) ||
-      '';
-
-    const newProfilePayload: Record<string, unknown> = {
-      uid,
-      name: sanitizeStr(firebaseUser.displayName || fallbackProfile.name, 100, 'Explorateur MANGOREMA'),
-      role: sanitizeStr(fallbackProfile.role, 80, 'Écotouriste Gabon'),
-      phone: sanitizeStr(fallbackProfile.phone, 40, '+241 74 12 34 56'),
-      email: sanitizeStr(firebaseUser.email || '', 160),
-      bio: sanitizeStr(fallbackProfile.bio, 400),
-      homeCity: sanitizeStr(fallbackProfile.homeCity, 80, 'Libreville, Gabon'),
-      favoritePark: sanitizeStr(fallbackProfile.favoritePark, 100, 'Parc National de la Mondah'),
-      publicDiscoverable: fallbackProfile.publicDiscoverable !== false,
-      totalKm: Math.max(0, Number(fallbackProfile.totalKm) || 0),
-      totalAscent: Math.max(0, Number(fallbackProfile.totalAscent) || 0),
-      stepsCount: Math.max(0, Math.floor(Number(fallbackProfile.stepsCount) || 0)),
-      subscription: VALID_SUBSCRIPTIONS.includes(fallbackProfile.subscription)
-        ? fallbackProfile.subscription
-        : 'Gratuit (0 F)',
-      favoritePhotoIds: (fallbackProfile.favoritePhotoIds || []).slice(0, 20).map((id) => sanitizeStr(id, 128)),
-      topThreePhotoIds: (fallbackProfile.topThreePhotoIds || []).filter(Boolean).slice(0, 3).map((id) => sanitizeStr(id, 128)),
-      ecoPoints: 0,
-      zeroWasteExpeditionsCount: 0,
-      unlockedBadgeIds: [] as string[],
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (safeAvatar) {
-      newProfilePayload.avatar = safeAvatar.slice(0, 1000);
-    }
-
-    await setDoc(userRef, newProfilePayload);
-    const createdProfile: UserProfile = {
+  if (snap.exists()) {
+    const data = snap.data();
+    const resolvedAccountType = normalizeAccountType(data.accountType ?? fallbackProfile.accountType);
+    const loadedProfile: UserProfile = {
       ...fallbackProfile,
-      name: String(newProfilePayload.name),
-      avatar: safeAvatar || fallbackProfile.avatar,
-      homeCity: String(newProfilePayload.homeCity),
-      favoritePark: String(newProfilePayload.favoritePark),
-      publicDiscoverable: true,
-      ecoPoints: 0,
-      zeroWasteExpeditionsCount: 0,
-      unlockedBadgeIds: [],
+      name: typeof data.name === 'string' ? data.name : fallbackProfile.name,
+      role: typeof data.role === 'string' ? data.role : fallbackProfile.role,
+      accountType: resolvedAccountType,
+      phone: typeof data.phone === 'string' ? data.phone : fallbackProfile.phone,
+      avatar:
+        sanitizeStoredMediaUrl(typeof data.avatar === 'string' ? data.avatar : undefined) ||
+        sanitizeStoredMediaUrl(firebaseUser.photoURL) ||
+        fallbackProfile.avatar,
+      bio: typeof data.bio === 'string' ? data.bio : fallbackProfile.bio,
+      homeCity: typeof data.homeCity === 'string' ? data.homeCity : fallbackProfile.homeCity,
+      favoritePark: typeof data.favoritePark === 'string' ? data.favoritePark : fallbackProfile.favoritePark,
+      publicDiscoverable:
+        typeof data.publicDiscoverable === 'boolean' ? data.publicDiscoverable : true,
+      totalKm: typeof data.totalKm === 'number' ? data.totalKm : fallbackProfile.totalKm,
+      totalAscent: typeof data.totalAscent === 'number' ? data.totalAscent : fallbackProfile.totalAscent,
+      stepsCount: typeof data.stepsCount === 'number' ? data.stepsCount : fallbackProfile.stepsCount,
+      subscription: VALID_SUBSCRIPTIONS.includes(data.subscription)
+        ? data.subscription
+        : fallbackProfile.subscription,
+      favoritePhotoIds: Array.isArray(data.favoritePhotoIds)
+        ? data.favoritePhotoIds.slice(0, 20)
+        : fallbackProfile.favoritePhotoIds,
+      topThreePhotoIds: Array.isArray(data.topThreePhotoIds)
+        ? data.topThreePhotoIds.slice(0, 3)
+        : fallbackProfile.topThreePhotoIds,
+      ecoPoints:
+        typeof data.ecoPoints === 'number'
+          ? data.ecoPoints
+          : (fallbackProfile.ecoPoints ?? 0),
+      zeroWasteExpeditionsCount:
+        typeof data.zeroWasteExpeditionsCount === 'number'
+          ? data.zeroWasteExpeditionsCount
+          : (fallbackProfile.zeroWasteExpeditionsCount ?? 0),
+      unlockedBadgeIds: Array.isArray(data.unlockedBadgeIds)
+        ? data.unlockedBadgeIds.filter((x): x is string => typeof x === 'string').slice(0, 30)
+        : (fallbackProfile.unlockedBadgeIds ?? []),
+      phoneVerified: data.phoneVerified === true,
+      identityVerified: data.identityVerified === true,
+      verificationStatus: VALID_VERIFICATION_STATUSES.includes(data.verificationStatus)
+        ? data.verificationStatus
+        : data.identityVerified === true
+        ? 'VERIFIED'
+        : data.phoneVerified === true
+        ? 'PHONE_VERIFIED'
+        : 'UNVERIFIED',
     };
-    void syncPublicExplorerProfile(uid, createdProfile).catch(() => undefined);
-    return createdProfile;
+    void syncPublicExplorerProfile(uid, loadedProfile).catch(() => undefined);
+    return loadedProfile;
+  }
+
+  const safeAvatar =
+    sanitizeStoredMediaUrl(firebaseUser.photoURL) ||
+    sanitizeStoredMediaUrl(fallbackProfile.avatar) ||
+    '';
+
+  const safeEmail = sanitizeStr(
+    firebaseUser.email || `${uid}@mangorema.local`,
+    160,
+    `${uid}@mangorema.local`
+  );
+
+  const initialAccountType = normalizeAccountType(fallbackProfile.accountType);
+
+  const newProfilePayload: Record<string, unknown> = {
+    uid,
+    name: sanitizeStr(firebaseUser.displayName || fallbackProfile.name, 100, 'Explorateur MANGOREMA'),
+    role: sanitizeStr(fallbackProfile.role, 80, 'Explorateur Particulier'),
+    accountType: initialAccountType,
+    phone: sanitizeStr(fallbackProfile.phone, 40, '+241 74 12 34 56'),
+    email: safeEmail.length >= 3 ? safeEmail : `${uid}@mangorema.local`,
+    bio: sanitizeStr(fallbackProfile.bio, 400),
+    homeCity: sanitizeStr(fallbackProfile.homeCity, 80, 'Libreville, Gabon'),
+    favoritePark: sanitizeStr(fallbackProfile.favoritePark, 100, 'Parc National de la Mondah'),
+    publicDiscoverable: fallbackProfile.publicDiscoverable !== false,
+    totalKm: Math.max(0, Number(fallbackProfile.totalKm) || 0),
+    totalAscent: Math.max(0, Number(fallbackProfile.totalAscent) || 0),
+    stepsCount: Math.max(0, Math.floor(Number(fallbackProfile.stepsCount) || 0)),
+    subscription: VALID_SUBSCRIPTIONS.includes(fallbackProfile.subscription)
+      ? fallbackProfile.subscription
+      : 'Gratuit (0 F)',
+    favoritePhotoIds: (fallbackProfile.favoritePhotoIds || [])
+      .filter(Boolean)
+      .slice(0, 20)
+      .map((id) => sanitizeStr(id, 128)),
+    topThreePhotoIds: (fallbackProfile.topThreePhotoIds || [])
+      .filter(Boolean)
+      .slice(0, 3)
+      .map((id) => sanitizeStr(id, 128)),
+    ecoPoints: 0,
+    zeroWasteExpeditionsCount: 0,
+    unlockedBadgeIds: [] as string[],
+    phoneVerified: false,
+    identityVerified: false,
+    verificationStatus: 'UNVERIFIED',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (safeAvatar) {
+    newProfilePayload.avatar = safeAvatar.slice(0, 1000);
+  }
+
+  try {
+    await setDoc(userRef, newProfilePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
+
+  const createdProfile: UserProfile = {
+    ...fallbackProfile,
+    name: String(newProfilePayload.name),
+    accountType: initialAccountType,
+    avatar: safeAvatar || fallbackProfile.avatar,
+    homeCity: String(newProfilePayload.homeCity),
+    favoritePark: String(newProfilePayload.favoritePark),
+    publicDiscoverable: true,
+    ecoPoints: 0,
+    zeroWasteExpeditionsCount: 0,
+    unlockedBadgeIds: [],
+    phoneVerified: false,
+    identityVerified: false,
+    verificationStatus: 'UNVERIFIED',
+  };
+  void syncPublicExplorerProfile(uid, createdProfile).catch(() => undefined);
+  return createdProfile;
 }
 
 export async function updateUserProfileFields(
@@ -713,7 +820,8 @@ export async function updateUserProfileFields(
     const safeAvatar = sanitizeStoredMediaUrl(profile.avatar);
     const updatePayload: Record<string, unknown> = {
       name: sanitizeStr(profile.name, 100, 'Explorateur'),
-      role: sanitizeStr(profile.role, 80, 'Écotouriste'),
+      role: sanitizeStr(profile.role, 80, 'Explorateur Particulier'),
+      accountType: normalizeAccountType(profile.accountType),
       phone: sanitizeStr(profile.phone, 40),
       bio: sanitizeStr(profile.bio, 400),
       homeCity: sanitizeStr(profile.homeCity, 80, 'Libreville, Gabon'),
@@ -909,7 +1017,13 @@ export async function saveExpeditionReviewToFirestore(
 
   const cleanComment = sanitizeStr(review.comment, 400);
   if (cleanComment.length < 3) {
-    throw new Error('Le commentaire doit contenir au moins 3 caractères.');
+    throw new Error(
+      fbPick(
+        'Le commentaire doit contenir au moins 3 caractères.',
+        'Comment must be at least 3 characters long.',
+        'يجب أن يحتوي التعليق على 3 أحرف على الأقل.'
+      )
+    );
   }
 
   const boundedRating = Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5)));
@@ -1008,10 +1122,22 @@ export async function uploadEcoChallengeProofPhoto(
   const safeChallengeId = sanitizeId(challengeId);
 
   if (!photoBlob || photoBlob.size === 0) {
-    throw new Error('La photo capturée est vide. Veuillez reprendre une photo.');
+    throw new Error(
+      fbPick(
+        'La photo capturée est vide. Veuillez reprendre une photo.',
+        'The captured photo is empty. Please take another photo.',
+        'الصورة الملتقطة فارغة. يرجى إعادة التقاط صورة.'
+      )
+    );
   }
   if (photoBlob.size > MAX_PROOF_PHOTO_BYTES) {
-    throw new Error('La photo dépasse la limite maximale de 6 Mo.');
+    throw new Error(
+      fbPick(
+        'La photo dépasse la limite maximale de 6 Mo.',
+        'The photo exceeds the 6 MB maximum size limit.',
+        'يتجاوز حجم الصورة الحد الأقصى البالغ 6 ميغابايت.'
+      )
+    );
   }
 
   const storagePath = `eco-challenge-proofs/${safeUid}/${safeChallengeId}-${Date.now()}.jpg`;
@@ -1039,22 +1165,46 @@ export async function uploadEcoChallengeProofPhoto(
         if (code === 'storage/unauthorized') {
           reject(
             new Error(
-              'Accès Firebase Storage refusé (storage/unauthorized). Vérifiez les règles Storage du projet Firebase.'
+              fbPick(
+                'Accès Firebase Storage refusé (storage/unauthorized). Vérifiez les règles Storage du projet Firebase.',
+                'Firebase Storage access denied (storage/unauthorized). Check your Firebase project Storage rules.',
+                'تم رفض الوصول إلى Firebase Storage (storage/unauthorized). تحقق من قواعد التخزين.'
+              )
             )
           );
           return;
         }
         if (code === 'storage/canceled') {
-          reject(new Error('Téléversement de la photo annulé.'));
+          reject(
+            new Error(
+              fbPick(
+                'Téléversement de la photo annulé.',
+                'Photo upload cancelled.',
+                'تم إلغاء رفع الصورة.'
+              )
+            )
+          );
           return;
         }
         if (code === 'storage/quota-exceeded') {
-          reject(new Error('Quota Firebase Storage atteint pour ce projet.'));
+          reject(
+            new Error(
+              fbPick(
+                'Quota Firebase Storage atteint pour ce projet.',
+                'Firebase Storage quota exceeded for this project.',
+                'تم تجاوز حصة Firebase Storage لهذا المشروع.'
+              )
+            )
+          );
           return;
         }
         reject(
           new Error(
-            `Impossible d'envoyer la photo vers Firebase Storage (${err.message || 'erreur réseau'}).`
+            fbPick(
+              `Impossible d'envoyer la photo vers Firebase Storage (${err.message || 'erreur réseau'}).`,
+              `Unable to upload photo to Firebase Storage (${err.message || 'network error'}).`,
+              `تعذر رفع الصورة إلى Firebase Storage (${err.message || 'خطأ في الشبكة'}).`
+            )
           )
         );
       },
@@ -1063,7 +1213,15 @@ export async function uploadEcoChallengeProofPhoto(
           const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
           const safeUrl = sanitizeStoredMediaUrl(downloadUrl);
           if (!safeUrl) {
-            reject(new Error('URL de photo retournée invalide.'));
+            reject(
+              new Error(
+                fbPick(
+                  'URL de photo retournée invalide.',
+                  'Returned photo URL is invalid.',
+                  'رابط الصورة المُرجع غير صالح.'
+                )
+              )
+            );
             return;
           }
           resolve({
@@ -1074,8 +1232,16 @@ export async function uploadEcoChallengeProofPhoto(
           reject(
             new Error(
               urlErr instanceof Error
-                ? `Photo envoyée, mais URL inaccessible : ${urlErr.message}`
-                : 'Impossible de récupérer le lien de téléchargement Firebase Storage.'
+                ? fbPick(
+                    `Photo envoyée, mais URL inaccessible : ${urlErr.message}`,
+                    `Photo uploaded, but URL unreachable: ${urlErr.message}`,
+                    `تم رفع الصورة لكن تعذر الوصول إلى الرابط: ${urlErr.message}`
+                  )
+                : fbPick(
+                    'Impossible de récupérer le lien de téléchargement Firebase Storage.',
+                    'Unable to retrieve Firebase Storage download link.',
+                    'تعذر استرداد رابط التنزيل من Firebase Storage.'
+                  )
             )
           );
         }
@@ -1112,7 +1278,13 @@ export async function saveEcoChallengeAndSyncProfile(
   const path = `users/${safeUid}/eco_challenges/${safeChallengeId}`;
 
   if (completion.wasteBagReturned !== true || completion.leaveNoTracePledge !== true) {
-    throw new Error('Les deux engagements Zéro Déchet doivent être confirmés.');
+    throw new Error(
+      fbPick(
+        'Les deux engagements Zéro Déchet doivent être confirmés.',
+        'Both Zero-Waste commitments must be confirmed.',
+        'يجب تأكيد كلا التزامي صفر نفايات.'
+      )
+    );
   }
 
   const boundedEcoPoints = Math.min(500, Math.max(50, Math.round(Number(completion.ecoPoints) || 100)));
@@ -1263,10 +1435,22 @@ export async function saveEcoLogToFirestore(
     : 'FAUNE';
 
   if (cleanSpecies.length < 2) {
-    throw new Error("Le nom de l'espèce observée doit contenir au moins 2 caractères.");
+    throw new Error(
+      fbPick(
+        "Le nom de l'espèce observée doit contenir au moins 2 caractères.",
+        'Observed species name must be at least 2 characters.',
+        'يجب أن يحتوي اسم النوع المرصود على حرفين على الأقل.'
+      )
+    );
   }
   if (cleanNotes.length < 3) {
-    throw new Error('La note d’observation doit contenir au moins 3 caractères.');
+    throw new Error(
+      fbPick(
+        'La note d’observation doit contenir au moins 3 caractères.',
+        'Observation note must be at least 3 characters.',
+        'يجب أن تحتوي ملاحظة الرصد على 3 أحرف على الأقل.'
+      )
+    );
   }
 
   try {
@@ -1310,7 +1494,13 @@ export async function updateEcoLogInFirestore(
     : 'FAUNE';
 
   if (cleanSpecies.length < 2 || cleanNotes.length < 3) {
-    throw new Error("Veuillez vérifier le nom de l'espèce et la note d'observation.");
+    throw new Error(
+      fbPick(
+        "Veuillez vérifier le nom de l'espèce et la note d'observation.",
+        'Please check the species name and observation note.',
+        'يرجى التحقق من اسم النوع وملاحظة الرصد.'
+      )
+    );
   }
 
   try {
@@ -1548,10 +1738,22 @@ export async function publishCommunityActivity(
   const cleanPark = sanitizeStr(activity.parkName, 120, 'Parc National Gabon');
 
   if (cleanTitle.length < 3) {
-    throw new Error("Le titre de l'activité doit contenir au moins 3 caractères.");
+    throw new Error(
+      fbPick(
+        "Le titre de l'activité doit contenir au moins 3 caractères.",
+        'Activity title must be at least 3 characters.',
+        'يجب أن يحتوي عنوان النشاط على 3 أحرف على الأقل.'
+      )
+    );
   }
   if (cleanDesc.length < 3) {
-    throw new Error('La description doit contenir au moins 3 caractères.');
+    throw new Error(
+      fbPick(
+        'La description doit contenir au moins 3 caractères.',
+        'Description must be at least 3 characters.',
+        'يجب أن يحتوي الوصف على 3 أحرف على الأقل.'
+      )
+    );
   }
 
   const safeType: CommunityActivityType = VALID_COMMUNITY_ACTIVITY_TYPES.includes(activity.activityType)
@@ -1657,7 +1859,13 @@ export async function addActivityComment(
 
   const cleanText = sanitizeStr(comment.text, 400);
   if (cleanText.length < 2) {
-    throw new Error('Le commentaire doit contenir au moins 2 caractères.');
+    throw new Error(
+      fbPick(
+        'Le commentaire doit contenir au moins 2 caractères.',
+        'Comment must be at least 2 characters.',
+        'يجب أن يحتوي التعليق على حرفين على الأقل.'
+      )
+    );
   }
 
   try {
@@ -1798,7 +2006,13 @@ export async function sendCommunityChatMessage(
 
   const cleanText = sanitizeStr(message.text, 500);
   if (!cleanText) {
-    throw new Error('Veuillez saisir un message avant envoi.');
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un message avant envoi.',
+        'Please enter a message before sending.',
+        'يرجى كتابة رسالة قبل الإرسال.'
+      )
+    );
   }
   const safeRoom: ChatRoomId = VALID_CHAT_ROOMS.includes(message.roomId) ? message.roomId : 'general';
 
@@ -2061,6 +2275,38 @@ const VALID_RENTAL_CATEGORIES: RentalItem['category'][] = [
   'bivouac',
 ];
 
+const VALID_MODERATION_STATUSES: VendorListingModerationStatus[] = [
+  'PENDING_REVIEW',
+  'APPROVED',
+  'REJECTED',
+];
+
+function sanitizeSpecsList(raw?: string[]): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .map((s) => sanitizeStr(typeof s === 'string' ? s : '', 80))
+    .filter((s) => s.length > 0)
+    .slice(0, 8);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export async function uploadVendorListingPhoto(
+  uid: string,
+  listingId: string,
+  photoBlob: Blob,
+  onProgress?: (percent: number) => void
+): Promise<{ downloadUrl: string; storagePath: string }> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(listingId);
+  const path = `vendor-listings/${safeUid}/${safeId}-${Date.now()}.jpg`;
+  return uploadBlobToStoragePath(
+    path,
+    photoBlob,
+    { uid: safeUid, listingId: safeId },
+    onProgress
+  );
+}
+
 export async function saveVendorListingToFirestore(
   uid: string,
   listing: Omit<VendorListing, 'ownerUserId' | 'createdAtMs'>
@@ -2072,27 +2318,48 @@ export async function saveVendorListingToFirestore(
   const cleanTitle = sanitizeStr(listing.title, 120);
   const cleanDesc = sanitizeStr(listing.description, 600);
   if (cleanTitle.length < 3 || cleanDesc.length < 5) {
-    throw new Error('Titre (>= 3 car.) et description (>= 5 car.) requis.');
+    throw new Error(
+      fbPick(
+        'Titre (>= 3 car.) et description (>= 5 car.) requis.',
+        'Title (>= 3 chars) and description (>= 5 chars) are required.',
+        'العنوان (3 أحرف على الأقل) والوصف (5 أحرف على الأقل) مطلوبان.'
+      )
+    );
   }
+
+  const kind: VendorListingKind = VALID_LISTING_KINDS.includes(listing.listingKind)
+    ? listing.listingKind
+    : 'product';
+  const requiresModeration =
+    listing.ownerRole === 'store' || kind === 'product' || kind === 'rental';
 
   try {
     const payload: Record<string, unknown> = {
       id: safeId,
       ownerUserId: safeUid,
       ownerName: sanitizeStr(listing.ownerName, 80, 'Prestataire MANGOREMA'),
-      listingKind: VALID_LISTING_KINDS.includes(listing.listingKind) ? listing.listingKind : 'product',
+      listingKind: kind,
       title: cleanTitle,
       category: sanitizeStr(listing.category, 60, 'Outdoor'),
       location: sanitizeStr(listing.location, 120, 'Libreville, Gabon'),
       price: Math.min(10000000, Math.max(0, Math.round(Number(listing.price || 0)))),
-      stockOrCapacity: Math.min(1000, Math.max(0, Math.floor(Number(listing.stockOrCapacity || 1)))),
+      stockOrCapacity: Math.min(1000, Math.max(0, Math.floor(Number(listing.stockOrCapacity ?? 1)))),
       description: cleanDesc,
-      status: listing.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+      status: requiresModeration ? 'PAUSED' : listing.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
       visibility: 'PUBLIC',
       createdAtLabel: sanitizeStr(listing.createdAtLabel, 64, "Aujourd'hui"),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+
+    if (requiresModeration) {
+      payload.moderationStatus = 'PENDING_REVIEW';
+    } else if (
+      listing.moderationStatus &&
+      VALID_MODERATION_STATUSES.includes(listing.moderationStatus)
+    ) {
+      payload.moderationStatus = listing.moderationStatus;
+    }
 
     if (listing.ownerRole === 'pro' || listing.ownerRole === 'store') {
       payload.ownerRole = listing.ownerRole;
@@ -2128,15 +2395,63 @@ export async function saveVendorListingToFirestore(
       payload.lng = Number(listing.lng.toFixed(6));
     }
 
+    const cleanSpecs = sanitizeSpecsList(listing.specs);
+    if (cleanSpecs) {
+      payload.specs = cleanSpecs;
+    }
+    const cleanImageUrl = sanitizeStoredMediaUrl(listing.imageUrl);
+    if (cleanImageUrl) {
+      payload.imageUrl = cleanImageUrl.slice(0, 1000);
+    }
+    if (
+      listing.imageStoragePath &&
+      listing.imageStoragePath.startsWith(`vendor-listings/${safeUid}/`) &&
+      !listing.imageStoragePath.includes('..')
+    ) {
+      payload.imageStoragePath = sanitizeStr(listing.imageStoragePath, 300);
+    }
+
     await setDoc(doc(db, 'vendor_listings', safeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
 
-export async function updateVendorListingInFirestore(listing: VendorListing): Promise<void> {
-  const safeId = sanitizeId(listing.id);
+export async function updateVendorListingStockOrStatusInFirestore(
+  listingId: string,
+  patch: { stockOrCapacity?: number; status?: 'ACTIVE' | 'PAUSED' }
+): Promise<void> {
+  const safeId = sanitizeId(listingId);
   const path = `vendor_listings/${safeId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof patch.stockOrCapacity === 'number' && Number.isFinite(patch.stockOrCapacity)) {
+      payload.stockOrCapacity = Math.min(1000, Math.max(0, Math.floor(patch.stockOrCapacity)));
+    }
+    if (patch.status === 'ACTIVE' || patch.status === 'PAUSED') {
+      payload.status = patch.status;
+    }
+    await updateDoc(doc(db, 'vendor_listings', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateVendorListingInFirestore(
+  listing: VendorListing,
+  options?: { resubmitForModeration?: boolean }
+): Promise<void> {
+  const safeId = sanitizeId(listing.id);
+  const safeOwnerUid = sanitizeId(listing.ownerUserId);
+  const path = `vendor_listings/${safeId}`;
+  const isCommerce =
+    listing.ownerRole === 'store' ||
+    listing.listingKind === 'product' ||
+    listing.listingKind === 'rental';
+  const mustReModerate = isCommerce && (options?.resubmitForModeration !== false);
+
   try {
     const payload: Record<string, unknown> = {
       title: sanitizeStr(listing.title, 120),
@@ -2145,9 +2460,15 @@ export async function updateVendorListingInFirestore(listing: VendorListing): Pr
       price: Math.min(10000000, Math.max(0, Math.round(Number(listing.price || 0)))),
       stockOrCapacity: Math.min(1000, Math.max(0, Math.floor(Number(listing.stockOrCapacity || 0)))),
       description: sanitizeStr(listing.description, 600),
-      status: listing.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+      status: mustReModerate ? 'PAUSED' : listing.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
       updatedAt: serverTimestamp(),
     };
+    if (mustReModerate) {
+      payload.moderationStatus = 'PENDING_REVIEW';
+      payload.moderationReason = deleteField();
+      payload.moderatedBy = deleteField();
+      payload.moderatedAtLabel = deleteField();
+    }
     if (listing.productCategory && VALID_PRODUCT_CATEGORIES.includes(listing.productCategory)) {
       payload.productCategory = listing.productCategory;
     }
@@ -2178,17 +2499,85 @@ export async function updateVendorListingInFirestore(listing: VendorListing): Pr
     if (typeof listing.lng === 'number' && Number.isFinite(listing.lng) && listing.lng >= -180 && listing.lng <= 180) {
       payload.lng = Number(listing.lng.toFixed(6));
     }
+    const cleanSpecs = sanitizeSpecsList(listing.specs);
+    if (cleanSpecs) {
+      payload.specs = cleanSpecs;
+    } else if (listing.specs) {
+      payload.specs = deleteField();
+    }
+    const cleanImageUrl = sanitizeStoredMediaUrl(listing.imageUrl);
+    if (cleanImageUrl) {
+      payload.imageUrl = cleanImageUrl.slice(0, 1000);
+    } else if (listing.imageUrl === '') {
+      payload.imageUrl = deleteField();
+    }
+    if (
+      listing.imageStoragePath &&
+      listing.imageStoragePath.startsWith(`vendor-listings/${safeOwnerUid}/`) &&
+      !listing.imageStoragePath.includes('..')
+    ) {
+      payload.imageStoragePath = sanitizeStr(listing.imageStoragePath, 300);
+    } else if (listing.imageStoragePath === '') {
+      payload.imageStoragePath = deleteField();
+    }
+
     await updateDoc(doc(db, 'vendor_listings', safeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-export async function deleteVendorListingFromFirestore(listingId: string): Promise<void> {
+export async function moderateVendorListingInFirestore(params: {
+  listingId: string;
+  decision: 'APPROVED' | 'REJECTED';
+  moderatorEmail: string;
+  reason?: string;
+}): Promise<void> {
+  const safeId = sanitizeId(params.listingId);
+  const path = `vendor_listings/${safeId}`;
+  const cleanReason = sanitizeStr(params.reason, 400);
+  if (params.decision === 'REJECTED' && cleanReason.length < 3) {
+    throw new Error(
+      fbPick(
+        'Veuillez préciser un motif de refus (minimum 3 caractères).',
+        'Please provide a rejection reason (minimum 3 characters).',
+        'يرجى تحديد سبب الرفض (3 أحرف على الأقل).'
+      )
+    );
+  }
+  const moderatedAtLabel = new Date().toLocaleString(fbLocale(), {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  try {
+    await updateDoc(doc(db, 'vendor_listings', safeId), {
+      moderationStatus: params.decision,
+      status: params.decision === 'APPROVED' ? 'ACTIVE' : 'PAUSED',
+      moderationReason: params.decision === 'REJECTED' ? cleanReason : deleteField(),
+      moderatedBy: sanitizeStr(params.moderatorEmail, 160, 'Modérateur MANGOREMA'),
+      moderatedAtLabel: sanitizeStr(moderatedAtLabel, 64),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVendorListingFromFirestore(
+  listingId: string,
+  imageStoragePath?: string
+): Promise<void> {
   const safeId = sanitizeId(listingId);
   const path = `vendor_listings/${safeId}`;
   try {
     await deleteDoc(doc(db, 'vendor_listings', safeId));
+    if (imageStoragePath) {
+      await deleteStoredMediaPath(imageStoragePath);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -2207,12 +2596,22 @@ export function subscribeVendorListings(
       const list: VendorListing[] = snapshot.docs.map((d) => {
         const data = d.data();
         const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const kind: VendorListingKind = VALID_LISTING_KINDS.includes(data.listingKind)
+          ? data.listingKind
+          : 'product';
+        const rawModStatus = data.moderationStatus;
+        const moderationStatus: VendorListingModerationStatus | undefined =
+          VALID_MODERATION_STATUSES.includes(rawModStatus)
+            ? rawModStatus
+            : data.ownerRole === 'store' || kind === 'product' || kind === 'rental'
+            ? 'PENDING_REVIEW'
+            : undefined;
         return {
           id: data.id || d.id,
           ownerUserId: data.ownerUserId || '',
           ownerName: data.ownerName || 'Partenaire MANGOREMA',
           ownerRole: data.ownerRole === 'pro' || data.ownerRole === 'store' ? data.ownerRole : undefined,
-          listingKind: VALID_LISTING_KINDS.includes(data.listingKind) ? data.listingKind : 'product',
+          listingKind: kind,
           title: data.title || '',
           category: data.category || 'Outdoor',
           productCategory: VALID_PRODUCT_CATEGORIES.includes(data.productCategory) ? data.productCategory : undefined,
@@ -2229,7 +2628,20 @@ export function subscribeVendorListings(
           depositAmount: typeof data.depositAmount === 'number' ? data.depositAmount : undefined,
           stockOrCapacity: Number(data.stockOrCapacity || 0),
           description: data.description || '',
+          specs: Array.isArray(data.specs)
+            ? data.specs.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 8)
+            : undefined,
+          imageUrl: sanitizeStoredMediaUrl(typeof data.imageUrl === 'string' ? data.imageUrl : undefined),
+          imageStoragePath: typeof data.imageStoragePath === 'string' ? data.imageStoragePath : undefined,
           status: data.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+          moderationStatus,
+          moderationReason: typeof data.moderationReason === 'string' ? data.moderationReason : undefined,
+          moderatedBy: typeof data.moderatedBy === 'string' ? data.moderatedBy : undefined,
+          moderatedAtLabel: typeof data.moderatedAtLabel === 'string' ? data.moderatedAtLabel : undefined,
+          likesCount:
+            typeof data.likesCount === 'number' && Number.isFinite(data.likesCount)
+              ? Math.max(0, Math.floor(data.likesCount))
+              : 0,
           createdAtLabel: data.createdAtLabel || 'Récent',
           createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
         };
@@ -2282,7 +2694,13 @@ export async function saveProProfileToFirestore(
   const title = sanitizeStr(profile.title, 100);
   const bio = sanitizeStr(profile.bio, 600);
   if (displayName.length < 2 || title.length < 2 || bio.length < 10) {
-    throw new Error('Nom (>= 2 car.), titre (>= 2 car.) et bio (>= 10 car.) requis.');
+    throw new Error(
+      fbPick(
+        'Nom (>= 2 car.), titre (>= 2 car.) et bio (>= 10 car.) requis.',
+        'Name (>= 2 chars), title (>= 2 chars) and bio (>= 10 chars) are required.',
+        'الاسم (حرفان على الأقل) والمسمى (حرفان على الأقل) والنبذة (10 أحرف على الأقل) مطلوبة.'
+      )
+    );
   }
 
   const safePhoto = profile.photoUrl ? sanitizeStoredMediaUrl(profile.photoUrl) : '';
@@ -2432,7 +2850,13 @@ export async function saveStoreProfileToFirestore(
   const openingHours = sanitizeStr(store.openingHours, 100);
   const description = sanitizeStr(store.description, 600);
   if (storeName.length < 2 || pickupAddress.length < 3 || description.length < 5) {
-    throw new Error('Nom du magasin (>= 2 car.), adresse (>= 3 car.) et description (>= 5 car.) requis.');
+    throw new Error(
+      fbPick(
+        'Nom du magasin (>= 2 car.), adresse (>= 3 car.) et description (>= 5 car.) requis.',
+        'Store name (>= 2 chars), address (>= 3 chars) and description (>= 5 chars) are required.',
+        'اسم المتجر (حرفان على الأقل) والعنوان (3 أحرف على الأقل) والوصف (5 أحرف على الأقل) مطلوبة.'
+      )
+    );
   }
 
   const safeLogo = store.logoUrl ? sanitizeStoredMediaUrl(store.logoUrl) : '';
@@ -2641,10 +3065,22 @@ async function uploadBlobToStoragePath(
   onProgress?: (percent: number) => void
 ): Promise<{ downloadUrl: string; storagePath: string }> {
   if (!photoBlob || photoBlob.size === 0) {
-    throw new Error('La photo sélectionnée est vide. Veuillez réessayer.');
+    throw new Error(
+      fbPick(
+        'La photo sélectionnée est vide. Veuillez réessayer.',
+        'Selected photo is empty. Please try again.',
+        'الصورة المختارة فارغة. يرجى المحاولة مرة أخرى.'
+      )
+    );
   }
   if (photoBlob.size > MAX_PROOF_PHOTO_BYTES) {
-    throw new Error('La photo dépasse la limite maximale de 6 Mo.');
+    throw new Error(
+      fbPick(
+        'La photo dépasse la limite maximale de 6 Mo.',
+        'Photo exceeds the 6 MB maximum size limit.',
+        'يتجاوز حجم الصورة الحد الأقصى البالغ 6 ميغابايت.'
+      )
+    );
   }
 
   const fileRef = storageRef(storage, storagePath);
@@ -2668,18 +3104,34 @@ async function uploadBlobToStoragePath(
         if (code === 'storage/unauthorized') {
           reject(
             new Error(
-              'Accès Firebase Storage refusé (storage/unauthorized). Vérifiez vos permissions Storage.'
+              fbPick(
+                'Accès Firebase Storage refusé (storage/unauthorized). Vérifiez vos permissions Storage.',
+                'Firebase Storage access denied (storage/unauthorized). Check your Storage permissions.',
+                'تم رفض الوصول إلى Firebase Storage (storage/unauthorized). تحقق من صلاحيات التخزين.'
+              )
             )
           );
           return;
         }
         if (code === 'storage/canceled') {
-          reject(new Error('Téléversement de la photo annulé.'));
+          reject(
+            new Error(
+              fbPick(
+                'Téléversement de la photo annulé.',
+                'Photo upload cancelled.',
+                'تم إلغاء رفع الصورة.'
+              )
+            )
+          );
           return;
         }
         reject(
           new Error(
-            `Impossible d'envoyer la photo vers Firebase Storage (${err.message || 'erreur réseau'}).`
+            fbPick(
+              `Impossible d'envoyer la photo vers Firebase Storage (${err.message || 'erreur réseau'}).`,
+              `Unable to upload photo to Firebase Storage (${err.message || 'network error'}).`,
+              `تعذر رفع الصورة إلى Firebase Storage (${err.message || 'خطأ في الشبكة'}).`
+            )
           )
         );
       },
@@ -2688,7 +3140,15 @@ async function uploadBlobToStoragePath(
           const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
           const safeUrl = sanitizeStoredMediaUrl(downloadUrl);
           if (!safeUrl) {
-            reject(new Error('URL de photo retournée invalide.'));
+            reject(
+              new Error(
+                fbPick(
+                  'URL de photo retournée invalide.',
+                  'Returned photo URL is invalid.',
+                  'رابط الصورة المُرجع غير صالح.'
+                )
+              )
+            );
             return;
           }
           resolve({
@@ -2699,8 +3159,16 @@ async function uploadBlobToStoragePath(
           reject(
             new Error(
               urlErr instanceof Error
-                ? `Photo envoyée, mais URL inaccessible : ${urlErr.message}`
-                : 'Impossible de récupérer le lien Firebase Storage.'
+                ? fbPick(
+                    `Photo envoyée, mais URL inaccessible : ${urlErr.message}`,
+                    `Photo uploaded, but URL unreachable: ${urlErr.message}`,
+                    `تم رفع الصورة لكن تعذر الوصول إلى الرابط: ${urlErr.message}`
+                  )
+                : fbPick(
+                    'Impossible de récupérer le lien Firebase Storage.',
+                    'Unable to retrieve Firebase Storage link.',
+                    'تعذر استرداد رابط Firebase Storage.'
+                  )
             )
           );
         }
@@ -2710,7 +3178,7 @@ async function uploadBlobToStoragePath(
 }
 
 const SAFE_MEDIA_CLEANUP_RE =
-  /^(eco-challenge-proofs|site-contributions|profile-avatars|direct-chat-media)\/[a-zA-Z0-9_.\-/]+$/;
+  /^(eco-challenge-proofs|site-contributions|profile-avatars|direct-chat-media|identity-docs|vendor-listings)\/[a-zA-Z0-9_.\-/]+$/;
 
 export async function deleteStoredMediaPath(storagePath?: string): Promise<void> {
   if (!storagePath || typeof storagePath !== 'string') return;
@@ -2743,7 +3211,8 @@ export async function syncPublicExplorerProfile(
 
   const safeAvatar = sanitizeStoredMediaUrl(profile.avatar);
   const displayName = sanitizeStr(profile.name, 100, 'Explorateur MANGOREMA');
-  const role = sanitizeStr(profile.role, 80, 'Écotouriste Gabon');
+  const role = sanitizeStr(profile.role, 80, 'Explorateur Particulier');
+  const accountType = normalizeAccountType(profile.accountType);
   const bio = sanitizeStr(profile.bio, 400);
   const homeCity = sanitizeStr(profile.homeCity, 80, 'Libreville, Gabon');
   const favoritePark = sanitizeStr(profile.favoritePark, 100);
@@ -2765,6 +3234,7 @@ export async function syncPublicExplorerProfile(
       await updateDoc(docRef, {
         displayName,
         role,
+        accountType,
         bio,
         homeCity,
         favoritePark,
@@ -2779,6 +3249,7 @@ export async function syncPublicExplorerProfile(
         uid: safeUid,
         displayName,
         role,
+        accountType,
         bio,
         homeCity,
         favoritePark,
@@ -2786,6 +3257,8 @@ export async function syncPublicExplorerProfile(
         ecoPoints,
         contributionsCount,
         isDiscoverable,
+        identityVerified: false,
+        verificationStatus: 'UNVERIFIED',
         visibility: 'PUBLIC',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2813,6 +3286,7 @@ export function subscribePublicProfiles(
         return {
           uid: data.uid || d.id,
           displayName: data.displayName || 'Explorateur MANGOREMA',
+          accountType: normalizeAccountType(data.accountType),
           role: typeof data.role === 'string' && data.role ? data.role : undefined,
           bio: typeof data.bio === 'string' && data.bio ? data.bio : undefined,
           homeCity: typeof data.homeCity === 'string' && data.homeCity ? data.homeCity : undefined,
@@ -2821,6 +3295,12 @@ export function subscribePublicProfiles(
           ecoPoints: Math.max(0, Number(data.ecoPoints || 0)),
           contributionsCount: Math.max(0, Math.floor(Number(data.contributionsCount || 0))),
           isDiscoverable: data.isDiscoverable !== false,
+          identityVerified: data.identityVerified === true,
+          verificationStatus: VALID_VERIFICATION_STATUSES.includes(data.verificationStatus)
+            ? data.verificationStatus
+            : data.identityVerified === true
+            ? 'VERIFIED'
+            : 'UNVERIFIED',
           createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
           updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : Date.now(),
         };
@@ -2876,7 +3356,13 @@ export async function saveSiteContributionToFirestore(
   const title = sanitizeStr(contribution.title, 120);
   const description = sanitizeStr(contribution.description, 800);
   if (title.length < 2 || description.length < 2) {
-    throw new Error('Veuillez saisir un titre (>= 2 car.) et une description (>= 2 car.).');
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un titre (>= 2 car.) et une description (>= 2 car.).',
+        'Please enter a title (>= 2 chars) and description (>= 2 chars).',
+        'يرجى إدخال عنوان (حرفين على الأقل) ووصف (حرفين على الأقل).'
+      )
+    );
   }
 
   const safeType: SiteContributionType = VALID_CONTRIBUTION_TYPES.includes(contribution.contributionType)
@@ -3029,13 +3515,31 @@ export async function saveSubmittedSiteToFirestore(
   const province = sanitizeStr(site.province, 80);
   const description = sanitizeStr(site.description, 800);
   if (siteName.length < 2) {
-    throw new Error('Veuillez indiquer le nom du site (minimum 2 caractères).');
+    throw new Error(
+      fbPick(
+        'Veuillez indiquer le nom du site (minimum 2 caractères).',
+        'Please enter the site name (minimum 2 characters).',
+        'يرجى إدخال اسم الموقع (حرفين على الأقل).'
+      )
+    );
   }
   if (province.length < 2) {
-    throw new Error('Veuillez sélectionner la province du site.');
+    throw new Error(
+      fbPick(
+        'Veuillez sélectionner la province du site.',
+        'Please select the site province.',
+        'يرجى اختيار مقاطعة الموقع.'
+      )
+    );
   }
   if (description.length < 5) {
-    throw new Error('Veuillez décrire le site en au moins 5 caractères.');
+    throw new Error(
+      fbPick(
+        'Veuillez décrire le site en au moins 5 caractères.',
+        'Please describe the site in at least 5 characters.',
+        'يرجى وصف الموقع بـ 5 أحرف على الأقل.'
+      )
+    );
   }
 
   const safeSiteType: SubmittedSiteType = VALID_SUBMITTED_SITE_TYPES.includes(site.siteType)
@@ -3190,13 +3694,25 @@ export async function sendDirectChatMessage(params: SendDirectChatParams): Promi
   const senderId = sanitizeId(params.senderUid);
   const recipientId = sanitizeId(params.recipientUid);
   if (!senderId || !recipientId || senderId === recipientId) {
-    throw new Error('Destinataire invalide pour une conversation privée.');
+    throw new Error(
+      fbPick(
+        'Destinataire invalide pour une conversation privée.',
+        'Invalid recipient for a private conversation.',
+        'مستلم غير صالح لمحادثة خاصة.'
+      )
+    );
   }
 
   const cleanText = sanitizeStr(params.text, 1000);
   const safePhoto = sanitizeStoredMediaUrl(params.photoUrl);
   if (!cleanText && !safePhoto) {
-    throw new Error('Veuillez saisir un message ou joindre une photo.');
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un message ou joindre une photo.',
+        'Please enter a message or attach a photo.',
+        'يرجى كتابة رسالة أو إرفاق صورة.'
+      )
+    );
   }
 
   const [uidA, uidB] = senderId < recipientId ? [senderId, recipientId] : [recipientId, senderId];
@@ -3395,3 +3911,991 @@ export function subscribeDirectChatMessages(
     }
   );
 }
+
+// =========================================================================
+// PROFILE IDENTITY & PHONE VERIFICATION (KYC + SMS OTP)
+// =========================================================================
+const VALID_VERIFICATION_STATUSES: VerificationStatus[] = [
+  'UNVERIFIED',
+  'PHONE_VERIFIED',
+  'PENDING_REVIEW',
+  'VERIFIED',
+  'REJECTED',
+];
+
+const VALID_IDENTITY_DOCUMENT_TYPES: IdentityDocumentType[] = [
+  'CNI_GABON',
+  'PASSEPORT',
+  'PERMIS_CONDUIRE',
+  'CARTE_SEJOUR',
+  'BADGE_ANPN',
+];
+
+export async function uploadIdentityDocumentPhoto(
+  uid: string,
+  side: 'front' | 'back' | 'selfie',
+  photoBlob: Blob,
+  onProgress?: (percent: number) => void
+): Promise<{ downloadUrl: string; storagePath: string }> {
+  const safeUid = sanitizeId(uid);
+  const path = `identity-docs/${safeUid}/${side}-${Date.now()}.jpg`;
+  return uploadBlobToStoragePath(path, photoBlob, { uid: safeUid, side }, onProgress);
+}
+
+export async function requestPhoneVerificationOtp(phone: string): Promise<{
+  deliveryMode: 'SMS_GATEWAY' | 'PREVIEW_SMS';
+  normalizedPhone: string;
+  maskedPhone: string;
+  expiresInSeconds: number;
+  previewOtpCode?: string;
+}> {
+  const idToken = await getCurrentIdToken();
+  if (!idToken) {
+    throw new Error(
+      fbPick(
+        'Connectez-vous avec Google pour vérifier votre numéro de téléphone.',
+        'Sign in with Google to verify your phone number.',
+        'سجّل الدخول عبر Google للتحقق من رقم هاتفك.'
+      )
+    );
+  }
+
+  const resp = await fetch('/api/verification/phone/request', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ phone: sanitizeStr(phone, 40) }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as {
+    error?: string;
+    deliveryMode?: 'SMS_GATEWAY' | 'PREVIEW_SMS';
+    normalizedPhone?: string;
+    maskedPhone?: string;
+    expiresInSeconds?: number;
+    previewOtpCode?: string;
+  };
+  if (!resp.ok) {
+    throw new Error(
+      data.error ||
+        fbPick(
+          'Impossible d’envoyer le code SMS.',
+          'Unable to send SMS verification code.',
+          'تعذر إرسال رمز التحقق عبر الرسائل القصيرة.'
+        )
+    );
+  }
+  return {
+    deliveryMode: data.deliveryMode === 'SMS_GATEWAY' ? 'SMS_GATEWAY' : 'PREVIEW_SMS',
+    normalizedPhone: data.normalizedPhone || phone,
+    maskedPhone: data.maskedPhone || phone,
+    expiresInSeconds: Number(data.expiresInSeconds || 600),
+    previewOtpCode: typeof data.previewOtpCode === 'string' ? data.previewOtpCode : undefined,
+  };
+}
+
+export async function confirmPhoneVerificationOtp(
+  phone: string,
+  code: string
+): Promise<{
+  verifiedPhone: string;
+  e164Phone: string;
+  verifiedAtLabel: string;
+}> {
+  const idToken = await getCurrentIdToken();
+  if (!idToken) {
+    throw new Error(
+      fbPick(
+        'Session expirée. Veuillez vous reconnecter avec Google.',
+        'Session expired. Please sign in again with Google.',
+        'انتهت الجلسة. يرجى إعادة تسجيل الدخول عبر Google.'
+      )
+    );
+  }
+
+  const resp = await fetch('/api/verification/phone/confirm', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      phone: sanitizeStr(phone, 40),
+      code: sanitizeStr(code, 12),
+    }),
+  });
+  const data = (await resp.json().catch(() => ({}))) as {
+    error?: string;
+    verifiedPhone?: string;
+    e164Phone?: string;
+    verifiedAtLabel?: string;
+  };
+  if (!resp.ok) {
+    throw new Error(
+      data.error ||
+        fbPick(
+          'Code SMS invalide.',
+          'Invalid SMS verification code.',
+          'رمز الرسالة القصيرة غير صالح.'
+        )
+    );
+  }
+  return {
+    verifiedPhone: data.verifiedPhone || phone,
+    e164Phone: data.e164Phone || phone,
+    verifiedAtLabel: data.verifiedAtLabel || fbPick("À l'instant", 'Just now', 'الآن'),
+  };
+}
+
+export async function savePhoneVerifiedStatus(
+  uid: string,
+  currentStatus: VerificationStatus | undefined,
+  verifiedPhone: string
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safePhone = sanitizeStr(verifiedPhone, 40);
+  if (safePhone.length < 6) {
+    throw new Error(
+      fbPick(
+        'Numéro vérifié invalide.',
+        'Invalid verified phone number.',
+        'رقم الهاتف المتحقق منه غير صالح.'
+      )
+    );
+  }
+  const nextStatus: VerificationStatus =
+    currentStatus === 'VERIFIED' || currentStatus === 'PENDING_REVIEW'
+      ? currentStatus
+      : 'PHONE_VERIFIED';
+
+  const userRef = doc(db, 'users', safeUid);
+  const pubRef = doc(db, 'public_profiles', safeUid);
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(userRef, {
+      phone: safePhone,
+      phoneVerified: true,
+      verificationStatus: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+    const pubSnap = await getDoc(pubRef);
+    if (pubSnap.exists() && nextStatus === 'PHONE_VERIFIED') {
+      batch.update(pubRef, {
+        verificationStatus: 'PHONE_VERIFIED',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+  }
+}
+
+export interface SubmitIdentityVerificationInput {
+  applicantName: string;
+  applicantEmail?: string;
+  documentType: IdentityDocumentType;
+  documentNumber: string;
+  fullNameOnId: string;
+  birthDate: string;
+  nationality: string;
+  phoneNumber: string;
+  phoneVerified: boolean;
+  phoneVerifiedAtLabel?: string;
+  frontPhotoUrl?: string;
+  frontStoragePath?: string;
+  backPhotoUrl?: string;
+  backStoragePath?: string;
+  selfiePhotoUrl?: string;
+  selfieStoragePath?: string;
+  submittedAtLabel: string;
+}
+
+export async function submitIdentityVerification(
+  uid: string,
+  input: SubmitIdentityVerificationInput
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const path = `identity_verifications/${safeUid}`;
+  const docNumber = sanitizeStr(input.documentNumber, 64);
+  const fullNameOnId = sanitizeStr(input.fullNameOnId, 120);
+  const birthDate = sanitizeStr(input.birthDate, 32);
+  const nationality = sanitizeStr(input.nationality, 80);
+  const phoneNumber = sanitizeStr(input.phoneNumber, 40);
+
+  if (docNumber.length < 3) {
+    throw new Error(
+      fbPick(
+        'Veuillez saisir le numéro de votre pièce d’identité (min. 3 caractères).',
+        'Please enter your ID document number (min. 3 characters).',
+        'يرجى إدخال رقم وثيقة الهوية (3 أحرف على الأقل).'
+      )
+    );
+  }
+  if (fullNameOnId.length < 2) {
+    throw new Error(
+      fbPick(
+        'Veuillez saisir votre nom complet tel qu’il figure sur le document.',
+        'Please enter your full name as shown on the document.',
+        'يرجى إدخال اسمك الكامل كما يظهر في الوثيقة.'
+      )
+    );
+  }
+  if (birthDate.length < 4) {
+    throw new Error(
+      fbPick(
+        'Veuillez indiquer votre date de naissance.',
+        'Please enter your date of birth.',
+        'يرجى إدخال تاريخ ميلادك.'
+      )
+    );
+  }
+  if (nationality.length < 2) {
+    throw new Error(
+      fbPick(
+        'Veuillez indiquer votre nationalité.',
+        'Please enter your nationality.',
+        'يرجى إدخال جنسيتك.'
+      )
+    );
+  }
+  if (phoneNumber.length < 6) {
+    throw new Error(
+      fbPick(
+        'Veuillez renseigner votre numéro de téléphone.',
+        'Please enter your phone number.',
+        'يرجى إدخال رقم هاتفك.'
+      )
+    );
+  }
+
+  const safeDocType: IdentityDocumentType = VALID_IDENTITY_DOCUMENT_TYPES.includes(input.documentType)
+    ? input.documentType
+    : 'CNI_GABON';
+
+  const payload: Record<string, unknown> = {
+    id: safeUid,
+    userId: safeUid,
+    applicantName: sanitizeStr(input.applicantName, 100, 'Explorateur MANGOREMA'),
+    documentType: safeDocType,
+    documentNumber: docNumber,
+    fullNameOnId,
+    birthDate,
+    nationality,
+    phoneNumber,
+    phoneVerified: Boolean(input.phoneVerified),
+    status: 'PENDING_REVIEW',
+    submittedAtLabel: sanitizeStr(input.submittedAtLabel, 64, "Aujourd'hui"),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (input.applicantEmail) {
+    payload.applicantEmail = sanitizeStr(input.applicantEmail, 160);
+  }
+  if (input.phoneVerifiedAtLabel) {
+    payload.phoneVerifiedAtLabel = sanitizeStr(input.phoneVerifiedAtLabel, 64);
+  }
+
+  const prefix = `identity-docs/${safeUid}/`;
+  const frontUrl = sanitizeStoredMediaUrl(input.frontPhotoUrl);
+  if (frontUrl) payload.frontPhotoUrl = frontUrl.slice(0, 1000);
+  if (input.frontStoragePath && input.frontStoragePath.startsWith(prefix) && !input.frontStoragePath.includes('..')) {
+    payload.frontStoragePath = sanitizeStr(input.frontStoragePath, 300);
+  }
+
+  const backUrl = sanitizeStoredMediaUrl(input.backPhotoUrl);
+  if (backUrl) payload.backPhotoUrl = backUrl.slice(0, 1000);
+  if (input.backStoragePath && input.backStoragePath.startsWith(prefix) && !input.backStoragePath.includes('..')) {
+    payload.backStoragePath = sanitizeStr(input.backStoragePath, 300);
+  }
+
+  const selfieUrl = sanitizeStoredMediaUrl(input.selfiePhotoUrl);
+  if (selfieUrl) payload.selfiePhotoUrl = selfieUrl.slice(0, 1000);
+  if (input.selfieStoragePath && input.selfieStoragePath.startsWith(prefix) && !input.selfieStoragePath.includes('..')) {
+    payload.selfieStoragePath = sanitizeStr(input.selfieStoragePath, 300);
+  }
+
+  const kycRef = doc(db, 'identity_verifications', safeUid);
+  const userRef = doc(db, 'users', safeUid);
+  const pubRef = doc(db, 'public_profiles', safeUid);
+
+  try {
+    const [existingSnap, pubSnap] = await Promise.all([getDoc(kycRef), getDoc(pubRef)]);
+    const batch = writeBatch(db);
+
+    if (existingSnap.exists()) {
+      batch.update(kycRef, {
+        ...payload,
+        rejectionReason: deleteField(),
+        reviewedBy: deleteField(),
+        reviewedAtLabel: deleteField(),
+      });
+    } else {
+      batch.set(kycRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    batch.update(userRef, {
+      phone: phoneNumber,
+      phoneVerified: Boolean(input.phoneVerified),
+      verificationStatus: 'PENDING_REVIEW',
+      updatedAt: serverTimestamp(),
+    });
+
+    if (pubSnap.exists()) {
+      batch.update(pubRef, {
+        verificationStatus: 'PENDING_REVIEW',
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function mapIdentityVerificationDoc(docId: string, data: Record<string, unknown>): IdentityVerification {
+  const createdVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedVal = data.updatedAt as { toMillis?: () => number } | undefined;
+  const rawType = data.documentType as IdentityDocumentType;
+  const statusRaw = data.status;
+  return {
+    id: typeof data.id === 'string' ? data.id : docId,
+    userId: typeof data.userId === 'string' ? data.userId : docId,
+    applicantName: typeof data.applicantName === 'string' ? data.applicantName : 'Explorateur MANGOREMA',
+    applicantEmail: typeof data.applicantEmail === 'string' ? data.applicantEmail : undefined,
+    documentType: VALID_IDENTITY_DOCUMENT_TYPES.includes(rawType) ? rawType : 'CNI_GABON',
+    documentNumber: typeof data.documentNumber === 'string' ? data.documentNumber : '',
+    fullNameOnId: typeof data.fullNameOnId === 'string' ? data.fullNameOnId : '',
+    birthDate: typeof data.birthDate === 'string' ? data.birthDate : '',
+    nationality: typeof data.nationality === 'string' ? data.nationality : 'Gabonaise',
+    phoneNumber: typeof data.phoneNumber === 'string' ? data.phoneNumber : '',
+    phoneVerified: data.phoneVerified === true,
+    phoneVerifiedAtLabel: typeof data.phoneVerifiedAtLabel === 'string' ? data.phoneVerifiedAtLabel : undefined,
+    frontPhotoUrl: sanitizeStoredMediaUrl(typeof data.frontPhotoUrl === 'string' ? data.frontPhotoUrl : undefined),
+    frontStoragePath: typeof data.frontStoragePath === 'string' ? data.frontStoragePath : undefined,
+    backPhotoUrl: sanitizeStoredMediaUrl(typeof data.backPhotoUrl === 'string' ? data.backPhotoUrl : undefined),
+    backStoragePath: typeof data.backStoragePath === 'string' ? data.backStoragePath : undefined,
+    selfiePhotoUrl: sanitizeStoredMediaUrl(typeof data.selfiePhotoUrl === 'string' ? data.selfiePhotoUrl : undefined),
+    selfieStoragePath: typeof data.selfieStoragePath === 'string' ? data.selfieStoragePath : undefined,
+    status: statusRaw === 'VERIFIED' || statusRaw === 'REJECTED' ? statusRaw : 'PENDING_REVIEW',
+    rejectionReason: typeof data.rejectionReason === 'string' ? data.rejectionReason : undefined,
+    reviewedBy: typeof data.reviewedBy === 'string' ? data.reviewedBy : undefined,
+    reviewedAtLabel: typeof data.reviewedAtLabel === 'string' ? data.reviewedAtLabel : undefined,
+    submittedAtLabel: typeof data.submittedAtLabel === 'string' ? data.submittedAtLabel : 'Récent',
+    createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
+    updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : Date.now(),
+  };
+}
+
+export function subscribeMyIdentityVerification(
+  uid: string,
+  onData: (dossier: IdentityVerification | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = `identity_verifications/${safeUid}`;
+  return onSnapshot(
+    doc(db, 'identity_verifications', safeUid),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapIdentityVerificationDoc(snapshot.id, snapshot.data() as Record<string, unknown>));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeAllIdentityVerifications(
+  onData: (dossiers: IdentityVerification[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'identity_verifications';
+  return onSnapshot(
+    collection(db, 'identity_verifications'),
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapIdentityVerificationDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function reviewIdentityVerification(
+  adminEmail: string,
+  targetUid: string,
+  decision: 'VERIFIED' | 'REJECTED',
+  rejectionReason?: string
+): Promise<void> {
+  const safeTargetUid = sanitizeId(targetUid);
+  const path = `identity_verifications/${safeTargetUid}`;
+  const reviewedAtLabel = new Date().toLocaleString(fbLocale(), {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const kycRef = doc(db, 'identity_verifications', safeTargetUid);
+  const userRef = doc(db, 'users', safeTargetUid);
+  const pubRef = doc(db, 'public_profiles', safeTargetUid);
+
+  try {
+    const pubSnap = await getDoc(pubRef);
+    const batch = writeBatch(db);
+
+    const kycUpdate: Record<string, unknown> = {
+      status: decision,
+      reviewedBy: sanitizeStr(adminEmail, 160, 'admin'),
+      reviewedAtLabel: sanitizeStr(reviewedAtLabel, 64),
+      updatedAt: serverTimestamp(),
+    };
+    if (decision === 'REJECTED') {
+      kycUpdate.rejectionReason = sanitizeStr(
+        rejectionReason,
+        400,
+        fbPick(
+          'Document illisible ou informations non conformes.',
+          'Unreadable document or non-matching information.',
+          'الوثيقة غير مقروءة أو المعلومات غير مطابقة.'
+        )
+      );
+    } else {
+      kycUpdate.rejectionReason = deleteField();
+    }
+
+    batch.update(kycRef, kycUpdate);
+    batch.update(userRef, {
+      identityVerified: decision === 'VERIFIED',
+      verificationStatus: decision,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (pubSnap.exists()) {
+      batch.update(pubRef, {
+        identityVerified: decision === 'VERIFIED',
+        verificationStatus: decision,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserAccountType(
+  uid: string,
+  accountType: AccountType,
+  roleLabel?: string
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeType = normalizeAccountType(accountType);
+  const userRef = doc(db, 'users', safeUid);
+  const pubRef = doc(db, 'public_profiles', safeUid);
+
+  try {
+    const pubSnap = await getDoc(pubRef);
+    const batch = writeBatch(db);
+    const userPatch: Record<string, unknown> = {
+      accountType: safeType,
+      updatedAt: serverTimestamp(),
+    };
+    const pubPatch: Record<string, unknown> = {
+      accountType: safeType,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (roleLabel && roleLabel.trim()) {
+      const cleanRole = sanitizeStr(roleLabel, 80);
+      userPatch.role = cleanRole;
+      pubPatch.role = cleanRole;
+    }
+
+    batch.update(userRef, userPatch);
+    if (pubSnap.exists()) {
+      batch.update(pubRef, pubPatch);
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${safeUid}`);
+  }
+}
+
+// =========================================================================
+// STORE VISITS, PRODUCT LIKES & PERSONALIZED STORE OFFERS
+// =========================================================================
+
+function getUtcDayKey(d = new Date()): string {
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export async function recordStoreVisitToFirestore(params: {
+  storeId: string;
+  storeName: string;
+  storeOwnerId: string;
+  visitorUid: string;
+  visitorName: string;
+  visitorAvatar?: string;
+  source: StoreVisitSource;
+  itemTitle?: string;
+}): Promise<void> {
+  const safeStoreId = sanitizeId(params.storeId);
+  const safeStoreOwnerId = sanitizeId(params.storeOwnerId);
+  const safeVisitorUid = sanitizeId(params.visitorUid);
+  if (!safeStoreId || !safeStoreOwnerId || !safeVisitorUid) return;
+  if (safeStoreOwnerId === safeVisitorUid) return;
+
+  const dayKey = getUtcDayKey();
+  const visitId = `${safeStoreId}_${safeVisitorUid}_${dayKey}`;
+  const path = `store_visits/${visitId}`;
+  const visitRef = doc(db, 'store_visits', visitId);
+  const visitedAtLabel = new Date().toLocaleString(fbLocale(), {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const safeAvatar = sanitizeStoredMediaUrl(params.visitorAvatar);
+
+  try {
+    const existingSnap = await getDoc(visitRef);
+    if (existingSnap.exists()) {
+      const currentCount = Math.max(1, Math.floor(Number(existingSnap.data().visitCount || 1)));
+      const updatePayload: Record<string, unknown> = {
+        storeName: sanitizeStr(params.storeName, 100, 'Magasin Partenaire'),
+        visitorName: sanitizeStr(params.visitorName, 80, 'Explorateur'),
+        visitCount: Math.min(10000, currentCount + 1),
+        lastSource: params.source,
+        visitedAtLabel: sanitizeStr(visitedAtLabel, 64),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeAvatar) updatePayload.visitorAvatar = safeAvatar.slice(0, 1000);
+      if (params.itemTitle) updatePayload.lastItemTitle = sanitizeStr(params.itemTitle, 120);
+      await updateDoc(visitRef, updatePayload);
+    } else {
+      const createPayload: Record<string, unknown> = {
+        id: visitId,
+        storeId: safeStoreId,
+        storeName: sanitizeStr(params.storeName, 100, 'Magasin Partenaire'),
+        storeOwnerId: safeStoreOwnerId,
+        visitorUid: safeVisitorUid,
+        visitorName: sanitizeStr(params.visitorName, 80, 'Explorateur'),
+        dayKey,
+        visitCount: 1,
+        lastSource: params.source,
+        visitedAtLabel: sanitizeStr(visitedAtLabel, 64),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (safeAvatar) createPayload.visitorAvatar = safeAvatar.slice(0, 1000);
+      if (params.itemTitle) createPayload.lastItemTitle = sanitizeStr(params.itemTitle, 120);
+      await setDoc(visitRef, createPayload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeStoreVisitsForOwner(
+  storeOwnerUid: string,
+  onData: (visits: StoreVisit[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeOwner = sanitizeId(storeOwnerUid);
+  const path = 'store_visits';
+  const q = query(collection(db, 'store_visits'), where('storeOwnerId', '==', safeOwner));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: StoreVisit[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const updatedAtVal = data.updatedAt as { toMillis?: () => number } | undefined;
+        const src: StoreVisitSource =
+          data.lastSource === 'PRODUCT' || data.lastSource === 'RENTAL' ? data.lastSource : 'STOREFRONT';
+        return {
+          id: data.id || d.id,
+          storeId: data.storeId || '',
+          storeName: data.storeName || 'Magasin Partenaire',
+          storeOwnerId: data.storeOwnerId || safeOwner,
+          visitorUid: data.visitorUid || '',
+          visitorName: data.visitorName || 'Explorateur',
+          visitorAvatar: sanitizeStoredMediaUrl(typeof data.visitorAvatar === 'string' ? data.visitorAvatar : undefined),
+          dayKey: data.dayKey || '',
+          visitCount: Math.max(1, Math.floor(Number(data.visitCount || 1))),
+          lastSource: src,
+          lastItemTitle: typeof data.lastItemTitle === 'string' ? data.lastItemTitle : undefined,
+          visitedAtLabel: data.visitedAtLabel || 'Récent',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+          updatedAtMs: typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now(),
+        };
+      });
+      list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function toggleListingLikeInFirestore(params: {
+  listingId: string;
+  listingTitle: string;
+  listingKind: VendorListingKind;
+  listingPrice: number;
+  listingImageUrl?: string;
+  storeId?: string;
+  storeName?: string;
+  storeOwnerId: string;
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+}): Promise<boolean> {
+  const safeListingId = sanitizeId(params.listingId);
+  const safeUserId = sanitizeId(params.userId);
+  const safeOwnerId = sanitizeId(params.storeOwnerId);
+  const likeId = `${safeListingId}_${safeUserId}`;
+  const path = `listing_likes/${likeId}`;
+
+  const likeRef = doc(db, 'listing_likes', likeId);
+  const listingRef = doc(db, 'vendor_listings', safeListingId);
+
+  try {
+    const [likeSnap, listingSnap] = await Promise.all([getDoc(likeRef), getDoc(listingRef)]);
+    if (!listingSnap.exists()) {
+      throw new Error(
+        fbPick(
+          'Produit introuvable sur Firestore.',
+          'Product not found in Firestore.',
+          'المنتج غير موجود في قاعدة البيانات.'
+        )
+      );
+    }
+
+    const existingLikesCount = Math.max(0, Math.floor(Number(listingSnap.data().likesCount || 0)));
+    const batch = writeBatch(db);
+
+    if (likeSnap.exists()) {
+      batch.delete(likeRef);
+      batch.update(listingRef, {
+        likesCount: Math.max(0, existingLikesCount - 1),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return false;
+    }
+
+    const likedAtLabel = new Date().toLocaleString(fbLocale(), {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const likePayload: Record<string, unknown> = {
+      id: likeId,
+      listingId: safeListingId,
+      listingTitle: sanitizeStr(params.listingTitle, 120, 'Article'),
+      listingKind: VALID_LISTING_KINDS.includes(params.listingKind) ? params.listingKind : 'product',
+      listingPrice: Math.min(10000000, Math.max(0, Math.round(Number(params.listingPrice || 0)))),
+      storeOwnerId: safeOwnerId,
+      userId: safeUserId,
+      userName: sanitizeStr(params.userName, 80, 'Explorateur'),
+      likedAtLabel: sanitizeStr(likedAtLabel, 64),
+      createdAt: serverTimestamp(),
+    };
+    const safeListingImg = sanitizeStoredMediaUrl(params.listingImageUrl);
+    if (safeListingImg) likePayload.listingImageUrl = safeListingImg.slice(0, 1000);
+    if (params.storeId) likePayload.storeId = sanitizeId(params.storeId);
+    if (params.storeName) likePayload.storeName = sanitizeStr(params.storeName, 100);
+    const safeUserAvatar = sanitizeStoredMediaUrl(params.userAvatar);
+    if (safeUserAvatar) likePayload.userAvatar = safeUserAvatar.slice(0, 1000);
+
+    batch.set(likeRef, likePayload);
+    batch.update(listingRef, {
+      likesCount: existingLikesCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+function mapListingLikeDoc(docId: string, data: Record<string, unknown>): ListingLike {
+  const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const kind: VendorListingKind = VALID_LISTING_KINDS.includes(data.listingKind as VendorListingKind)
+    ? (data.listingKind as VendorListingKind)
+    : 'product';
+  return {
+    id: (typeof data.id === 'string' && data.id) || docId,
+    listingId: typeof data.listingId === 'string' ? data.listingId : '',
+    listingTitle: typeof data.listingTitle === 'string' ? data.listingTitle : 'Article',
+    listingKind: kind,
+    listingPrice: Number(data.listingPrice || 0),
+    listingImageUrl: sanitizeStoredMediaUrl(
+      typeof data.listingImageUrl === 'string' ? data.listingImageUrl : undefined
+    ),
+    storeId: typeof data.storeId === 'string' ? data.storeId : undefined,
+    storeName: typeof data.storeName === 'string' ? data.storeName : undefined,
+    storeOwnerId: typeof data.storeOwnerId === 'string' ? data.storeOwnerId : '',
+    userId: typeof data.userId === 'string' ? data.userId : '',
+    userName: typeof data.userName === 'string' ? data.userName : 'Explorateur',
+    userAvatar: sanitizeStoredMediaUrl(typeof data.userAvatar === 'string' ? data.userAvatar : undefined),
+    likedAtLabel: typeof data.likedAtLabel === 'string' ? data.likedAtLabel : 'Récent',
+    createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+  };
+}
+
+export function subscribeListingLikesForStoreOwner(
+  storeOwnerUid: string,
+  onData: (likes: ListingLike[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeOwner = sanitizeId(storeOwnerUid);
+  const path = 'listing_likes';
+  const q = query(collection(db, 'listing_likes'), where('storeOwnerId', '==', safeOwner));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapListingLikeDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeMyListingLikes(
+  userUid: string,
+  onData: (likes: ListingLike[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(userUid);
+  const path = 'listing_likes';
+  const q = query(collection(db, 'listing_likes'), where('userId', '==', safeUid));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapListingLikeDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function createStoreOfferInFirestore(
+  offer: Omit<StoreOffer, 'createdAtMs' | 'updatedAtMs'>
+): Promise<void> {
+  const safeId = sanitizeId(offer.id);
+  const safeOwnerId = sanitizeId(offer.storeOwnerId);
+  const safeRecipientId = sanitizeId(offer.recipientUserId);
+  const safeListingId = sanitizeId(offer.listingId);
+  const path = `store_offers/${safeId}`;
+
+  const originalPrice = Math.min(10000000, Math.max(1, Math.round(Number(offer.originalPrice))));
+  const offerPrice = Math.min(originalPrice - 1, Math.max(0, Math.round(Number(offer.offerPrice))));
+  const discountPercent = Math.max(1, Math.min(90, Math.round(Number(offer.discountPercent))));
+  const validDays = Math.max(1, Math.min(30, Math.round(Number(offer.validDays || 7))));
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    storeName: sanitizeStr(offer.storeName, 100, 'Magasin Partenaire'),
+    storeOwnerId: safeOwnerId,
+    recipientUserId: safeRecipientId,
+    recipientName: sanitizeStr(offer.recipientName, 80, 'Client'),
+    listingId: safeListingId,
+    listingTitle: sanitizeStr(offer.listingTitle, 120, 'Article'),
+    listingKind: offer.listingKind === 'rental' ? 'rental' : 'product',
+    originalPrice,
+    offerPrice,
+    discountPercent,
+    message: sanitizeStr(offer.message, 400, 'Offre spéciale pour vous sur ce produit.'),
+    status: 'ACTIVE',
+    validDays,
+    expiresAtMs: Math.round(Number(offer.expiresAtMs)),
+    expiresAtLabel: sanitizeStr(offer.expiresAtLabel, 64),
+    createdAtLabel: sanitizeStr(offer.createdAtLabel, 64, "Aujourd'hui"),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (offer.storeId) payload.storeId = sanitizeId(offer.storeId);
+  const safeRecAvatar = sanitizeStoredMediaUrl(offer.recipientAvatar);
+  if (safeRecAvatar) payload.recipientAvatar = safeRecAvatar.slice(0, 1000);
+  const safeImg = sanitizeStoredMediaUrl(offer.listingImageUrl);
+  if (safeImg) payload.listingImageUrl = safeImg.slice(0, 1000);
+
+  try {
+    await setDoc(doc(db, 'store_offers', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateStoreOfferStatusInFirestore(
+  offerId: string,
+  status: StoreOfferStatus
+): Promise<void> {
+  const safeId = sanitizeId(offerId);
+  const path = `store_offers/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'store_offers', safeId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function mapStoreOfferDoc(docId: string, data: Record<string, unknown>): StoreOffer {
+  const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedAtVal = data.updatedAt as { toMillis?: () => number } | undefined;
+  const rawStatus = data.status;
+  const status: StoreOfferStatus =
+    rawStatus === 'ACCEPTED' || rawStatus === 'DECLINED' || rawStatus === 'CANCELLED'
+      ? rawStatus
+      : 'ACTIVE';
+  return {
+    id: (typeof data.id === 'string' && data.id) || docId,
+    storeId: typeof data.storeId === 'string' ? data.storeId : undefined,
+    storeName: typeof data.storeName === 'string' ? data.storeName : 'Magasin Partenaire',
+    storeOwnerId: typeof data.storeOwnerId === 'string' ? data.storeOwnerId : '',
+    recipientUserId: typeof data.recipientUserId === 'string' ? data.recipientUserId : '',
+    recipientName: typeof data.recipientName === 'string' ? data.recipientName : 'Explorateur',
+    recipientAvatar: sanitizeStoredMediaUrl(
+      typeof data.recipientAvatar === 'string' ? data.recipientAvatar : undefined
+    ),
+    listingId: typeof data.listingId === 'string' ? data.listingId : '',
+    listingTitle: typeof data.listingTitle === 'string' ? data.listingTitle : 'Article',
+    listingKind: data.listingKind === 'rental' ? 'rental' : 'product',
+    listingImageUrl: sanitizeStoredMediaUrl(
+      typeof data.listingImageUrl === 'string' ? data.listingImageUrl : undefined
+    ),
+    originalPrice: Number(data.originalPrice || 0),
+    offerPrice: Number(data.offerPrice || 0),
+    discountPercent: Math.max(1, Math.min(90, Math.round(Number(data.discountPercent || 10)))),
+    message: typeof data.message === 'string' ? data.message : '',
+    status,
+    validDays: Math.max(1, Math.round(Number(data.validDays || 7))),
+    expiresAtMs: Number(data.expiresAtMs || 0),
+    expiresAtLabel: typeof data.expiresAtLabel === 'string' ? data.expiresAtLabel : '',
+    createdAtLabel: typeof data.createdAtLabel === 'string' ? data.createdAtLabel : 'Récent',
+    createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+    updatedAtMs: typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now(),
+  };
+}
+
+export function subscribeStoreOffersForOwner(
+  storeOwnerUid: string,
+  onData: (offers: StoreOffer[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeOwner = sanitizeId(storeOwnerUid);
+  const path = 'store_offers';
+  const q = query(collection(db, 'store_offers'), where('storeOwnerId', '==', safeOwner));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapStoreOfferDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeMyReceivedStoreOffers(
+  recipientUid: string,
+  onData: (offers: StoreOffer[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(recipientUid);
+  const path = 'store_offers';
+  const q = query(collection(db, 'store_offers'), where('recipientUserId', '==', safeUid));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapStoreOfferDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+

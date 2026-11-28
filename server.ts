@@ -576,18 +576,32 @@ async function startServer() {
     refundedAtLabel?: string;
   }
 
+  interface ServerStoreOffer {
+    id: string;
+    storeOwnerId: string;
+    recipientUserId: string;
+    listingId: string;
+    originalPrice: number;
+    offerPrice: number;
+    discountPercent: number;
+    status: 'ACTIVE' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+    expiresAtMs: number;
+  }
+
   interface PersistedMarketplaceDisk {
     vendorCatalog: ServerCatalogEntry[];
     stockRemaining: Record<string, number>;
     idempotency: Array<[string, ServerPaymentRecord]>;
     ledger: Array<[string, ServerPaymentRecord]>;
     vendorFulfillments: VendorOrderFulfillment[];
+    storeOffers?: ServerStoreOffer[];
   }
 
   const stockRemaining = new Map<string, number>();
   const idempotencyCache = new Map<string, ServerPaymentRecord>();
   const ledgerByOrderId = new Map<string, ServerPaymentRecord>();
   const vendorFulfillments: VendorOrderFulfillment[] = [];
+  const AUTHORITATIVE_OFFERS = new Map<string, ServerStoreOffer>();
 
   function loadPersistedMarketplace(): void {
     try {
@@ -630,6 +644,13 @@ async function startServer() {
           }
         }
       }
+      if (Array.isArray(parsed.storeOffers)) {
+        for (const offer of parsed.storeOffers.slice(-1500)) {
+          if (offer && typeof offer.id === 'string' && typeof offer.listingId === 'string') {
+            AUTHORITATIVE_OFFERS.set(offer.id, offer);
+          }
+        }
+      }
     } catch (err) {
       console.warn('[marketplace-store] Impossible de relire le stockage local, réinitialisation propre:', err);
     }
@@ -647,6 +668,7 @@ async function startServer() {
         idempotency: Array.from(idempotencyCache.entries()).slice(-2000),
         ledger: Array.from(ledgerByOrderId.entries()).slice(-2000),
         vendorFulfillments: vendorFulfillments.slice(-2000),
+        storeOffers: Array.from(AUTHORITATIVE_OFFERS.values()).slice(-1500),
       };
       const tmpFile = path.resolve(MARKETPLACE_STORE_DIR, 'marketplace-store.tmp.json');
       fs.writeFileSync(tmpFile, JSON.stringify(snapshot), 'utf8');
@@ -696,6 +718,7 @@ async function startServer() {
       tentIncluded?: boolean;
       guideIncluded?: boolean;
       mealPackIncluded?: boolean;
+      offerId?: string;
     };
   }
 
@@ -710,6 +733,7 @@ async function startServer() {
   function calculateAuthoritativeTotals(
     items: CheckoutItemPayload[],
     enforceStock = true,
+    buyerUid?: string,
   ):
     | {
         ok: true;
@@ -719,6 +743,7 @@ async function startServer() {
         storeDeliveryFees: number[];
         lines: ComputedLineSplit[];
         vendorSplits: MarketplaceVendorSplit[];
+        appliedOfferIds: string[];
       }
     | {
         ok: false;
@@ -729,6 +754,7 @@ async function startServer() {
     let requiresDelivery = false;
     const storeDeliveryFees: number[] = [];
     const lines: ComputedLineSplit[] = [];
+    const appliedOfferIds: string[] = [];
 
     for (const item of items) {
       if (!item || typeof item.refId !== 'string') {
@@ -770,12 +796,37 @@ async function startServer() {
         }
       }
 
+      let effectiveUnitPrice = catalogEntry.unitPrice;
+      const requestedOfferId =
+        typeof item.meta?.offerId === 'string' && VALID_ID_RE.test(item.meta.offerId.trim())
+          ? item.meta.offerId.trim()
+          : '';
+      if (requestedOfferId) {
+        const offer = AUTHORITATIVE_OFFERS.get(requestedOfferId);
+        if (
+          !offer ||
+          !buyerUid ||
+          buyerUid === 'guest' ||
+          offer.recipientUserId !== buyerUid ||
+          offer.listingId !== catalogEntry.id ||
+          offer.status !== 'ACTIVE' ||
+          offer.expiresAtMs <= Date.now()
+        ) {
+          return {
+            ok: false,
+            error: `L’offre personnalisée sur "${catalogEntry.title}" n’est plus active ou ne vous est pas attribuée.`,
+          };
+        }
+        effectiveUnitPrice = offer.offerPrice;
+        appliedOfferIds.push(offer.id);
+      }
+
       let lineSubtotal = 0;
       let lineDeposit = 0;
 
       if (catalogEntry.kind === 'rental') {
         const days = Math.min(30, Math.max(1, Math.floor(Number(item.rentalDays || 1))));
-        lineSubtotal = catalogEntry.unitPrice * days * qty;
+        lineSubtotal = effectiveUnitPrice * days * qty;
         lineDeposit = (catalogEntry.depositUnitAmount || 0) * qty;
       } else if (catalogEntry.kind === 'activity') {
         let addons = 0;
@@ -783,9 +834,9 @@ async function startServer() {
         if (item.meta?.tentIncluded) addons += 3000;
         if (item.meta?.guideIncluded) addons += 2500;
         if (item.meta?.mealPackIncluded) addons += 4000;
-        lineSubtotal = (catalogEntry.unitPrice + addons) * qty;
+        lineSubtotal = (effectiveUnitPrice + addons) * qty;
       } else {
-        lineSubtotal = catalogEntry.unitPrice * qty;
+        lineSubtotal = effectiveUnitPrice * qty;
       }
 
       itemsSubtotal += lineSubtotal;
@@ -830,6 +881,7 @@ async function startServer() {
       storeDeliveryFees,
       lines,
       vendorSplits: Array.from(splitMap.values()),
+      appliedOfferIds,
     };
   }
 
@@ -979,6 +1031,7 @@ async function startServer() {
       storeName?: unknown;
       deliveryAvailable?: unknown;
       storeDeliveryFee?: unknown;
+      moderationStatus?: unknown;
     };
 
     const listingId = typeof body?.id === 'string' ? body.id.trim() : '';
@@ -1014,6 +1067,13 @@ async function startServer() {
         : body.listingKind === 'activity'
         ? 'activity'
         : 'product';
+
+    if ((kind === 'product' || kind === 'rental') && body.moderationStatus !== 'APPROVED' && !isAdminUser(authResult.user)) {
+      res.status(403).json({
+        error: 'Validation par un modérateur requise avant mise en ligne dans le catalogue.',
+      });
+      return;
+    }
 
     const maxQty = Math.min(200, Math.max(0, Math.round(Number(body.stockOrCapacity ?? 10))));
     const storeFee =
@@ -1056,6 +1116,129 @@ async function startServer() {
     persistMarketplaceToDisk();
 
     res.json({ ok: true, id: listingId, remainingStock: maxQty });
+  });
+
+  // Register personalized customer offer in authoritative server registry
+  app.post('/api/payments/register-offer', async (req: Request, res: Response) => {
+    const authResult = await verifyRequestAuth(req);
+    if (authResult.status !== 'ok') {
+      res.status(401).json({ error: 'Authentification requise pour émettre une offre personnalisée.' });
+      return;
+    }
+    if (!authResult.user.emailVerified) {
+      res.status(403).json({ error: 'Adresse e-mail vérifiée requise.' });
+      return;
+    }
+
+    const body = req.body as {
+      id?: unknown;
+      listingId?: unknown;
+      recipientUserId?: unknown;
+      offerPrice?: unknown;
+      discountPercent?: unknown;
+      status?: unknown;
+      expiresAtMs?: unknown;
+    };
+
+    const offerId = typeof body.id === 'string' ? body.id.trim() : '';
+    const listingId = typeof body.listingId === 'string' ? body.listingId.trim() : '';
+    const recipientUserId = typeof body.recipientUserId === 'string' ? body.recipientUserId.trim() : '';
+    const offerPrice = typeof body.offerPrice === 'number' && Number.isFinite(body.offerPrice)
+      ? Math.round(body.offerPrice)
+      : -1;
+    const expiresAtMs = typeof body.expiresAtMs === 'number' && Number.isFinite(body.expiresAtMs)
+      ? Math.round(body.expiresAtMs)
+      : 0;
+
+    if (!VALID_ID_RE.test(offerId) || !VALID_ID_RE.test(listingId) || !VALID_ID_RE.test(recipientUserId)) {
+      res.status(400).json({ error: 'Identifiants d’offre personnalisée invalides.' });
+      return;
+    }
+    if (recipientUserId === authResult.user.uid) {
+      res.status(400).json({ error: 'Vous ne pouvez pas vous envoyer une offre à vous-même.' });
+      return;
+    }
+
+    const catalogEntry = AUTHORITATIVE_CATALOG.get(listingId);
+    if (!catalogEntry) {
+      res.status(404).json({ error: 'Article introuvable ou non encore validé dans le catalogue.' });
+      return;
+    }
+    if (
+      catalogEntry.ownerUserId &&
+      catalogEntry.ownerUserId !== authResult.user.uid &&
+      !isAdminUser(authResult.user)
+    ) {
+      res.status(403).json({ error: 'Vous ne pouvez créer une offre que sur vos propres produits.' });
+      return;
+    }
+    if (offerPrice < 0 || offerPrice >= catalogEntry.unitPrice) {
+      res.status(400).json({ error: 'Le prix promotionnel doit être inférieur au tarif catalogue.' });
+      return;
+    }
+
+    const validStatus: ServerStoreOffer['status'] =
+      body.status === 'ACCEPTED' || body.status === 'DECLINED' || body.status === 'CANCELLED'
+        ? body.status
+        : 'ACTIVE';
+
+    const existing = AUTHORITATIVE_OFFERS.get(offerId);
+    if (existing && existing.storeOwnerId !== authResult.user.uid && !isAdminUser(authResult.user)) {
+      res.status(403).json({ error: 'Accès refusé sur cette offre.' });
+      return;
+    }
+
+    const serverOffer: ServerStoreOffer = {
+      id: offerId,
+      storeOwnerId: existing?.storeOwnerId || authResult.user.uid,
+      recipientUserId,
+      listingId,
+      originalPrice: catalogEntry.unitPrice,
+      offerPrice,
+      discountPercent: Math.max(1, Math.min(90, Math.round(Number(body.discountPercent || 10)))),
+      status: validStatus,
+      expiresAtMs: Math.max(Date.now() + 3600000, expiresAtMs),
+    };
+
+    AUTHORITATIVE_OFFERS.set(offerId, serverOffer);
+    persistMarketplaceToDisk();
+    res.json({ ok: true, id: offerId });
+  });
+
+  // Keep server offer status synchronized when cancelled by owner or declined by recipient
+  app.post('/api/payments/update-offer-status', async (req: Request, res: Response) => {
+    const authResult = await verifyRequestAuth(req);
+    if (authResult.status !== 'ok') {
+      res.status(401).json({ error: 'Authentification requise.' });
+      return;
+    }
+    const body = req.body as { id?: unknown; status?: unknown };
+    const offerId = typeof body.id === 'string' ? body.id.trim() : '';
+    const nextStatus = body.status;
+    if (!VALID_ID_RE.test(offerId)) {
+      res.status(400).json({ error: 'Identifiant offre invalide.' });
+      return;
+    }
+    const existing = AUTHORITATIVE_OFFERS.get(offerId);
+    if (!existing) {
+      res.json({ ok: true });
+      return;
+    }
+    const isOwner = existing.storeOwnerId === authResult.user.uid;
+    const isRecipient = existing.recipientUserId === authResult.user.uid;
+    if (!isOwner && !isRecipient && !isAdminUser(authResult.user)) {
+      res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    if (
+      (nextStatus === 'CANCELLED' && (isOwner || isAdminUser(authResult.user))) ||
+      ((nextStatus === 'ACCEPTED' || nextStatus === 'DECLINED') && (isRecipient || isAdminUser(authResult.user)))
+    ) {
+      existing.status = nextStatus;
+      AUTHORITATIVE_OFFERS.set(offerId, existing);
+      persistMarketplaceToDisk();
+    }
+    res.json({ ok: true });
   });
 
   app.post('/api/payments/checkout', async (req: Request, res: Response) => {
@@ -1120,7 +1303,7 @@ async function startServer() {
         return;
       }
 
-      const totalsResult = calculateAuthoritativeTotals(body.items, true);
+      const totalsResult = calculateAuthoritativeTotals(body.items, true, effectiveUserId);
       if (totalsResult.ok === false) {
         res.status(400).json({ error: totalsResult.error });
         return;
@@ -1133,6 +1316,7 @@ async function startServer() {
         storeDeliveryFees,
         lines,
         vendorSplits,
+        appliedOfferIds,
       } = totalsResult;
 
       const selectedZone = resolveDeliveryZone(
@@ -1214,6 +1398,15 @@ async function startServer() {
 
       // Reserve/decrement stock atomically upon validated payment initiation
       decrementStockForItems(body.items);
+
+      // Consume applied personalized offers cleanly
+      for (const usedOfferId of appliedOfferIds) {
+        const offer = AUTHORITATIVE_OFFERS.get(usedOfferId);
+        if (offer) {
+          offer.status = 'ACCEPTED';
+          AUTHORITATIVE_OFFERS.set(usedOfferId, offer);
+        }
+      }
 
       idempotencyCache.set(scopedIdemKey, record);
       ledgerByOrderId.set(orderId, record);
@@ -1624,6 +1817,250 @@ async function startServer() {
 
     persistMarketplaceToDisk();
     res.json({ ok: true, splits: matchingSplits });
+  });
+
+  // =========================================================================
+  // API ROUTE 4: Phone Number OTP Verification (Server-Side HMAC + Rate Limit)
+  // =========================================================================
+  interface PhoneOtpChallenge {
+    codeHash: string;
+    normalizedPhone: string;
+    displayPhone: string;
+    expiresAt: number;
+    attempts: number;
+    lastSentAt: number;
+  }
+
+  const phoneOtpChallenges = new Map<string, PhoneOtpChallenge>();
+  const verificationIpLimiter = createIpRateLimiter(12, 60_000);
+  app.use('/api/verification', verificationIpLimiter);
+
+  function normalizePhoneNumber(rawPhone: unknown): { e164: string; display: string } | null {
+    if (typeof rawPhone !== 'string') return null;
+    const stripped = rawPhone.replace(/[\s\-().]/g, '').trim();
+    if (!stripped) return null;
+
+    let e164 = stripped;
+    if (e164.startsWith('00')) {
+      e164 = '+' + e164.slice(2);
+    } else if (/^0[1-9]\d{7}$/.test(e164)) {
+      // Gabon national format e.g. 074123456 -> +24174123456
+      e164 = '+241' + e164.slice(1);
+    } else if (/^2410[1-9]\d{7}$/.test(e164)) {
+      e164 = '+241' + e164.slice(4);
+    } else if (/^241[1-9]\d{7}$/.test(e164)) {
+      e164 = '+' + e164;
+    } else if (/^\+2410[1-9]\d{7}$/.test(e164)) {
+      e164 = '+241' + e164.slice(5);
+    } else if (/^[1-9]\d{7}$/.test(e164)) {
+      // 8-digit Gabon local format e.g. 74123456
+      e164 = '+241' + e164;
+    }
+
+    if (!/^\+[1-9]\d{7,14}$/.test(e164)) {
+      return null;
+    }
+
+    let display = e164;
+    if (/^\+241\d{8}$/.test(e164)) {
+      const local = e164.slice(4);
+      display = `+241 ${local.slice(0, 2)} ${local.slice(2, 4)} ${local.slice(4, 6)} ${local.slice(6, 8)}`;
+    }
+    return { e164, display };
+  }
+
+  function hashOtpCode(uid: string, normalizedPhone: string, code: string): string {
+    return crypto
+      .createHmac('sha256', PAYMENT_HMAC_SECRET)
+      .update(`phone-otp:${uid}:${normalizedPhone}:${code}`)
+      .digest('hex');
+  }
+
+  function isSafeExternalHttpsWebhook(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl.trim());
+      if (parsed.protocol !== 'https:') return false;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  app.post('/api/verification/phone/request', async (req: Request, res: Response) => {
+    const authResult = await verifyRequestAuth(req);
+    if (authResult.status !== 'ok') {
+      res.status(401).json({ error: 'Authentification requise pour vérifier votre numéro de téléphone.' });
+      return;
+    }
+    if (!authResult.user.emailVerified) {
+      res.status(403).json({ error: 'Adresse e-mail vérifiée requise.' });
+      return;
+    }
+
+    const body = req.body as { phone?: unknown };
+    const normalized = normalizePhoneNumber(body?.phone);
+    if (!normalized) {
+      res.status(400).json({
+        error: 'Numéro de téléphone invalide. Exemple au Gabon : +241 74 12 34 56 ou 074 12 34 56.',
+      });
+      return;
+    }
+
+    const now = Date.now();
+    // Prune expired challenges lazily
+    if (phoneOtpChallenges.size > 2000) {
+      for (const [k, v] of phoneOtpChallenges.entries()) {
+        if (v.expiresAt <= now) phoneOtpChallenges.delete(k);
+      }
+    }
+
+    const existing = phoneOtpChallenges.get(authResult.user.uid);
+    if (existing && now - existing.lastSentAt < 30_000) {
+      const waitSec = Math.ceil((30_000 - (now - existing.lastSentAt)) / 1000);
+      res.status(429).json({
+        error: `Veuillez patienter ${waitSec}s avant de redemander un code SMS.`,
+      });
+      return;
+    }
+
+    const code = crypto.randomInt(100000, 1000000).toString();
+    const challenge: PhoneOtpChallenge = {
+      codeHash: hashOtpCode(authResult.user.uid, normalized.e164, code),
+      normalizedPhone: normalized.e164,
+      displayPhone: normalized.display,
+      expiresAt: now + 10 * 60_000,
+      attempts: 0,
+      lastSentAt: now,
+    };
+    phoneOtpChallenges.set(authResult.user.uid, challenge);
+
+    const maskedPhone =
+      normalized.e164.length > 6
+        ? `${normalized.e164.slice(0, 4)} •••• ${normalized.e164.slice(-2)}`
+        : normalized.e164;
+
+    const webhookUrl = (process.env.SMS_WEBHOOK_URL || '').trim();
+    if (webhookUrl && isSafeExternalHttpsWebhook(webhookUrl)) {
+      try {
+        const smsRes = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: normalized.e164,
+            message: `MANGOREMA : Votre code de vérification est ${code} (valable 10 min).`,
+            brand: 'MANGOREMA',
+          }),
+        });
+        if (smsRes.ok) {
+          res.json({
+            ok: true,
+            deliveryMode: 'SMS_GATEWAY',
+            normalizedPhone: normalized.display,
+            maskedPhone,
+            expiresInSeconds: 600,
+          });
+          return;
+        }
+      } catch (err) {
+        console.warn('[phone-otp] SMS webhook fallback to preview mode:', err);
+      }
+    }
+
+    res.json({
+      ok: true,
+      deliveryMode: 'PREVIEW_SMS',
+      normalizedPhone: normalized.display,
+      maskedPhone,
+      expiresInSeconds: 600,
+      previewOtpCode: code,
+    });
+  });
+
+  app.post('/api/verification/phone/confirm', async (req: Request, res: Response) => {
+    const authResult = await verifyRequestAuth(req);
+    if (authResult.status !== 'ok') {
+      res.status(401).json({ error: 'Authentification requise pour confirmer le code SMS.' });
+      return;
+    }
+    if (!authResult.user.emailVerified) {
+      res.status(403).json({ error: 'Adresse e-mail vérifiée requise.' });
+      return;
+    }
+
+    const body = req.body as { phone?: unknown; code?: unknown };
+    const normalized = normalizePhoneNumber(body?.phone);
+    const cleanCode = typeof body?.code === 'string' ? body.code.replace(/\s+/g, '').trim() : '';
+
+    if (!normalized || !/^\d{6}$/.test(cleanCode)) {
+      res.status(400).json({ error: 'Veuillez saisir le code de vérification à 6 chiffres.' });
+      return;
+    }
+
+    const challenge = phoneOtpChallenges.get(authResult.user.uid);
+    if (!challenge) {
+      res.status(400).json({ error: 'Aucun code SMS actif. Veuillez demander un nouveau code.' });
+      return;
+    }
+    if (Date.now() > challenge.expiresAt) {
+      phoneOtpChallenges.delete(authResult.user.uid);
+      res.status(400).json({ error: 'Ce code SMS a expiré. Demandez un nouveau code.' });
+      return;
+    }
+    if (challenge.normalizedPhone !== normalized.e164) {
+      res.status(400).json({ error: 'Le numéro ne correspond pas à la demande de code en cours.' });
+      return;
+    }
+    if (challenge.attempts >= 5) {
+      phoneOtpChallenges.delete(authResult.user.uid);
+      res.status(429).json({ error: 'Trop de tentatives incorrectes. Veuillez redemander un code.' });
+      return;
+    }
+
+    const suppliedHash = hashOtpCode(authResult.user.uid, normalized.e164, cleanCode);
+    const bufA = Buffer.from(suppliedHash, 'utf8');
+    const bufB = Buffer.from(challenge.codeHash, 'utf8');
+    const valid = bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+
+    if (!valid) {
+      challenge.attempts += 1;
+      const remaining = Math.max(0, 5 - challenge.attempts);
+      res.status(400).json({
+        error:
+          remaining > 0
+            ? `Code SMS incorrect (${remaining} tentative${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}).`
+            : 'Nombre maximal de tentatives atteint. Demandez un nouveau code.',
+      });
+      return;
+    }
+
+    phoneOtpChallenges.delete(authResult.user.uid);
+    const verifiedAtLabel = new Date().toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    res.json({
+      ok: true,
+      verifiedPhone: challenge.displayPhone,
+      e164Phone: challenge.normalizedPhone,
+      verifiedAtLabel,
+    });
   });
 
   // =========================================================================

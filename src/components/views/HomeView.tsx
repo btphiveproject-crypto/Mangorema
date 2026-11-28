@@ -29,6 +29,12 @@ import { GABON_LANDSCAPES } from '../../data/gabonLandscapes';
 import { WeeklyEcoChallengesSection } from '../WeeklyEcoChallengesSection';
 import { WildlifeAlertsPanel } from '../WildlifeAlertsPanel';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  localizeEvent,
+  localizeGabonLandscape,
+  localizePhoto,
+  localizeShuttle,
+} from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import imgHeroMondah from '../../assets/images/hero_mondah_canopy_1795342713775.jpg';
@@ -82,8 +88,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDismissAd,
   onUpgradeAdFree,
 }) => {
-  const { lang, t } = useLanguage();
-  const numberLocale = lang === 'en' ? 'en-US' : lang === 'ar' ? 'ar-EG' : 'fr-FR';
+  const { lang, locale, t, tr } = useLanguage();
   const [brokenEventImages, setBrokenEventImages] = useState<Record<string, boolean>>({});
   const completedCount = new Set(ecoChallenges.map((c) => c.eventId)).size;
   const totalChallenges = ECO_CHALLENGES_CATALOG.length;
@@ -97,7 +102,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="relative rounded-3xl overflow-hidden border border-stone-200 dark:border-white/10 shadow-sm min-h-[245px] sm:min-h-[320px] flex flex-col justify-end flex-1 bg-[#080B09]">
             <img
               src={imgHeroMondah}
-              alt="Canopée du Parc National de la Mondah, Gabon"
+              alt={tr('Canopée du Parc National de la Mondah, Gabon', 'Mondah National Park Canopy, Gabon', 'ظلة محمية موندا الوطنية، الغابون')}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
             />
@@ -112,7 +117,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div className="w-11 h-11 rounded-2xl overflow-hidden border border-amber-400/50 bg-[#080B09] shrink-0 hidden sm:flex items-center justify-center">
                   <img
                     src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-                    alt="Emblème MANGOREMA"
+                    alt={tr('Emblème MANGOREMA', 'MANGOREMA Emblem', 'شعار MANGOREMA')}
                     className="w-full h-full object-cover scale-110"
                   />
                 </div>
@@ -136,7 +141,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <Compass className="w-4 h-4 shrink-0" />
                   <span>{t.home.poleExpeditions}</span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0 rtl:rotate-180" />
                 </button>
                 <button
                   type="button"
@@ -342,12 +347,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="min-h-[40px] px-2.5 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-bold flex items-center gap-1 whitespace-nowrap"
           >
             <span>{t.common.seeAll}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </button>
         </div>
 
         <div className="flex md:grid md:grid-cols-3 gap-3.5 sm:gap-4 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
-          {events.slice(0, 3).map((evt) => {
+          {events.slice(0, 3).map((rawEvt) => {
+            const evt = localizeEvent(rawEvt, lang);
             const safeImg = sanitizeImageUrl(evt.image, { allowDataImage: true });
             const isBroken = brokenEventImages[evt.id];
 
@@ -387,7 +393,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span className="font-mono font-extrabold text-sm text-amber-300 shrink-0 tabular-nums">
                       {evt.basePrice === 0
                         ? t.common.free
-                        : `${evt.basePrice.toLocaleString(numberLocale)} F`}
+                        : `${evt.basePrice.toLocaleString(locale)} F`}
                     </span>
                   </div>
                 </div>
@@ -412,7 +418,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onSelectEvent(evt)}
+                      onClick={() => onSelectEvent(rawEvt)}
                       className="min-h-[40px] px-3.5 py-2 copper-gradient text-slate-950 font-extrabold text-xs rounded-xl active:scale-95 transition whitespace-nowrap shrink-0"
                     >
                       {t.home.bookCartBtn}
@@ -465,7 +471,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="min-h-[40px] px-3.5 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
               >
                 <span>{t.home.rentalStoreCta}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
               </button>
             </div>
           </div>
@@ -495,26 +501,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <div className="divide-y divide-slate-900/10 dark:divide-white/10">
-            {shuttles.slice(0, 2).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={onOpenShuttles}
-                className="w-full py-2.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition"
-              >
-                <div className="min-w-0">
-                  <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 block truncate">
-                    {s.departurePoint} → {s.destination}
-                  </span>
-                  <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                    {s.departureTime} · {s.model} · {s.bookedSeats}/{s.totalSeats} {t.home.seatsUnit}
-                  </span>
-                </div>
-                <strong className="font-mono font-bold text-amber-700 dark:text-amber-400 text-xs shrink-0 tabular-nums">
-                  {s.price.toLocaleString(numberLocale)} F
-                </strong>
-              </button>
-            ))}
+            {shuttles.slice(0, 2).map((rawShuttle) => {
+              const s = localizeShuttle(rawShuttle, lang);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={onOpenShuttles}
+                  className="w-full py-2.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 block truncate">
+                      {s.departurePoint} → {s.destination}
+                    </span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                      {s.departureTime} · {s.model} · {s.bookedSeats}/{s.totalSeats} {t.home.seatsUnit}
+                    </span>
+                  </div>
+                  <strong className="font-mono font-bold text-amber-700 dark:text-amber-400 text-xs shrink-0 tabular-nums">
+                    {s.price.toLocaleString(locale)} F
+                  </strong>
+                </button>
+              );
+            })}
           </div>
         </section>
       </div>
@@ -643,18 +652,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <div className="flex sm:grid sm:grid-cols-4 gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5">
           {(photos.length > 0
-            ? photos.slice(0, 4).map((p) => ({
-                id: p.id,
-                url: sanitizeImageUrl(p.url, { allowDataImage: true }),
-                title: p.title,
-                park: p.parkName,
-              }))
-            : GABON_LANDSCAPES.slice(0, 4).map((l) => ({
-                id: l.id,
-                url: sanitizeImageUrl(l.image),
-                title: l.name,
-                park: l.province,
-              }))
+            ? photos.slice(0, 4).map((rawPhoto) => {
+                const p = localizePhoto(rawPhoto, lang);
+                return {
+                  id: p.id,
+                  url: sanitizeImageUrl(p.url, { allowDataImage: true }),
+                  title: p.title,
+                  park: p.parkName,
+                };
+              })
+            : GABON_LANDSCAPES.slice(0, 4).map((rawLandscape) => {
+                const l = localizeGabonLandscape(rawLandscape, lang);
+                return {
+                  id: l.id,
+                  url: sanitizeImageUrl(l.image),
+                  title: l.name,
+                  park: l.province,
+                };
+              })
           ).map((item) => (
             <button
               key={item.id}

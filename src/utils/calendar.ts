@@ -4,6 +4,8 @@
  */
 
 import { Booking, ExpeditionEvent } from '../types';
+import { getLocaleForLang, getStoredLanguage, pickLang } from '../contexts/LanguageContext';
+import { localizeEvent } from '../i18n/catalogTranslations';
 
 const LOCAL_AGENDA_AUTO_SYNC_KEY = 'mangorema_local_agenda_auto_sync';
 const LOCAL_AGENDA_SYNCED_IDS_KEY = 'mangorema_local_agenda_synced_ids';
@@ -13,19 +15,19 @@ const LOCAL_AGENDA_LAST_SYNC_KEY = 'mangorema_local_agenda_last_sync';
  * Parses French date formats like "Samedi 14 Nov 2026", "14 Nov 2026", "2026-11-14"
  */
 export function parseEventDate(dateStr: string): { start: Date; end: Date } {
-  const monthsFr: { [key: string]: number } = {
-    jan: 0, janv: 0, janvier: 0,
-    fev: 1, fév: 1, fevr: 1, févr: 1, fevrier: 1, février: 1,
-    mar: 2, mars: 2,
-    avr: 3, avril: 3,
-    mai: 4,
-    juin: 5,
-    juil: 6, juill: 6, juillet: 6,
-    aou: 7, août: 7, aout: 7,
-    sep: 8, sept: 8, septembre: 8,
-    oct: 9, octobre: 9,
-    nov: 10, novembre: 10,
-    dec: 11, déc: 11, decembre: 11, décembre: 11,
+  const monthsAll: { [key: string]: number } = {
+    jan: 0, janv: 0, janvier: 0, january: 0,
+    fev: 1, fév: 1, fevr: 1, févr: 1, fevrier: 1, février: 1, feb: 1, february: 1,
+    mar: 2, mars: 2, march: 2,
+    avr: 3, avril: 3, apr: 3, april: 3,
+    mai: 4, may: 4,
+    juin: 5, jun: 5, june: 5,
+    juil: 6, juill: 6, juillet: 6, jul: 6, july: 6,
+    aou: 7, août: 7, aout: 7, aug: 7, august: 7,
+    sep: 8, sept: 8, septembre: 8, september: 8,
+    oct: 9, octobre: 9, october: 9,
+    nov: 10, novembre: 10, november: 10,
+    dec: 11, déc: 11, decembre: 11, décembre: 11, december: 11,
   };
 
   const now = new Date();
@@ -33,18 +35,29 @@ export function parseEventDate(dateStr: string): { start: Date; end: Date } {
   let month = now.getMonth();
   let day = now.getDate();
 
-  // Try regex matching: e.g. "14 Nov 2026" or "Samedi 14 Nov 2026"
+  // Try regex matching: e.g. "14 Nov 2026" or "Sat, Nov 14, 2026"
   const match = dateStr.match(/(\d{1,2})\s+([a-zA-Zéû]+)\.?\s+(\d{4})/i);
+  const enMatch = !match ? dateStr.match(/([a-zA-Z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/i) : null;
   if (match) {
     day = parseInt(match[1], 10);
     const mStr = match[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    for (const [key, val] of Object.entries(monthsFr)) {
+    for (const [key, val] of Object.entries(monthsAll)) {
       if (mStr.startsWith(key)) {
         month = val;
         break;
       }
     }
     year = parseInt(match[3], 10);
+  } else if (enMatch) {
+    const mStr = enMatch[1].toLowerCase();
+    for (const [key, val] of Object.entries(monthsAll)) {
+      if (mStr.startsWith(key)) {
+        month = val;
+        break;
+      }
+    }
+    day = parseInt(enMatch[2], 10);
+    year = parseInt(enMatch[3], 10);
   } else {
     const isoDate = new Date(dateStr);
     if (!isNaN(isoDate.getTime())) {
@@ -87,6 +100,8 @@ function sanitizeIcsUidToken(raw: string): string {
  * Generates an RFC 5545 compliant .ics string for a single booking
  */
 export function generateBookingICS(booking: Booking): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const { start, end } = parseEventDate(booking.eventDate);
   const now = new Date();
   const dtStamp = formatToICSDate(now);
@@ -98,16 +113,29 @@ export function generateBookingICS(booking: Booking): string {
   const cleanUid = `${sanitizeIcsUidToken(booking.refNumber)}-${start.getTime()}@mangorema.ga`;
 
   const descriptionLines = [
-    'EXPÉDITION GABON - MANGOREMA',
-    `Référence Billet : ${escapeIcsText(booking.refNumber)}`,
-    `Date : ${escapeIcsText(booking.eventDate)}`,
-    `Lieu : ${escapeIcsText(booking.location)}`,
-    booking.shuttleIncluded ? `Navette A/R incluse : ${escapeIcsText(booking.shuttleDetail || 'Oui')}` : 'Navette : Non incluse',
-    booking.tentIncluded ? 'Hébergement : Tente bivouac fournie' : 'Tente : Équipement personnel',
-    booking.guideIncluded ? 'Accompagnement : Écoguide agréé ANPN inclus' : '',
-    `Montant réglé : ${booking.totalAmount.toLocaleString('fr-FR')} FCFA via ${escapeIcsText(booking.paymentMethod)}`,
-    'Contact Sécurité ANPN : 1488 (Libreville)',
-    "Pass numérique disponible dans l'application MANGOREMA.",
+    pickLang(lang, 'EXPÉDITION GABON - MANGOREMA', 'GABON EXPEDITION - MANGOREMA', 'رحلة الغابون - MANGOREMA'),
+    `${pickLang(lang, 'Référence Billet :', 'Ticket Reference:', 'مرجع التذكرة:')} ${escapeIcsText(booking.refNumber)}`,
+    `${pickLang(lang, 'Date :', 'Date:', 'التاريخ:')} ${escapeIcsText(booking.eventDate)}`,
+    `${pickLang(lang, 'Lieu :', 'Location:', 'الموقع:')} ${escapeIcsText(booking.location)}`,
+    booking.shuttleIncluded
+      ? `${pickLang(lang, 'Navette A/R incluse :', 'Round-trip Shuttle:', 'النقل ذهاباً وإياباً:')} ${escapeIcsText(
+          booking.shuttleDetail || pickLang(lang, 'Oui', 'Yes', 'نعم')
+        )}`
+      : pickLang(lang, 'Navette : Non incluse', 'Shuttle: Not included', 'النقل: غير مشمول'),
+    booking.tentIncluded
+      ? pickLang(lang, 'Hébergement : Tente bivouac fournie', 'Lodging: Bivouac tent included', 'المبيت: خيمة تخييم متوفرة')
+      : pickLang(lang, 'Tente : Équipement personnel', 'Tent: Personal gear', 'الخيمة: معدات شخصية'),
+    booking.guideIncluded
+      ? pickLang(
+          lang,
+          'Accompagnement : Écoguide agréé ANPN inclus',
+          'Guiding: Certified ANPN Eco-guide included',
+          'الإرشاد: مرشد بيئي معتمد من ANPN مشمول'
+        )
+      : '',
+    `${pickLang(lang, 'Montant réglé :', 'Amount paid:', 'المبلغ المدفوع:')} ${booking.totalAmount.toLocaleString(locale)} FCFA (${escapeIcsText(booking.paymentMethod)})`,
+    pickLang(lang, 'Contact Sécurité ANPN : 1488 (Libreville)', 'ANPN Safety Contact: 1488 (Libreville)', 'طوارئ ANPN: 1488 (ليبرفيل)'),
+    pickLang(lang, "Pass numérique disponible dans l'application MANGOREMA.", 'Digital pass available in MANGOREMA app.', 'التذكرة الرقمية متوفرة في تطبيق MANGOREMA.'),
   ]
     .filter(Boolean)
     .join('\\n');
@@ -118,7 +146,7 @@ export function generateBookingICS(booking: Booking): string {
     'PRODID:-//MANGOREMA Gabon//Expeditions Calendar 1.0//FR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:MANGOREMA Expéditions',
+    `X-WR-CALNAME:${pickLang(lang, 'MANGOREMA Expéditions', 'MANGOREMA Expeditions', 'رحلات MANGOREMA')}`,
     'X-WR-TIMEZONE:Africa/Libreville',
     'BEGIN:VEVENT',
     `UID:${cleanUid}`,
@@ -132,12 +160,22 @@ export function generateBookingICS(booking: Booking): string {
     'TRANSP:OPAQUE',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
-    'DESCRIPTION:Rappel départ expédition MANGOREMA demain ! Pensez à votre checklist bivouac.',
+    `DESCRIPTION:${pickLang(
+      lang,
+      'Rappel départ expédition MANGOREMA demain ! Pensez à votre checklist bivouac.',
+      'MANGOREMA expedition departure tomorrow! Check your bivouac gear checklist.',
+      'تذكير: انطلاق رحلة MANGOREMA غداً! تحقق من قائمة معدات التخييم.'
+    )}`,
     'TRIGGER:-P1D',
     'END:VALARM',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
-    'DESCRIPTION:Départ navette MANGOREMA dans 2 heures. Contrôlez votre Pass QR.',
+    `DESCRIPTION:${pickLang(
+      lang,
+      'Départ navette MANGOREMA dans 2 heures. Contrôlez votre Pass QR.',
+      'MANGOREMA shuttle departs in 2 hours. Keep your QR Pass ready.',
+      'تغادر حافلة MANGOREMA خلال ساعتين. جهز رمز QR الخاص بتذكرتك.'
+    )}`,
     'TRIGGER:-PT2H',
     'END:VALARM',
     'END:VEVENT',
@@ -149,6 +187,8 @@ export function generateBookingICS(booking: Booking): string {
  * Generates an RFC 5545 compliant .ics string combining multiple bookings
  */
 export function generateAllBookingsICS(bookings: Booking[]): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const now = new Date();
   const dtStamp = formatToICSDate(now);
 
@@ -161,14 +201,18 @@ export function generateAllBookingsICS(bookings: Booking[]): string {
     const cleanUid = `${sanitizeIcsUidToken(b.refNumber)}-${start.getTime()}@mangorema.ga`;
 
     const descriptionLines = [
-      'EXPÉDITION GABON - MANGOREMA',
-      `Référence Billet : ${escapeIcsText(b.refNumber)}`,
-      `Date : ${escapeIcsText(b.eventDate)}`,
-      `Lieu : ${escapeIcsText(b.location)}`,
-      b.shuttleIncluded ? `Navette A/R : ${escapeIcsText(b.shuttleDetail || 'Incluse')}` : '',
-      b.tentIncluded ? 'Tente bivouac incluse' : '',
-      `Montant réglé : ${b.totalAmount.toLocaleString('fr-FR')} FCFA (${escapeIcsText(b.paymentMethod)})`,
-      "Pass numérique disponible sur l'application MANGOREMA.",
+      pickLang(lang, 'EXPÉDITION GABON - MANGOREMA', 'GABON EXPEDITION - MANGOREMA', 'رحلة الغابون - MANGOREMA'),
+      `${pickLang(lang, 'Référence Billet :', 'Ticket Reference:', 'مرجع التذكرة:')} ${escapeIcsText(b.refNumber)}`,
+      `${pickLang(lang, 'Date :', 'Date:', 'التاريخ:')} ${escapeIcsText(b.eventDate)}`,
+      `${pickLang(lang, 'Lieu :', 'Location:', 'الموقع:')} ${escapeIcsText(b.location)}`,
+      b.shuttleIncluded
+        ? `${pickLang(lang, 'Navette A/R :', 'Round-trip Shuttle:', 'النقل ذهاباً وإياباً:')} ${escapeIcsText(
+            b.shuttleDetail || pickLang(lang, 'Incluse', 'Included', 'مشمول')
+          )}`
+        : '',
+      b.tentIncluded ? pickLang(lang, 'Tente bivouac incluse', 'Bivouac tent included', 'خيمة تخييم مشمولة') : '',
+      `${pickLang(lang, 'Montant réglé :', 'Amount paid:', 'المبلغ المدفوع:')} ${b.totalAmount.toLocaleString(locale)} FCFA (${escapeIcsText(b.paymentMethod)})`,
+      pickLang(lang, "Pass numérique disponible sur l'application MANGOREMA.", 'Digital pass available on MANGOREMA app.', 'التذكرة الرقمية متوفرة على تطبيق MANGOREMA.'),
     ]
       .filter(Boolean)
       .join('\\n');
@@ -186,7 +230,7 @@ export function generateAllBookingsICS(bookings: Booking[]): string {
       'TRANSP:OPAQUE',
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
-      'DESCRIPTION:Rappel expédition MANGOREMA demain !',
+      `DESCRIPTION:${pickLang(lang, 'Rappel expédition MANGOREMA demain !', 'MANGOREMA expedition reminder tomorrow!', 'تذكير: رحلة MANGOREMA غداً!')}`,
       'TRIGGER:-P1D',
       'END:VALARM',
       'END:VEVENT',
@@ -199,7 +243,7 @@ export function generateAllBookingsICS(bookings: Booking[]): string {
     'PRODID:-//MANGOREMA Gabon//Expeditions Calendar 1.0//FR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:MANGOREMA Mes Expéditions',
+    `X-WR-CALNAME:${pickLang(lang, 'MANGOREMA Mes Expéditions', 'MANGOREMA My Expeditions', 'رحلاتي مع MANGOREMA')}`,
     'X-WR-TIMEZONE:Africa/Libreville',
     eventsICS,
     'END:VCALENDAR',
@@ -227,12 +271,16 @@ export function downloadICS(filename: string, icsContent: string): void {
  * Builds a direct Google Calendar Web URL for 1-click addition
  */
 export function getGoogleCalendarUrl(booking: Booking): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const { start, end } = parseEventDate(booking.eventDate);
   const dtStart = formatToICSDate(start);
   const dtEnd = formatToICSDate(end);
+  const yes = pickLang(lang, 'Oui', 'Yes', 'نعم');
+  const no = pickLang(lang, 'Non', 'No', 'لا');
   const text = encodeURIComponent(`🌿 [MANGOREMA] ${booking.eventTitle}`);
   const details = encodeURIComponent(
-    `Billet MANGOREMA : ${booking.refNumber}\nLieu : ${booking.location}\nDate : ${booking.eventDate}\nNavette : ${booking.shuttleIncluded ? 'Oui' : 'Non'}\nTente : ${booking.tentIncluded ? 'Oui' : 'Non'}\nMontant : ${booking.totalAmount} FCFA\nApp MANGOREMA Gabon`
+    `${pickLang(lang, 'Billet MANGOREMA :', 'MANGOREMA Ticket:', 'تذكرة MANGOREMA:')} ${booking.refNumber}\n${pickLang(lang, 'Lieu :', 'Location:', 'الموقع:')} ${booking.location}\n${pickLang(lang, 'Date :', 'Date:', 'التاريخ:')} ${booking.eventDate}\n${pickLang(lang, 'Navette :', 'Shuttle:', 'النقل:')} ${booking.shuttleIncluded ? yes : no}\n${pickLang(lang, 'Tente :', 'Tent:', 'الخيمة:')} ${booking.tentIncluded ? yes : no}\n${pickLang(lang, 'Montant :', 'Amount:', 'المبلغ:')} ${booking.totalAmount.toLocaleString(locale)} FCFA\nApp MANGOREMA Gabon`
   );
   const location = encodeURIComponent(`${booking.location}, Gabon`);
 
@@ -242,8 +290,11 @@ export function getGoogleCalendarUrl(booking: Booking): string {
 /**
  * Generates an RFC 5545 compliant .ics string for a single upcoming ExpeditionEvent
  */
-export function generateEventICS(event: ExpeditionEvent): string {
-  const { start, end } = parseEventDate(event.date);
+export function generateEventICS(rawEvent: ExpeditionEvent): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
+  const event = localizeEvent(rawEvent, lang);
+  const { start, end } = parseEventDate(rawEvent.date);
   const dtStamp = formatToICSDate(new Date());
   const dtStart = formatToICSDate(start);
   const dtEnd = formatToICSDate(end);
@@ -253,12 +304,16 @@ export function generateEventICS(event: ExpeditionEvent): string {
   const cleanUid = `evt-${sanitizeIcsUidToken(event.id)}-${start.getTime()}@mangorema.ga`;
 
   const descriptionLines = [
-    'EXPÉDITION MANGOREMA GABON',
-    `Parc / Zone : ${escapeIcsText(event.parkName)}`,
-    `Date : ${escapeIcsText(event.date)}`,
-    `Durée : ${escapeIcsText(event.duration)} · Difficulté : ${escapeIcsText(event.difficulty)} (${escapeIcsText(event.distance)})`,
-    `Organisateur : ${escapeIcsText(event.organizer)}`,
-    `Tarif : ${event.basePrice === 0 ? 'Gratuit (Éco-volontariat)' : `${event.basePrice.toLocaleString('fr-FR')} FCFA`}`,
+    pickLang(lang, 'EXPÉDITION MANGOREMA GABON', 'MANGOREMA GABON EXPEDITION', 'رحلة MANGOREMA الغابون'),
+    `${pickLang(lang, 'Parc / Zone :', 'Park / Zone:', 'المنتزه / المنطقة:')} ${escapeIcsText(event.parkName)}`,
+    `${pickLang(lang, 'Date :', 'Date:', 'التاريخ:')} ${escapeIcsText(event.date)}`,
+    `${pickLang(lang, 'Durée :', 'Duration:', 'المدة:')} ${escapeIcsText(event.duration)} · ${pickLang(lang, 'Difficulté :', 'Difficulty:', 'الصعوبة:')} ${escapeIcsText(event.difficulty)} (${escapeIcsText(event.distance)})`,
+    `${pickLang(lang, 'Organisateur :', 'Organizer:', 'المنظم:')} ${escapeIcsText(event.organizer)}`,
+    `${pickLang(lang, 'Tarif :', 'Price:', 'التعريفة:')} ${
+      event.basePrice === 0
+        ? pickLang(lang, 'Gratuit (Éco-volontariat)', 'Free (Eco-volunteering)', 'مجاني (تطوع بيئي)')
+        : `${event.basePrice.toLocaleString(locale)} FCFA`
+    }`,
     escapeIcsText(event.description),
   ]
     .filter(Boolean)
@@ -270,7 +325,7 @@ export function generateEventICS(event: ExpeditionEvent): string {
     'PRODID:-//MANGOREMA Gabon//Expeditions Explorer Calendar 1.0//FR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:MANGOREMA Expéditions À Venir',
+    `X-WR-CALNAME:${pickLang(lang, 'MANGOREMA Expéditions À Venir', 'MANGOREMA Upcoming Expeditions', 'رحلات MANGOREMA القادمة')}`,
     'X-WR-TIMEZONE:Africa/Libreville',
     'BEGIN:VEVENT',
     `UID:${cleanUid}`,
@@ -284,12 +339,22 @@ export function generateEventICS(event: ExpeditionEvent): string {
     'TRANSP:OPAQUE',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
-    `DESCRIPTION:Départ expédition ${cleanTitle} demain ! Préparez votre sac et checklist.`,
+    `DESCRIPTION:${pickLang(
+      lang,
+      `Départ expédition ${cleanTitle} demain ! Préparez votre sac et checklist.`,
+      `Expedition ${cleanTitle} departs tomorrow! Prepare your pack and checklist.`,
+      `انطلاق رحلة ${cleanTitle} غداً! جهز حقيبتك وقائمة المعدات.`
+    )}`,
     'TRIGGER:-P1D',
     'END:VALARM',
     'BEGIN:VALARM',
     'ACTION:DISPLAY',
-    `DESCRIPTION:Rappel H-2 : ${cleanTitle} (${escapeIcsText(event.location)}).`,
+    `DESCRIPTION:${pickLang(
+      lang,
+      `Rappel H-2 : ${cleanTitle} (${escapeIcsText(event.location)}).`,
+      `2h Reminder: ${cleanTitle} (${escapeIcsText(event.location)}).`,
+      `تذكير قبل ساعتين: ${cleanTitle} (${escapeIcsText(event.location)}).`
+    )}`,
     'TRIGGER:-PT2H',
     'END:VALARM',
     'END:VEVENT',
@@ -301,11 +366,14 @@ export function generateEventICS(event: ExpeditionEvent): string {
  * Generates an RFC 5545 compliant .ics file combining multiple upcoming expeditions
  */
 export function generateAllEventsICS(events: ExpeditionEvent[]): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const dtStamp = formatToICSDate(new Date());
 
   const vEvents = events
-    .map((evt) => {
-      const { start, end } = parseEventDate(evt.date);
+    .map((rawEvt) => {
+      const evt = localizeEvent(rawEvt, lang);
+      const { start, end } = parseEventDate(rawEvt.date);
       const dtStart = formatToICSDate(start);
       const dtEnd = formatToICSDate(end);
       const cleanTitle = escapeIcsText(evt.title);
@@ -313,11 +381,15 @@ export function generateAllEventsICS(events: ExpeditionEvent[]): string {
       const cleanUid = `evt-${sanitizeIcsUidToken(evt.id)}-${start.getTime()}@mangorema.ga`;
 
       const descriptionLines = [
-        'EXPÉDITION MANGOREMA GABON',
-        `Parc : ${escapeIcsText(evt.parkName)}`,
-        `Date : ${escapeIcsText(evt.date)}`,
-        `Durée : ${escapeIcsText(evt.duration)} · Difficulté : ${escapeIcsText(evt.difficulty)}`,
-        `Tarif : ${evt.basePrice === 0 ? 'Gratuit' : `${evt.basePrice.toLocaleString('fr-FR')} FCFA`}`,
+        pickLang(lang, 'EXPÉDITION MANGOREMA GABON', 'MANGOREMA GABON EXPEDITION', 'رحلة MANGOREMA الغابون'),
+        `${pickLang(lang, 'Parc :', 'Park:', 'المنتزه:')} ${escapeIcsText(evt.parkName)}`,
+        `${pickLang(lang, 'Date :', 'Date:', 'التاريخ:')} ${escapeIcsText(evt.date)}`,
+        `${pickLang(lang, 'Durée :', 'Duration:', 'المدة:')} ${escapeIcsText(evt.duration)} · ${pickLang(lang, 'Difficulté :', 'Difficulty:', 'الصعوبة:')} ${escapeIcsText(evt.difficulty)}`,
+        `${pickLang(lang, 'Tarif :', 'Price:', 'التعريفة:')} ${
+          evt.basePrice === 0
+            ? pickLang(lang, 'Gratuit', 'Free', 'مجاني')
+            : `${evt.basePrice.toLocaleString(locale)} FCFA`
+        }`,
       ].join('\\n');
 
       return [
@@ -333,7 +405,12 @@ export function generateAllEventsICS(events: ExpeditionEvent[]): string {
         'TRANSP:OPAQUE',
         'BEGIN:VALARM',
         'ACTION:DISPLAY',
-        `DESCRIPTION:Rappel expédition MANGOREMA demain : ${cleanTitle}`,
+        `DESCRIPTION:${pickLang(
+          lang,
+          `Rappel expédition MANGOREMA demain : ${cleanTitle}`,
+          `MANGOREMA expedition tomorrow: ${cleanTitle}`,
+          `تذكير رحلة MANGOREMA غداً: ${cleanTitle}`
+        )}`,
         'TRIGGER:-P1D',
         'END:VALARM',
         'END:VEVENT',
@@ -347,7 +424,7 @@ export function generateAllEventsICS(events: ExpeditionEvent[]): string {
     'PRODID:-//MANGOREMA Gabon//Expeditions Explorer Calendar 1.0//FR',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:MANGOREMA Expéditions À Venir',
+    `X-WR-CALNAME:${pickLang(lang, 'MANGOREMA Expéditions À Venir', 'MANGOREMA Upcoming Expeditions', 'رحلات MANGOREMA القادمة')}`,
     'X-WR-TIMEZONE:Africa/Libreville',
     vEvents,
     'END:VCALENDAR',
@@ -357,13 +434,20 @@ export function generateAllEventsICS(events: ExpeditionEvent[]): string {
 /**
  * Builds a direct Google Calendar Web URL for 1-click addition of an ExpeditionEvent
  */
-export function getEventGoogleCalendarUrl(event: ExpeditionEvent): string {
-  const { start, end } = parseEventDate(event.date);
+export function getEventGoogleCalendarUrl(rawEvent: ExpeditionEvent): string {
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
+  const event = localizeEvent(rawEvent, lang);
+  const { start, end } = parseEventDate(rawEvent.date);
   const dtStart = formatToICSDate(start);
   const dtEnd = formatToICSDate(end);
   const text = encodeURIComponent(`🌿 [MANGOREMA] ${event.title}`);
   const details = encodeURIComponent(
-    `${event.description}\n\nParc : ${event.parkName}\nDurée : ${event.duration} · Difficulté : ${event.difficulty} (${event.distance})\nTarif : ${event.basePrice === 0 ? 'Gratuit' : `${event.basePrice.toLocaleString('fr-FR')} FCFA`}\nApp MANGOREMA Gabon`
+    `${event.description}\n\n${pickLang(lang, 'Parc :', 'Park:', 'المنتزه:')} ${event.parkName}\n${pickLang(lang, 'Durée :', 'Duration:', 'المدة:')} ${event.duration} · ${pickLang(lang, 'Difficulté :', 'Difficulty:', 'الصعوبة:')} ${event.difficulty} (${event.distance})\n${pickLang(lang, 'Tarif :', 'Price:', 'التعريفة:')} ${
+      event.basePrice === 0
+        ? pickLang(lang, 'Gratuit', 'Free', 'مجاني')
+        : `${event.basePrice.toLocaleString(locale)} FCFA`
+    }\nApp MANGOREMA Gabon`
   );
   const location = encodeURIComponent(`${event.parkName}, ${event.location}, Gabon`);
 
@@ -404,8 +488,9 @@ export function markEventsSyncedLocalAgenda(eventIds: string[]): string[] {
   const merged = Array.from(new Set([...getSyncedLocalEventIds(), ...eventIds]));
   if (typeof window !== 'undefined') {
     try {
+      const locale = getLocaleForLang(getStoredLanguage());
       localStorage.setItem(LOCAL_AGENDA_SYNCED_IDS_KEY, JSON.stringify(merged));
-      const nowLabel = new Date().toLocaleTimeString('fr-FR', {
+      const nowLabel = new Date().toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
       });

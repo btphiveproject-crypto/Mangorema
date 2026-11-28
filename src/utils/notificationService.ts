@@ -5,6 +5,7 @@
 
 import { Booking, ShuttleService, ScheduledNotification, NotificationPermissionStatus } from '../types';
 import { parseEventDate } from './calendar';
+import { getLocaleForLang, getStoredLanguage, pickLang } from '../contexts/LanguageContext';
 
 const NOTIFICATIONS_STORAGE_KEY = 'mangorema_scheduled_notifications_v1';
 const PANGOLIN_LOGO_URL = '/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg';
@@ -161,8 +162,9 @@ export function calculateExpeditionTimestamps(booking: Booking): {
     minute: '2-digit',
   };
 
-  const departureFormatted = new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(departureTimestamp));
-  const alertFormatted = new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(scheduledTimestamp));
+  const locale = getLocaleForLang(getStoredLanguage());
+  const departureFormatted = new Intl.DateTimeFormat(locale, dateOptions).format(new Date(departureTimestamp));
+  const alertFormatted = new Intl.DateTimeFormat(locale, dateOptions).format(new Date(scheduledTimestamp));
 
   return {
     departureTimestamp,
@@ -204,8 +206,9 @@ export function calculateShuttleTimestamps(shuttle: ShuttleService, travelDate?:
     minute: '2-digit',
   };
 
-  const departureFormatted = new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(departureTimestamp));
-  const alertFormatted = new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(scheduledTimestamp));
+  const locale = getLocaleForLang(getStoredLanguage());
+  const departureFormatted = new Intl.DateTimeFormat(locale, dateOptions).format(new Date(departureTimestamp));
+  const alertFormatted = new Intl.DateTimeFormat(locale, dateOptions).format(new Date(scheduledTimestamp));
 
   return {
     departureTimestamp,
@@ -223,19 +226,36 @@ export function getStoredNotifications(): ScheduledNotification[] {
   try {
     const raw = localStorage.getItem(NOTIFICATIONS_STORAGE_KEY);
     if (!raw) {
+      const lang = getStoredLanguage();
+      const loc = getLocaleForLang(lang);
+      const depDate = new Date(2026, 10, 14, 6, 30, 0);
+      const alertDate = new Date(2026, 10, 14, 5, 30, 0);
+      const fmtOpts: Intl.DateTimeFormatOptions = {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      };
       // Seed default notification for the default booking if nothing stored yet
       const defaultNotif: ScheduledNotification = {
         id: 'notif-default-bk1',
         bookingId: 'bk-default-1',
         targetType: 'EXPEDITION',
-        title: '🌿 MANGOREMA : Départ dans 1h !',
-        body: 'Votre navette pour Bivouac & Canopée Mondah part à 06h30 au Rond-Point Charbonnages. Contrôlez votre sac et votre Pass QR !',
-        eventTitle: 'Bivouac & Canopée Mondah',
-        location: 'Rond-Point Charbonnages (Navette 06h30)',
-        departureTimeFormatted: 'Samedi 14 Nov 2026 à 06h30',
-        alertTimeFormatted: 'Samedi 14 Nov 2026 à 05h30',
-        scheduledTimestamp: new Date(2026, 10, 14, 5, 30, 0).getTime(),
-        departureTimestamp: new Date(2026, 10, 14, 6, 30, 0).getTime(),
+        title: pickLang(lang, '🌿 MANGOREMA : Départ dans 1h !', '🌿 MANGOREMA: Departure in 1h!', '🌿 MANGOREMA: الانطلاق خلال ساعة!'),
+        body: pickLang(
+          lang,
+          'Votre navette pour Bivouac & Canopée Mondah part à 06h30 au Rond-Point Charbonnages. Contrôlez votre sac et votre Pass QR !',
+          'Your shuttle for Mondah Bivouac & Canopy departs at 06:30 from Charbonnages Roundabout. Check your bag and QR Pass!',
+          'تغادر حافلتك لمخيم ومظلة موندا في الساعة 06:30 من دوار شاربوناج. تحقق من حقيبتك وتذكرة QR!'
+        ),
+        eventTitle: pickLang(lang, 'Bivouac & Canopée Mondah', 'Mondah Bivouac & Canopy', 'مخيم ومظلة موندا'),
+        location: pickLang(lang, 'Rond-Point Charbonnages (Navette 06h30)', 'Charbonnages Roundabout (06:30 Shuttle)', 'دوار شاربوناج (حافلة 06:30)'),
+        departureTimeFormatted: new Intl.DateTimeFormat(loc, fmtOpts).format(depDate),
+        alertTimeFormatted: new Intl.DateTimeFormat(loc, fmtOpts).format(alertDate),
+        scheduledTimestamp: alertDate.getTime(),
+        departureTimestamp: depDate.getTime(),
         enabled: true,
         status: 'PENDING',
         createdAt: new Date().toISOString(),
@@ -266,6 +286,7 @@ export function saveStoredNotifications(notifs: ScheduledNotification[]): void {
  * Creates or updates an H-1 notification schedule for a booking
  */
 export function scheduleBookingNotification(booking: Booking): ScheduledNotification {
+  const lang = getStoredLanguage();
   const timestamps = calculateExpeditionTimestamps(booking);
   const notifs = getStoredNotifications();
   
@@ -275,10 +296,19 @@ export function scheduleBookingNotification(booking: Booking): ScheduledNotifica
     id: existingIndex !== -1 ? notifs[existingIndex].id : `notif-bk-${booking.id}`,
     bookingId: booking.id,
     targetType: 'EXPEDITION',
-    title: '🌿 MANGOREMA : Départ dans 1h !',
-    body: `Votre expédition "${booking.eventTitle}" débute dans 1 heure. Lieu de ralliement : ${booking.location}. ${
-      booking.shuttleIncluded ? `Navette prévue : ${booking.shuttleDetail || 'Oui'}.` : ''
-    } Munissez-vous de votre Pass QR.`,
+    title: pickLang(lang, '🌿 MANGOREMA : Départ dans 1h !', '🌿 MANGOREMA: Departure in 1h!', '🌿 MANGOREMA: الانطلاق خلال ساعة!'),
+    body: pickLang(
+      lang,
+      `Votre expédition "${booking.eventTitle}" débute dans 1 heure. Lieu de ralliement : ${booking.location}. ${
+        booking.shuttleIncluded ? `Navette prévue : ${booking.shuttleDetail || 'Oui'}.` : ''
+      } Munissez-vous de votre Pass QR.`,
+      `Your expedition "${booking.eventTitle}" starts in 1 hour. Meeting point: ${booking.location}. ${
+        booking.shuttleIncluded ? `Scheduled shuttle: ${booking.shuttleDetail || 'Yes'}.` : ''
+      } Keep your QR Pass ready.`,
+      `تبدأ رحلتك "${booking.eventTitle}" خلال ساعة. نقطة التجمع: ${booking.location}. ${
+        booking.shuttleIncluded ? `الحافلة المقررة: ${booking.shuttleDetail || 'نعم'}.` : ''
+      } احتفظ بتذكرة QR الخاصة بك.`
+    ),
     eventTitle: booking.eventTitle,
     location: booking.location,
     departureTimeFormatted: timestamps.departureFormatted,
@@ -304,6 +334,7 @@ export function scheduleBookingNotification(booking: Booking): ScheduledNotifica
  * Creates or updates an H-1 notification schedule for a shuttle
  */
 export function scheduleShuttleNotification(shuttle: ShuttleService): ScheduledNotification {
+  const lang = getStoredLanguage();
   const timestamps = calculateShuttleTimestamps(shuttle);
   const notifs = getStoredNotifications();
   
@@ -311,9 +342,19 @@ export function scheduleShuttleNotification(shuttle: ShuttleService): ScheduledN
     id: `notif-shut-${shuttle.id}-${Date.now()}`,
     shuttleId: shuttle.id,
     targetType: 'SHUTTLE',
-    title: '🚌 MANGOREMA : Navette dans 1 heure !',
-    body: `Votre navette ${shuttle.type} part à ${shuttle.departureTime} depuis ${shuttle.departurePoint}. Chauffeur : ${shuttle.driverName} (${shuttle.driverPhone}).`,
-    eventTitle: `Navette ${shuttle.type} (${shuttle.destination})`,
+    title: pickLang(lang, '🚌 MANGOREMA : Navette dans 1 heure !', '🚌 MANGOREMA: Shuttle in 1 hour!', '🚌 MANGOREMA: الحافلة خلال ساعة!'),
+    body: pickLang(
+      lang,
+      `Votre navette ${shuttle.type} part à ${shuttle.departureTime} depuis ${shuttle.departurePoint}. Chauffeur : ${shuttle.driverName} (${shuttle.driverPhone}).`,
+      `Your ${shuttle.type} shuttle departs at ${shuttle.departureTime} from ${shuttle.departurePoint}. Driver: ${shuttle.driverName} (${shuttle.driverPhone}).`,
+      `تغادر حافلتك ${shuttle.type} الساعة ${shuttle.departureTime} من ${shuttle.departurePoint}. السائق: ${shuttle.driverName} (${shuttle.driverPhone}).`
+    ),
+    eventTitle: pickLang(
+      lang,
+      `Navette ${shuttle.type} (${shuttle.destination})`,
+      `${shuttle.type} Shuttle (${shuttle.destination})`,
+      `حافلة ${shuttle.type} (${shuttle.destination})`
+    ),
     location: shuttle.departurePoint,
     departureTimeFormatted: timestamps.departureFormatted,
     alertTimeFormatted: timestamps.alertFormatted,
@@ -399,6 +440,7 @@ export function simulateImmediateH1Alert(
   title: string,
   body: string
 ): { nativeSent: boolean; message: string } {
+  const lang = getStoredLanguage();
   const nativeSent = sendWebNotification(title, {
     body,
     requireInteraction: true,
@@ -407,8 +449,18 @@ export function simulateImmediateH1Alert(
   return {
     nativeSent,
     message: nativeSent
-      ? 'Notification locale envoyée avec succès sur votre appareil via l\'API Web Notification.'
-      : 'Alerte locale simulée (Notification Web en attente d\'autorisation du navigateur).',
+      ? pickLang(
+          lang,
+          "Notification locale envoyée avec succès sur votre appareil via l'API Web Notification.",
+          'Local notification sent successfully to your device via the Web Notification API.',
+          'تم إرسال الإشعار المحلي بنجاح إلى جهازك عبر واجهة إشعارات الويب.'
+        )
+      : pickLang(
+          lang,
+          "Alerte locale simulée (Notification Web en attente d'autorisation du navigateur).",
+          'Local alert simulated (Web Notification awaiting browser permission).',
+          'تمت محاكاة التنبيه المحلي (إشعار الويب بانتظار إذن المتصفح).'
+        ),
   };
 }
 
@@ -444,6 +496,8 @@ export function syncWeeklyChallengeNotifications(params: {
   enabled: boolean;
 }): { newWeekAlert?: { title: string; body: string } } {
   const { weekKey, weekLabel, endsAtMs, pendingCount, enabled } = params;
+  const lang = getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const notifs = getStoredNotifications();
 
   // Keep non-weekly-eco notifications + current week eco alert if any
@@ -467,12 +521,27 @@ export function syncWeeklyChallengeNotifications(params: {
     id: notifId,
     ecoChallengeId: weekKey,
     targetType: 'ECO_CHALLENGE',
-    title: '🌿 Défis Écologiques Temporaires : Dernières 24h !',
-    body: `Il reste ${pendingCount} défi(s) hebdomadaire(s) Zéro Déchet à valider avant le renouvellement (${weekLabel}).`,
-    eventTitle: `Défis Éco Hebdomadaires (${weekLabel})`,
-    location: 'Parcs Nationaux du Gabon',
-    departureTimeFormatted: new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(endsAtMs)),
-    alertTimeFormatted: new Intl.DateTimeFormat('fr-FR', dateOptions).format(new Date(alertTimestamp)),
+    title: pickLang(
+      lang,
+      '🌿 Défis Écologiques Temporaires : Dernières 24h !',
+      '🌿 Temporary Eco-Challenges: Final 24h!',
+      '🌿 التحديات البيئية المؤقتة: آخر 24 ساعة!'
+    ),
+    body: pickLang(
+      lang,
+      `Il reste ${pendingCount} défi(s) hebdomadaire(s) Zéro Déchet à valider avant le renouvellement (${weekLabel}).`,
+      `${pendingCount} weekly Zero-Waste challenge(s) remaining before renewal (${weekLabel}).`,
+      `تبقى ${pendingCount} تحديات أسبوعية خالية من النفايات للتحقق قبل التجديد (${weekLabel}).`
+    ),
+    eventTitle: pickLang(
+      lang,
+      `Défis Éco Hebdomadaires (${weekLabel})`,
+      `Weekly Eco-Challenges (${weekLabel})`,
+      `التحديات البيئية الأسبوعية (${weekLabel})`
+    ),
+    location: pickLang(lang, 'Parcs Nationaux du Gabon', 'Gabon National Parks', 'المنتزهات الوطنية في الغابون'),
+    departureTimeFormatted: new Intl.DateTimeFormat(locale, dateOptions).format(new Date(endsAtMs)),
+    alertTimeFormatted: new Intl.DateTimeFormat(locale, dateOptions).format(new Date(alertTimestamp)),
     scheduledTimestamp: alertTimestamp,
     departureTimestamp: endsAtMs,
     enabled: enabled && pendingCount > 0,
@@ -493,8 +562,18 @@ export function syncWeeklyChallengeNotifications(params: {
       const lastWeekNotified = localStorage.getItem(WEEKLY_ECO_LAST_NOTIFIED_KEY);
       if (lastWeekNotified !== weekKey) {
         localStorage.setItem(WEEKLY_ECO_LAST_NOTIFIED_KEY, weekKey);
-        const title = `🌱 Nouveaux Défis Écologiques (${weekLabel})`;
-        const body = `${pendingCount} défis temporaires Zéro Déchet viennent d'être renouvelés. Validez-les avant dimanche soir !`;
+        const title = pickLang(
+          lang,
+          `🌱 Nouveaux Défis Écologiques (${weekLabel})`,
+          `🌱 New Eco-Challenges (${weekLabel})`,
+          `🌱 تحديات بيئية جديدة (${weekLabel})`
+        );
+        const body = pickLang(
+          lang,
+          `${pendingCount} défis temporaires Zéro Déchet viennent d'être renouvelés. Validez-les avant dimanche soir !`,
+          `${pendingCount} temporary Zero-Waste challenges have been renewed. Complete them before Sunday night!`,
+          `تم تجديد ${pendingCount} تحديات بيئية مؤقتة. أكملها قبل مساء الأحد!`
+        );
         sendWebNotification(title, {
           body,
           tag: `mangorema-weekly-renewal-${weekKey}`,
@@ -514,11 +593,27 @@ export function triggerWeeklyChallengePushTest(weekLabel: string, pendingCount: 
   title: string;
   body: string;
 } {
-  const title = '🌿 Défis Écologiques Temporaires actifs';
+  const lang = getStoredLanguage();
+  const title = pickLang(
+    lang,
+    '🌿 Défis Écologiques Temporaires actifs',
+    '🌿 Active Temporary Eco-Challenges',
+    '🌿 التحديات البيئية المؤقتة النشطة'
+  );
   const body =
     pendingCount > 0
-      ? `${pendingCount} défi(s) Zéro Déchet à valider cette semaine (${weekLabel}) avant le compte à rebours final.`
-      : `Tous vos défis temporaires (${weekLabel}) sont validés ! Rendez-vous lundi prochain pour de nouveaux badges.`;
+      ? pickLang(
+          lang,
+          `${pendingCount} défi(s) Zéro Déchet à valider cette semaine (${weekLabel}) avant le compte à rebours final.`,
+          `${pendingCount} Zero-Waste challenge(s) to validate this week (${weekLabel}) before the final countdown.`,
+          `${pendingCount} تحديات خالية من النفايات للتحقق هذا الأسبوع (${weekLabel}) قبل انتهاء العد التنازلي.`
+        )
+      : pickLang(
+          lang,
+          `Tous vos défis temporaires (${weekLabel}) sont validés ! Rendez-vous lundi prochain pour de nouveaux badges.`,
+          `All temporary challenges (${weekLabel}) are completed! See you next Monday for new badges.`,
+          `تم إكمال جميع التحديات المؤقتة (${weekLabel})! نلتقي الاثنين القادم لشارات جديدة.`
+        );
 
   const nativeSent = sendWebNotification(title, {
     body,
@@ -554,6 +649,7 @@ export function toggleWildlifeAlertSubscription(params: {
   seasonLabel: string;
   icon: string;
 }): { subscribedIds: string[]; added: boolean } {
+  const lang = getStoredLanguage();
   const current = getSubscribedWildlifeAlertIds();
   const exists = current.includes(params.alertId);
   const next = exists
@@ -577,12 +673,22 @@ export function toggleWildlifeAlertSubscription(params: {
       id: notifId,
       wildlifeAlertId: params.alertId,
       targetType: 'WILDLIFE_ALERT',
-      title: `${params.icon} Alerte Saison Nature : ${params.title}`,
-      body: `Observation active (${params.seasonLabel}) · Zone : ${params.parkOrZone}. Consultez les consignes d'approche ANPN.`,
+      title: `${params.icon} ${pickLang(
+        lang,
+        `Alerte Saison Nature : ${params.title}`,
+        `Nature Season Alert: ${params.title}`,
+        `تنبيه الموسم الطبيعي: ${params.title}`
+      )}`,
+      body: pickLang(
+        lang,
+        `Observation active (${params.seasonLabel}) · Zone : ${params.parkOrZone}. Consultez les consignes d'approche ANPN.`,
+        `Active observation (${params.seasonLabel}) · Zone: ${params.parkOrZone}. Check ANPN viewing guidelines.`,
+        `مراقبة نشطة (${params.seasonLabel}) · المنطقة: ${params.parkOrZone}. راجع إرشادات الاقتراب من ANPN.`
+      ),
       eventTitle: params.title,
       location: params.parkOrZone,
       departureTimeFormatted: params.seasonLabel,
-      alertTimeFormatted: 'Veille saisonnière active',
+      alertTimeFormatted: pickLang(lang, 'Veille saisonnière active', 'Active seasonal watch', 'رصد موسمي نشط'),
       scheduledTimestamp: Date.now() + 24 * 60 * 60 * 1000,
       departureTimestamp: Date.now() + 24 * 60 * 60 * 1000,
       enabled: true,

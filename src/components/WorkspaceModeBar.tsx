@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, Award, Store, Mountain, Check, Sparkles } from 'lucide-react';
+import { Compass, Award, Store, Mountain, Check, Sparkles, UserCheck } from 'lucide-react';
 import { AppWorkspaceMode } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
+import { localizeGabonLandscape } from '../i18n/catalogTranslations';
 import {
   GABON_LANDSCAPES,
   GabonLandscape,
@@ -16,6 +17,7 @@ interface WorkspaceModeBarProps {
   landscapePref?: LandscapePreference;
   activeLandscape?: GabonLandscape;
   onChangeLandscape?: (pref: LandscapePreference) => void;
+  onOpenIdentificationGate?: () => void;
 }
 
 export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
@@ -26,8 +28,12 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
   landscapePref = 'auto',
   activeLandscape,
   onChangeLandscape,
+  onOpenIdentificationGate,
 }) => {
-  const { t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
+  const localizedActiveLandscape = activeLandscape
+    ? localizeGabonLandscape(activeLandscape, lang)
+    : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -75,7 +81,7 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
             {t.workspace.switchTitle}
           </span>
 
-          {onChangeLandscape && activeLandscape && (
+          {onChangeLandscape && localizedActiveLandscape && (
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -88,10 +94,10 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
                 <Mountain className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span className="hidden md:inline text-slate-500 dark:text-slate-400">{t.workspace.landscapeLabel}</span>
                 <span className="hidden sm:inline font-bold truncate max-w-[140px]">
-                  {landscapePref === 'auto' ? `${t.profile.modeAuto} · ${activeLandscape.shortName}` : activeLandscape.shortName}
+                  {landscapePref === 'auto' ? `${t.profile.modeAuto} · ${localizedActiveLandscape.shortName}` : localizedActiveLandscape.shortName}
                 </span>
                 <span className="sm:hidden font-bold truncate max-w-[74px]">
-                  {activeLandscape.shortName}
+                  {localizedActiveLandscape.shortName}
                 </span>
               </button>
 
@@ -131,7 +137,8 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
 
                   <div className="h-px bg-slate-900/10 dark:bg-white/10 my-1" />
 
-                  {GABON_LANDSCAPES.map((item) => {
+                  {GABON_LANDSCAPES.map((rawItem) => {
+                    const item = localizeGabonLandscape(rawItem, lang);
                     const isSelected = landscapePref === item.id;
                     return (
                       <button
@@ -205,6 +212,27 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
             );
           })}
         </div>
+
+        {onOpenIdentificationGate && (
+          <button
+            type="button"
+            onClick={onOpenIdentificationGate}
+            title={tr(
+              "Page d'identification et changement de profil",
+              'Identification page and profile switcher',
+              'صفحة التعريف وتبديل نوع الحساب'
+            )}
+            aria-label={tr(
+              "Page d'identification et changement de profil",
+              'Identification page and profile switcher',
+              'صفحة التعريف وتبديل نوع الحساب'
+            )}
+            className="inline-flex h-9 sm:h-8 px-2 sm:px-2.5 rounded-xl glass-surface hover:bg-white/75 dark:hover:bg-white/12 border border-white/55 dark:border-white/12 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
+          >
+            <UserCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="hidden md:inline">{tr('Identification', 'Sign-In', 'التعريف')}</span>
+          </button>
+        )}
       </div>
     </div>
   );

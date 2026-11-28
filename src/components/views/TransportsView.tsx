@@ -19,6 +19,7 @@ import {
 import { scheduleShuttleNotification } from '../../utils/notificationService';
 import { CategoryIcon } from '../CategoryIcon';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { localizeShuttle } from '../../i18n/catalogTranslations';
 import { useCart } from '../../contexts/CartContext';
 
 interface TransportsViewProps {
@@ -45,7 +46,7 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
   onAlertScheduled,
   onShuttleAddedToCart,
 }) => {
-  const { t } = useLanguage();
+  const { lang, locale, t, tr } = useLanguage();
   const { addShuttleToCart } = useCart();
   const [filterType, setFilterType] = useState<'ALL' | 'BUS' | '4X4' | 'BOAT'>('ALL');
 
@@ -269,7 +270,8 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {filteredShuttles.map((shuttle) => {
+          {filteredShuttles.map((rawShuttle) => {
+            const shuttle = localizeShuttle(rawShuttle, lang);
             const safeTotal = Math.max(1, shuttle.totalSeats);
             const safeBooked = Math.min(safeTotal, Math.max(0, shuttle.bookedSeats));
             const remaining = Math.max(0, safeTotal - safeBooked);
@@ -286,7 +288,7 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
-                      {getVehicleIcon(shuttle.type)}
+                      {getVehicleIcon(rawShuttle.type)}
                       <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
                         {shuttle.type}
                       </span>
@@ -300,9 +302,9 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                     </h3>
                   </div>
 
-                  <div className="text-right shrink-0">
+                  <div className="text-end shrink-0">
                     <span className="text-base font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400 block">
-                      {shuttle.price.toLocaleString('fr-FR')} FCFA
+                      {shuttle.price.toLocaleString(locale)} FCFA
                     </span>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">
                       {t.transports.perPerson}
@@ -428,7 +430,11 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                     <a
                       href={`tel:${shuttle.driverPhone.replace(/\s+/g, '')}`}
                       className="min-h-[44px] px-2.5 py-2 glass-surface hover:bg-white/75 dark:hover:bg-white/12 text-slate-800 dark:text-slate-100 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-white/60 dark:border-white/12 whitespace-nowrap"
-                      title={`Appeler ${shuttle.driverName} (${shuttle.driverPhone})`}
+                      title={tr(
+                        `Appeler ${shuttle.driverName} (${shuttle.driverPhone})`,
+                        `Call ${shuttle.driverName} (${shuttle.driverPhone})`,
+                        `اتصل بـ ${shuttle.driverName} (${shuttle.driverPhone})`
+                      )}
                     >
                       <Phone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span className="truncate">{t.transports.driverLabel}</span>
@@ -440,12 +446,20 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                         const notif = scheduleShuttleNotification(shuttle);
                         if (onAlertScheduled) {
                           onAlertScheduled(
-                            `Alerte H-1 programmée : Rappel à ${notif.alertTimeFormatted} (1h avant départ de ${shuttle.departureTime}).`
+                            tr(
+                              `Alerte H-1 programmée : Rappel à ${notif.alertTimeFormatted} (1h avant départ de ${shuttle.departureTime}).`,
+                              `T-1h alert scheduled: Reminder at ${notif.alertTimeFormatted} (1h before ${shuttle.departureTime} departure).`,
+                              `تم جدولة تنبيه قبل ساعة: تذكير الساعة ${notif.alertTimeFormatted} (قبل ساعة من موعد المغادرة ${shuttle.departureTime}).`
+                            )
                           );
                         }
                       }}
                       className="min-h-[44px] px-2.5 py-2 glass-surface border border-white/60 dark:border-white/12 hover:border-amber-500/45 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
-                      title="Programmer une alerte Web Notification 1h avant le départ de cette navette"
+                      title={tr(
+                        'Programmer une alerte Web Notification 1h avant le départ de cette navette',
+                        'Schedule a browser notification 1 hour before this shuttle departs',
+                        'جدولة إشعار متصفح قبل ساعة من انطلاق هذه الحافلة'
+                      )}
                     >
                       <BellRing className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span className="truncate">{t.transports.alertH1}</span>
@@ -455,13 +469,13 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                       type="button"
                       disabled={remaining <= 0}
                       onClick={() => {
-                        addShuttleToCart(shuttle, 1);
+                        addShuttleToCart(rawShuttle, 1);
                         if (onShuttleAddedToCart) {
                           onShuttleAddedToCart(shuttle);
                         }
                       }}
                       className="min-h-[44px] px-2.5 py-2 bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 disabled:opacity-45 text-slate-900 dark:text-white border border-stone-200 dark:border-white/10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
-                      title="Ajouter 1 place au panier unifié"
+                      title={tr('Ajouter 1 place au panier unifié', 'Add 1 seat to unified cart', 'إضافة مقعد واحد للسلة الموحدة')}
                     >
                       <ShoppingBag className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                       <span className="truncate">{t.transports.addCartBtn}</span>
@@ -470,12 +484,12 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => onOpenBookingModal(shuttle)}
+                    onClick={() => onOpenBookingModal(rawShuttle)}
                     disabled={remaining <= 0}
                     className="w-full min-h-[44px] px-4 py-2.5 copper-gradient disabled:bg-stone-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow active:scale-95 transition whitespace-nowrap"
                   >
                     {remaining > 0
-                      ? `${t.transports.reserveBtn} · ${shuttle.price.toLocaleString('fr-FR')} FCFA`
+                      ? `${t.transports.reserveBtn} · ${shuttle.price.toLocaleString(locale)} FCFA`
                       : t.transports.statusFull}
                   </button>
                 </div>

@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { Compass, Bus, Tent, UserCheck } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import iconExpeditions from '../assets/images/icon_expeditions_1794990186765.jpg';
 import iconNavettes from '../assets/images/icon_navettes_1794990184691.jpg';
 import iconLocation from '../assets/images/icon_location_1794990184570.jpg';
@@ -14,34 +15,45 @@ export type ActivityCategory = 'expeditions' | 'navettes' | 'location' | 'guides
 
 interface CategoryMeta {
   src: string;
-  alt: string;
-  label: string;
+  alt: { fr: string; en: string; ar: string };
   fallbackIcon: React.ReactNode;
 }
 
 const CATEGORY_MAP: Record<ActivityCategory, CategoryMeta> = {
   expeditions: {
     src: iconExpeditions,
-    alt: 'Icône Expéditions MANGOREMA',
-    label: 'Expéditions',
+    alt: {
+      fr: 'Icône Expéditions MANGOREMA',
+      en: 'MANGOREMA Expeditions Icon',
+      ar: 'أيقونة رحلات MANGOREMA',
+    },
     fallbackIcon: <Compass className="w-1/2 h-1/2 text-amber-400" />,
   },
   navettes: {
     src: iconNavettes,
-    alt: 'Icône Navettes 4x4 MANGOREMA',
-    label: 'Navettes',
+    alt: {
+      fr: 'Icône Navettes 4x4 MANGOREMA',
+      en: 'MANGOREMA 4x4 Shuttles Icon',
+      ar: 'أيقونة حافلات الدفع الرباعي MANGOREMA',
+    },
     fallbackIcon: <Bus className="w-1/2 h-1/2 text-emerald-400" />,
   },
   location: {
     src: iconLocation,
-    alt: 'Icône Location Matériel MANGOREMA',
-    label: 'Location',
+    alt: {
+      fr: 'Icône Location Matériel MANGOREMA',
+      en: 'MANGOREMA Gear Rental Icon',
+      ar: 'أيقونة تأجير المعدات MANGOREMA',
+    },
     fallbackIcon: <Tent className="w-1/2 h-1/2 text-sky-400" />,
   },
   guides: {
     src: iconGuides,
-    alt: 'Icône Guides Naturalistes ANPN',
-    label: 'Guides',
+    alt: {
+      fr: 'Icône Guides Naturalistes ANPN',
+      en: 'ANPN Naturalist Guides Icon',
+      ar: 'أيقونة مرشدي الطبيعة ANPN',
+    },
     fallbackIcon: <UserCheck className="w-1/2 h-1/2 text-orange-400" />,
   },
 };
@@ -65,6 +77,7 @@ export const CategoryIcon: React.FC<CategoryIconProps> = ({
   size = 'md',
   className = '',
 }) => {
+  const { tr } = useLanguage();
   const [hasError, setHasError] = useState(false);
   const meta = CATEGORY_MAP[category];
 
@@ -79,7 +92,7 @@ export const CategoryIcon: React.FC<CategoryIconProps> = ({
       ) : (
         <img
           src={meta.src}
-          alt={meta.alt}
+          alt={tr(meta.alt.fr, meta.alt.en, meta.alt.ar)}
           referrerPolicy="no-referrer"
           onError={() => setHasError(true)}
           className="w-full h-full object-cover scale-105"

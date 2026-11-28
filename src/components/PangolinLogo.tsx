@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface PangolinLogoProps {
   size?: number;
@@ -13,13 +14,16 @@ export const PangolinLogo: React.FC<PangolinLogoProps> = ({
   showText = false,
   variant = 'emblem',
 }) => {
+  const { tr } = useLanguage();
+  const altText = tr('Logo Officiel MANGOREMA', 'Official MANGOREMA Logo', 'الشعار الرسمي لـ MANGOREMA');
+
   if (variant === 'full' || showText) {
     return (
       <div className={`flex flex-col items-center text-center ${className}`}>
         <div style={{ width: size, height: size }} className="relative flex-shrink-0 rounded-2xl overflow-hidden border border-amber-500/50 shadow-lg">
           <img
             src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-            alt="Logo Officiel MANGOREMA"
+            alt={altText}
             className="w-full h-full object-cover"
           />
         </div>
@@ -28,7 +32,7 @@ export const PangolinLogo: React.FC<PangolinLogoProps> = ({
             MANGOREMA
           </span>
           <span className="text-[9px] text-amber-200/80 font-medium tracking-[0.25em] uppercase block mt-0.5">
-            Connaître pour mieux protéger
+            {tr('Connaître pour mieux protéger', 'Know to better protect', 'اعرف لحماية أفضل')}
           </span>
         </div>
       </div>
@@ -42,7 +46,7 @@ export const PangolinLogo: React.FC<PangolinLogoProps> = ({
     >
       <img
         src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-        alt="Logo Officiel MANGOREMA"
+        alt={altText}
         className="w-full h-full object-cover scale-110"
       />
     </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Compass, Bus, ShieldAlert, ArrowRight } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -7,25 +8,38 @@ interface SplashScreenProps {
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
   const [slide, setSlide] = useState(0);
+  const { tr } = useLanguage();
 
   const slides = [
     {
       icon: <Compass className="w-10 h-10 text-amber-400" />,
-      tag: 'ÉCOTOURISME AUTHENTIQUE',
-      title: 'Vivez le Gabon en Pleine Nature',
-      desc: 'Parcs Nationaux de la Mondah, de l\'Ivindo et de Pongara : parcourez les plus beaux sentiers équatoriaux en toute confiance.',
+      tag: tr('ÉCOTOURISME AUTHENTIQUE', 'AUTHENTIC ECOTOURISM', 'سياحة بيئية أصيلة'),
+      title: tr('Vivez le Gabon en Pleine Nature', 'Experience Gabon in the Wild', 'عِش الغابون في قلب الطبيعة'),
+      desc: tr(
+        "Parcs Nationaux de la Mondah, de l'Ivindo et de Pongara : parcourez les plus beaux sentiers équatoriaux en toute confiance.",
+        'Mondah, Ivindo, and Pongara National Parks: explore Central Africa’s finest equatorial trails with total confidence.',
+        'محميات موندا وإيفيندو وبونغارا الوطنية: استكشف أجمل المسارات الاستوائية بكل ثقة.'
+      ),
     },
     {
       icon: <Bus className="w-10 h-10 text-amber-500" />,
-      tag: 'LOGISTIQUE FACILITÉE',
-      title: 'Navettes & Mobile Money Intégrés',
-      desc: 'Départs groupés depuis Charbonnages et Okala, tentes de bivouac et écoguides ANPN payables en un clic via Airtel, Moov Money & GhettoPay.',
+      tag: tr('LOGISTIQUE FACILITÉE', 'SEAMLESS LOGISTICS', 'تنقل ولوجستيك ميسر'),
+      title: tr('Navettes & Mobile Money Intégrés', 'Integrated Shuttles & Mobile Money', 'نقل مشترك ودفع Mobile Money مدمج'),
+      desc: tr(
+        'Départs groupés depuis Charbonnages et Okala, tentes de bivouac et écoguides ANPN payables en un clic via Airtel, Moov Money & GhettoPay.',
+        'Shared departures from Charbonnages & Okala, bivouac tents, and ANPN eco-guides payable in one tap via Airtel, Moov Money & GhettoPay.',
+        'رحلات جماعية من شاربوناج وأوكالا وخيام تخييم ومرشدو ANPN بالدفع الفوري عبر Airtel وMoov Money.'
+      ),
     },
     {
       icon: <ShieldAlert className="w-10 h-10 text-emerald-400" />,
-      tag: 'SÉCURITÉ & CONSERVATION',
-      title: 'Connaître pour Mieux Protéger',
-      desc: 'Balise de détresse SOS satellite, signalement en direct des crues et respect de la faune sauvage aux côtés des gardes des parcs.',
+      tag: tr('SÉCURITÉ & CONSERVATION', 'SAFETY & CONSERVATION', 'السلامة والحفاظ على الطبيعة'),
+      title: tr('Connaître pour Mieux Protéger', 'Know to Better Protect', 'اعرف لتُحسن الحماية'),
+      desc: tr(
+        'Balise de détresse SOS satellite, signalement en direct des crues et respect de la faune sauvage aux côtés des gardes des parcs.',
+        'Satellite SOS emergency beacon, live river flood alerts, and wildlife protection protocols alongside park rangers.',
+        'منارة طوارئ SOS بالأقمار الصناعية وتنبيهات الفيضانات وحماية الحياة البرية مع حراس المحميات.'
+      ),
     },
   ];
 
@@ -45,17 +59,21 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
           <div className="w-36 h-36 sm:w-48 sm:h-48 rounded-3xl overflow-hidden border-2 border-amber-500/80 p-1 bg-white dark:bg-[#101412] shadow-xl transition-transform duration-500 hover:scale-105">
             <img
               src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-              alt="Logo Officiel MANGOREMA - Connaître pour mieux protéger"
+              alt={tr(
+                'Logo Officiel MANGOREMA - Connaître pour mieux protéger',
+                'MANGOREMA Official Logo - Know to better protect',
+                'الشعار الرسمي MANGOREMA - اعرف لتُحسن الحماية'
+              )}
               className="w-full h-full object-cover rounded-2xl"
             />
           </div>
 
           <div className="pt-2">
             <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold tracking-[0.25em] uppercase block">
-              SUPER-APP ÉCOTOURISME & PLEIN AIR · GABON
+              {tr('SUPER-APP ÉCOTOURISME & PLEIN AIR · GABON', 'ECOTOURISM & OUTDOOR SUPER-APP · GABON', 'تطبيق السياحة البيئية والطبيعة · الغابون')}
             </span>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              Parcs Nationaux · Randonnées · Navettes · Bivouac
+              {tr('Parcs Nationaux · Randonnées · Navettes · Bivouac', 'National Parks · Hiking · Shuttles · Bivouac', 'المحميات الوطنية · المشي · النقل · التخييم')}
             </p>
           </div>
         </div>
@@ -97,8 +115,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
             onClick={onComplete}
             className="w-full min-h-[48px] py-3.5 copper-gradient text-slate-950 font-black rounded-2xl text-sm uppercase tracking-wider flex items-center justify-center gap-2 shadow-md active:scale-95 transition"
           >
-            <span>Entrer dans l'Application</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>{tr("Entrer dans l'Application", 'Enter the App', 'الدخول إلى التطبيق')}</span>
+            <ArrowRight className="w-4 h-4 rtl:rotate-180" />
           </button>
 
           <div className="flex justify-between items-center px-1 text-xs">
@@ -108,11 +126,15 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
                 onClick={handleNext}
                 className="min-h-[36px] text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-semibold flex items-center gap-1"
               >
-                <span>Découvrir les fonctionnalités ({slide + 1}/{slides.length})</span>
+                <span>
+                  {tr('Découvrir les fonctionnalités', 'Explore features', 'اكتشف المزايا')} ({slide + 1}/{slides.length})
+                </span>
                 <span>→</span>
               </button>
             ) : (
-              <span className="text-slate-500 text-[11px]">Présentation complète</span>
+              <span className="text-slate-500 text-[11px]">
+                {tr('Présentation complète', 'Tour complete', 'اكتمل العرض')}
+              </span>
             )}
 
             <button
@@ -120,7 +142,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onComplete }) => {
               onClick={onComplete}
               className="min-h-[36px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition text-[11px]"
             >
-              Passer l'intro
+              {tr("Passer l'intro", 'Skip intro', 'تخطي المقدمة')}
             </button>
           </div>
         </div>

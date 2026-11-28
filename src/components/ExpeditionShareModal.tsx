@@ -33,6 +33,7 @@ import {
   buildExpeditionShareText,
   getSocialShareUrls,
 } from '../utils/expeditionShareCard';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ExpeditionShareModalProps {
   booking: Booking | null;
@@ -43,12 +44,6 @@ interface ExpeditionShareModalProps {
   onClose: () => void;
 }
 
-const THEME_OPTIONS: Array<{ id: ShareCardTheme; label: string; dotClass: string }> = [
-  { id: 'emerald', label: 'Forêt Émeraude', dotClass: 'bg-emerald-500' },
-  { id: 'copper', label: 'Cuivre MANGOREMA', dotClass: 'bg-amber-500' },
-  { id: 'night', label: 'Nuit Équatoriale', dotClass: 'bg-indigo-500' },
-];
-
 export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
   booking,
   user,
@@ -57,10 +52,21 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
   isOpen,
   onClose,
 }) => {
+  const { lang, tr } = useLanguage();
+
+  const themeOptions = useMemo<Array<{ id: ShareCardTheme; label: string; dotClass: string }>>(
+    () => [
+      { id: 'emerald', label: tr('Forêt Émeraude', 'Emerald Forest', 'غابة زمردية'), dotClass: 'bg-emerald-500' },
+      { id: 'copper', label: tr('Cuivre MANGOREMA', 'MANGOREMA Copper', 'نحاس مانغوريما'), dotClass: 'bg-amber-500' },
+      { id: 'night', label: tr('Nuit Équatoriale', 'Equatorial Night', 'ليل استوائي'), dotClass: 'bg-indigo-500' },
+    ],
+    [tr]
+  );
+
   const achievements = useMemo(() => {
     if (!booking) return [];
-    return collectAvailableShareAchievements(booking, user, ecoChallenges);
-  }, [booking, user, ecoChallenges]);
+    return collectAvailableShareAchievements(booking, user, ecoChallenges, lang);
+  }, [booking, user, ecoChallenges, lang]);
 
   const [selectedAchievementId, setSelectedAchievementId] = useState<string>('');
   const [theme, setTheme] = useState<ShareCardTheme>('emerald');
@@ -102,6 +108,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
           achievement: selectedAchievement,
           event: matchedEvent,
           theme,
+          lang,
         });
         if (!cancelled) {
           setGeneratedCard(result);
@@ -111,7 +118,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
           setGenError(
             err instanceof Error
               ? err.message
-              : 'Impossible de générer la carte d’expédition.'
+              : tr('Impossible de générer la carte d’expédition.', 'Unable to generate the expedition card.', 'تعذر إنشاء بطاقة الرحلة.')
           );
         }
       } finally {
@@ -125,15 +132,16 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, booking, user, selectedAchievement, matchedEvent, theme]);
+  }, [isOpen, booking, user, selectedAchievement, matchedEvent, theme, lang, tr]);
 
   if (!isOpen || !booking || !selectedAchievement) return null;
 
   const shareText = buildExpeditionShareText({
     booking,
     achievement: selectedAchievement,
+    lang,
   });
-  const socialLinks = getSocialShareUrls(shareText);
+  const socialLinks = getSocialShareUrls(shareText, undefined, lang);
 
   const canUseNativeFileShare =
     typeof navigator !== 'undefined' &&
@@ -148,32 +156,42 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
   const handleNativeShare = async () => {
     if (!canUseNativeShare) {
       setShareFeedback(
-        'Le partage natif n’est pas supporté sur ce navigateur. Utilisez Télécharger PNG ou WhatsApp ci-dessous.'
+        tr(
+          'Le partage natif n’est pas supporté sur ce navigateur. Utilisez Télécharger PNG ou WhatsApp ci-dessous.',
+          'Native sharing is not supported on this browser. Use Download PNG or WhatsApp below.',
+          'المشاركة الأصلية غير مدعومة في هذا المتصفح. استخدم تنزيل PNG أو واتساب أدناه.'
+        )
       );
       return;
     }
 
+    const shareTitle = `${tr('Mon expédition MANGOREMA', 'My MANGOREMA expedition', 'رحلتي مع مانغوريما')} · ${booking.eventTitle}`;
+
     try {
       if (canUseNativeFileShare && generatedCard?.file) {
         await navigator.share({
-          title: `Mon expédition MANGOREMA · ${booking.eventTitle}`,
+          title: shareTitle,
           text: shareText,
           files: [generatedCard.file],
         });
       } else {
         await navigator.share({
-          title: `Mon expédition MANGOREMA · ${booking.eventTitle}`,
+          title: shareTitle,
           text: shareText,
           url: typeof window !== 'undefined' ? window.location.origin : undefined,
         });
       }
-      setShareFeedback('Carte d’expédition partagée avec succès !');
+      setShareFeedback(tr('Carte d’expédition partagée avec succès !', 'Expedition card shared successfully!', 'تمت مشاركة بطاقة الرحلة بنجاح!'));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
       setShareFeedback(
-        'Partage direct interrompu : téléchargez la carte PNG ou choisissez une application ci-dessous.'
+        tr(
+          'Partage direct interrompu : téléchargez la carte PNG ou choisissez une application ci-dessous.',
+          'Direct sharing interrupted: download the PNG card or pick an app below.',
+          'تمت مقاطعة المشاركة المباشرة: قم بتنزيل بطاقة PNG أو اختر تطبيقًا أدناه.'
+        )
       );
     }
   };
@@ -186,17 +204,23 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    setShareFeedback(`Image enregistrée (${generatedCard.file.name}). Prête à poster !`);
+    setShareFeedback(
+      tr(
+        `Image enregistrée (${generatedCard.file.name}). Prête à poster !`,
+        `Image saved (${generatedCard.file.name}). Ready to post!`,
+        `تم حفظ الصورة (${generatedCard.file.name}). جاهزة للنشر!`
+      )
+    );
   };
 
   const handleCopyMessage = async () => {
     try {
       await navigator.clipboard.writeText(shareText);
       setCopiedText(true);
-      setShareFeedback('Message d’expédition copié dans le presse-papiers !');
+      setShareFeedback(tr('Message d’expédition copié dans le presse-papiers !', 'Expedition message copied to clipboard!', 'تم نسخ رسالة الرحلة إلى الحافظة!'));
       setTimeout(() => setCopiedText(false), 3000);
     } catch {
-      setShareFeedback('Copie automatique bloquée par le navigateur.');
+      setShareFeedback(tr('Copie automatique bloquée par le navigateur.', 'Automatic copy blocked by browser.', 'تم حظر النسخ التلقائي بواسطة المتصفح.'));
     }
   };
 
@@ -217,17 +241,17 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block truncate">
-                Carte Souvenir Générée · {booking.refNumber}
+                {tr('Carte Souvenir Générée', 'Generated Souvenir Card', 'بطاقة تذكارية مُنشأة')} · {booking.refNumber}
               </span>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
-                Partager mon expédition
+                {tr('Partager mon expédition', 'Share my expedition', 'مشاركة رحلتي الاستكشافية')}
               </h3>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer le partage"
+            aria-label={tr('Fermer le partage', 'Close sharing', 'إغلاق المشاركة')}
             className="min-w-[44px] min-h-[44px] rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4" />
@@ -238,7 +262,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
         <div className="space-y-1.5">
           <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
             <Award className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-            <span>Badge ou défi accompli à mettre en avant :</span>
+            <span>{tr('Badge ou défi accompli à mettre en avant :', 'Badge or completed challenge to highlight:', 'الشارة أو التحدي المنجز لإبرازه:')}</span>
           </label>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
             {achievements.map((opt) => {
@@ -248,7 +272,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => setSelectedAchievementId(opt.id)}
-                  className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-left flex items-center gap-2 shrink-0 transition ${
+                  className={`min-h-[42px] px-3 py-1.5 rounded-xl border text-start flex items-center gap-2 shrink-0 transition ${
                     active
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200 font-bold'
                       : 'bg-stone-50 dark:bg-slate-950/60 border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:border-amber-500/40'
@@ -266,10 +290,10 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shrink-0">
             <Palette className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-            <span>Style :</span>
+            <span>{tr('Style :', 'Style:', 'النمط:')}</span>
           </span>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {THEME_OPTIONS.map((opt) => (
+            {themeOptions.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -292,14 +316,14 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
           {isGenerating ? (
             <div className="flex flex-col items-center gap-2 text-xs text-slate-600 dark:text-slate-400 py-16">
               <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
-              <span>Génération dynamique de votre carte PNG...</span>
+              <span>{tr('Génération dynamique de votre carte PNG...', 'Dynamically generating your PNG card...', 'جاري إنشاء بطاقة PNG الخاصة بك...')}</span>
             </div>
           ) : genError ? (
             <p className="text-xs text-red-600 dark:text-red-400 p-4 text-center">{genError}</p>
           ) : generatedCard ? (
             <img
               src={generatedCard.dataUrl}
-              alt={`Carte expédition ${booking.eventTitle}`}
+              alt={`${tr('Carte expédition', 'Expedition card', 'بطاقة الرحلة')} ${booking.eventTitle}`}
               className="w-full max-h-[340px] object-contain rounded-xl shadow-xl"
             />
           ) : null}
@@ -321,7 +345,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
             className="min-h-[44px] px-3 py-2.5 copper-gradient text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-50"
           >
             <Share2 className="w-4 h-4" />
-            <span>{canUseNativeFileShare ? 'Partager carte' : 'Partager'}</span>
+            <span>{canUseNativeFileShare ? tr('Partager carte', 'Share card', 'مشاركة البطاقة') : tr('Partager', 'Share', 'مشاركة')}</span>
           </button>
 
           <button
@@ -331,14 +355,14 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
             className="min-h-[44px] px-3 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            <span>Télécharger PNG</span>
+            <span>{tr('Télécharger PNG', 'Download PNG', 'تنزيل PNG')}</span>
           </button>
         </div>
 
         {/* Messaging Apps & Social Networks */}
         <div className="pt-2 border-t border-stone-200 dark:border-white/10 space-y-2">
           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block">
-            Réseaux sociaux &amp; messageries :
+            {tr('Réseaux sociaux & messageries :', 'Social networks & messaging:', 'الشبكات الاجتماعية والمراسلة:')}
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
             <a
@@ -388,7 +412,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
               className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 font-semibold flex items-center justify-center gap-1.5 hover:border-amber-500/40 transition"
             >
               <Mail className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>E-mail</span>
+              <span>{tr('E-mail', 'Email', 'البريد الإلكتروني')}</span>
             </a>
 
             <button
@@ -399,12 +423,12 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
               {copiedText ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>Texte copié</span>
+                  <span>{tr('Texte copié', 'Text copied', 'تم نسخ النص')}</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>Copier texte</span>
+                  <span>{tr('Copier texte', 'Copy text', 'نسخ النص')}</span>
                 </>
               )}
             </button>

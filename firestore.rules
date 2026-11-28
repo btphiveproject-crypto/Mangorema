@@ -74,6 +74,15 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/direct_chats/$(chatId)).data;
     }
 
+    function identityVerificationExistsAfter(userId) {
+      return existsAfter(/databases/$(database)/documents/identity_verifications/$(userId));
+    }
+
+    function isIdentityVerifiedAfter(userId) {
+      return identityVerificationExistsAfter(userId)
+        && getAfter(/databases/$(database)/documents/identity_verifications/$(userId)).data.status == 'VERIFIED';
+    }
+
     // =========================================================================
     // 3. ENTITY VALIDATION BLUEPRINTS
     // =========================================================================
@@ -82,17 +91,19 @@ service cloud.firestore {
           'uid', 'name', 'email', 'totalKm', 'totalAscent', 'stepsCount', 'subscription', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'name', 'role', 'phone', 'email', 'avatar',
+          'uid', 'name', 'role', 'accountType', 'phone', 'email', 'avatar',
           'bio', 'homeCity', 'favoritePark', 'publicDiscoverable',
           'totalKm', 'totalAscent', 'stepsCount', 'subscription',
           'favoritePhotoIds', 'topThreePhotoIds',
           'ecoPoints', 'zeroWasteExpeditionsCount', 'unlockedBadgeIds',
+          'phoneVerified', 'identityVerified', 'verificationStatus',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('role' in data) || (data.role is string && data.role.size() <= 80))
+        && (!('accountType' in data) || data.accountType in ['PARTICULIER', 'COMMERCE', 'PROFESSION_GUIDE'])
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 1000 && (data.avatar == '' || isSafeStoredUrl(data.avatar))))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
@@ -116,6 +127,15 @@ service cloud.firestore {
         && (!('unlockedBadgeIds' in data) || (
           data.unlockedBadgeIds is list && data.unlockedBadgeIds.size() <= 30 &&
           (data.unlockedBadgeIds.size() == 0 || (data.unlockedBadgeIds[0] is string && data.unlockedBadgeIds[0].size() <= 64))
+        ))
+        && (!('phoneVerified' in data) || data.phoneVerified is bool)
+        && (!('identityVerified' in data) || (
+          data.identityVerified is bool
+          && (data.identityVerified == false || isAdmin() || isIdentityVerifiedAfter(userId))
+        ))
+        && (!('verificationStatus' in data) || (
+          data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
+          && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
         ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -390,8 +410,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerUserId', 'ownerName', 'ownerRole', 'listingKind', 'title', 'category',
           'productCategory', 'rentalCategory', 'storeId', 'storeName', 'specialtyTag', 'deliveryAvailable',
-          'location', 'locationEnabled', 'lat', 'lng', 'price', 'depositAmount', 'stockOrCapacity', 'description', 'status',
-          'visibility', 'createdAtLabel', 'createdAt', 'updatedAt'
+          'location', 'locationEnabled', 'lat', 'lng', 'price', 'depositAmount', 'stockOrCapacity', 'description',
+          'specs', 'imageUrl', 'imageStoragePath',
+          'status', 'moderationStatus', 'moderationReason', 'moderatedBy', 'moderatedAtLabel',
+          'likesCount', 'visibility', 'createdAtLabel', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == listingId && isValidId(data.id)
         && data.ownerUserId is string && isValidId(data.ownerUserId)
@@ -418,8 +440,110 @@ service cloud.firestore {
         && (!('depositAmount' in data) || (data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 5000000))
         && data.stockOrCapacity is int && data.stockOrCapacity >= 0 && data.stockOrCapacity <= 1000
         && data.description is string && data.description.size() >= 5 && data.description.size() <= 600
+        && (!('specs' in data) || (
+          data.specs is list && data.specs.size() <= 8 &&
+          (data.specs.size() == 0 || (data.specs[0] is string && data.specs[0].size() <= 80))
+        ))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000 && (data.imageUrl == '' || isSafeStoredUrl(data.imageUrl))))
+        && (!('imageStoragePath' in data) || (data.imageStoragePath is string && data.imageStoragePath.size() <= 300 && data.imageStoragePath.matches('^vendor-listings/' + data.ownerUserId + '/[a-zA-Z0-9_.\\-]+$') && !data.imageStoragePath.matches('.*\\.\\..*')))
         && data.status in ['ACTIVE', 'PAUSED']
+        && (!('moderationStatus' in data) || data.moderationStatus in ['PENDING_REVIEW', 'APPROVED', 'REJECTED'])
+        && (!('moderationReason' in data) || (data.moderationReason is string && data.moderationReason.size() <= 400))
+        && (!('moderatedBy' in data) || (data.moderatedBy is string && data.moderatedBy.size() <= 160))
+        && (!('moderatedAtLabel' in data) || (data.moderatedAtLabel is string && data.moderatedAtLabel.size() <= 64))
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000))
         && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreVisit(data, visitId) {
+      return data.keys().hasAll([
+          'id', 'storeId', 'storeName', 'storeOwnerId', 'visitorUid', 'visitorName',
+          'dayKey', 'visitCount', 'lastSource', 'visitedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'storeName', 'storeOwnerId', 'visitorUid', 'visitorName',
+          'visitorAvatar', 'dayKey', 'visitCount', 'lastSource', 'lastItemTitle',
+          'visitedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == visitId && visitId.size() <= 160 && visitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.storeId is string && isValidId(data.storeId)
+        && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100
+        && data.storeOwnerId is string && isValidId(data.storeOwnerId)
+        && data.visitorUid is string && isValidId(data.visitorUid)
+        && data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 80
+        && (!('visitorAvatar' in data) || (data.visitorAvatar is string && data.visitorAvatar.size() <= 1000 && (data.visitorAvatar == '' || isSafeStoredUrl(data.visitorAvatar))))
+        && data.dayKey is string && data.dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.id == data.storeId + '_' + data.visitorUid + '_' + data.dayKey
+        && data.visitCount is int && data.visitCount >= 1 && data.visitCount <= 10000
+        && data.lastSource in ['STOREFRONT', 'PRODUCT', 'RENTAL']
+        && (!('lastItemTitle' in data) || (data.lastItemTitle is string && data.lastItemTitle.size() <= 120))
+        && data.visitedAtLabel is string && data.visitedAtLabel.size() >= 1 && data.visitedAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidListingLike(data, likeId) {
+      return data.keys().hasAll([
+          'id', 'listingId', 'listingTitle', 'listingKind', 'listingPrice',
+          'storeOwnerId', 'userId', 'userName', 'likedAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'listingId', 'listingTitle', 'listingKind', 'listingPrice',
+          'listingImageUrl', 'storeId', 'storeName', 'storeOwnerId',
+          'userId', 'userName', 'userAvatar', 'likedAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == likeId && likeId.size() <= 200 && likeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.listingId is string && isValidId(data.listingId)
+        && data.userId is string && isValidId(data.userId)
+        && data.id == data.listingId + '_' + data.userId
+        && data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120
+        && data.listingKind in ['activity', 'product', 'rental']
+        && data.listingPrice is number && data.listingPrice >= 0 && data.listingPrice <= 10000000
+        && (!('listingImageUrl' in data) || (data.listingImageUrl is string && data.listingImageUrl.size() <= 1000 && (data.listingImageUrl == '' || isSafeStoredUrl(data.listingImageUrl))))
+        && (!('storeId' in data) || isValidId(data.storeId))
+        && (!('storeName' in data) || (data.storeName is string && data.storeName.size() <= 100))
+        && data.storeOwnerId is string && isValidId(data.storeOwnerId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000 && (data.userAvatar == '' || isSafeStoredUrl(data.userAvatar))))
+        && data.likedAtLabel is string && data.likedAtLabel.size() >= 1 && data.likedAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStoreOffer(data, offerId) {
+      return data.keys().hasAll([
+          'id', 'storeName', 'storeOwnerId', 'recipientUserId', 'recipientName',
+          'listingId', 'listingTitle', 'listingKind', 'originalPrice', 'offerPrice',
+          'discountPercent', 'message', 'status', 'validDays', 'expiresAtMs',
+          'expiresAtLabel', 'createdAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'storeName', 'storeOwnerId', 'recipientUserId', 'recipientName',
+          'recipientAvatar', 'listingId', 'listingTitle', 'listingKind', 'listingImageUrl',
+          'originalPrice', 'offerPrice', 'discountPercent', 'message', 'status', 'validDays',
+          'expiresAtMs', 'expiresAtLabel', 'createdAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == offerId && isValidId(data.id)
+        && (!('storeId' in data) || isValidId(data.storeId))
+        && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100
+        && data.storeOwnerId is string && isValidId(data.storeOwnerId)
+        && data.recipientUserId is string && isValidId(data.recipientUserId)
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80
+        && (!('recipientAvatar' in data) || (data.recipientAvatar is string && data.recipientAvatar.size() <= 1000 && (data.recipientAvatar == '' || isSafeStoredUrl(data.recipientAvatar))))
+        && data.listingId is string && isValidId(data.listingId)
+        && data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120
+        && data.listingKind in ['product', 'rental']
+        && (!('listingImageUrl' in data) || (data.listingImageUrl is string && data.listingImageUrl.size() <= 1000 && (data.listingImageUrl == '' || isSafeStoredUrl(data.listingImageUrl))))
+        && data.originalPrice is number && data.originalPrice >= 1 && data.originalPrice <= 10000000
+        && data.offerPrice is number && data.offerPrice >= 0 && data.offerPrice < data.originalPrice
+        && data.discountPercent is int && data.discountPercent >= 1 && data.discountPercent <= 90
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 400
+        && data.status in ['ACTIVE', 'ACCEPTED', 'DECLINED', 'CANCELLED']
+        && data.validDays is int && data.validDays >= 1 && data.validDays <= 30
+        && data.expiresAtMs is int && data.expiresAtMs > 0
+        && data.expiresAtLabel is string && data.expiresAtLabel.size() >= 1 && data.expiresAtLabel.size() <= 64
         && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -525,13 +649,15 @@ service cloud.firestore {
           'isDiscoverable', 'visibility', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid', 'displayName', 'role', 'bio', 'homeCity', 'favoritePark',
+          'uid', 'displayName', 'role', 'accountType', 'bio', 'homeCity', 'favoritePark',
           'avatarUrl', 'ecoPoints', 'contributionsCount', 'isDiscoverable',
+          'identityVerified', 'verificationStatus',
           'visibility', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && (!('role' in data) || (data.role is string && data.role.size() <= 80))
+        && (!('accountType' in data) || data.accountType in ['PARTICULIER', 'COMMERCE', 'PROFESSION_GUIDE'])
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 400))
         && (!('homeCity' in data) || (data.homeCity is string && data.homeCity.size() <= 80))
         && (!('favoritePark' in data) || (data.favoritePark is string && data.favoritePark.size() <= 100))
@@ -539,6 +665,14 @@ service cloud.firestore {
         && data.ecoPoints is number && data.ecoPoints >= 0 && data.ecoPoints <= 1000000
         && data.contributionsCount is int && data.contributionsCount >= 0 && data.contributionsCount <= 100000
         && data.isDiscoverable is bool
+        && (!('identityVerified' in data) || (
+          data.identityVerified is bool
+          && (data.identityVerified == false || isAdmin() || isIdentityVerifiedAfter(userId))
+        ))
+        && (!('verificationStatus' in data) || (
+          data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
+          && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
+        ))
         && data.visibility is string && data.visibility == 'PUBLIC'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -668,35 +802,89 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidIdentityVerification(data, userId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'applicantName', 'documentType', 'documentNumber',
+          'fullNameOnId', 'birthDate', 'nationality', 'phoneNumber',
+          'phoneVerified', 'status', 'submittedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'applicantName', 'applicantEmail',
+          'documentType', 'documentNumber', 'fullNameOnId', 'birthDate',
+          'nationality', 'phoneNumber', 'phoneVerified', 'phoneVerifiedAtLabel',
+          'frontPhotoUrl', 'frontStoragePath', 'backPhotoUrl', 'backStoragePath',
+          'selfiePhotoUrl', 'selfieStoragePath', 'status', 'rejectionReason',
+          'reviewedBy', 'reviewedAtLabel', 'submittedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == userId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 100
+        && (!('applicantEmail' in data) || (data.applicantEmail is string && data.applicantEmail.size() <= 160))
+        && data.documentType in ['CNI_GABON', 'PASSEPORT', 'PERMIS_CONDUIRE', 'CARTE_SEJOUR', 'BADGE_ANPN']
+        && data.documentNumber is string && data.documentNumber.size() >= 3 && data.documentNumber.size() <= 64
+        && data.fullNameOnId is string && data.fullNameOnId.size() >= 2 && data.fullNameOnId.size() <= 120
+        && data.birthDate is string && data.birthDate.size() >= 4 && data.birthDate.size() <= 32
+        && data.nationality is string && data.nationality.size() >= 2 && data.nationality.size() <= 80
+        && data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 40
+        && data.phoneVerified is bool
+        && (!('phoneVerifiedAtLabel' in data) || (data.phoneVerifiedAtLabel is string && data.phoneVerifiedAtLabel.size() <= 64))
+        && (!('frontPhotoUrl' in data) || (data.frontPhotoUrl is string && data.frontPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.frontPhotoUrl)))
+        && (!('frontStoragePath' in data) || (data.frontStoragePath is string && data.frontStoragePath.size() <= 300 && data.frontStoragePath.matches('^identity-docs/' + userId + '/[a-zA-Z0-9_.\\-]+$') && !data.frontStoragePath.matches('.*\\.\\..*')))
+        && (!('backPhotoUrl' in data) || (data.backPhotoUrl is string && data.backPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.backPhotoUrl)))
+        && (!('backStoragePath' in data) || (data.backStoragePath is string && data.backStoragePath.size() <= 300 && data.backStoragePath.matches('^identity-docs/' + userId + '/[a-zA-Z0-9_.\\-]+$') && !data.backStoragePath.matches('.*\\.\\..*')))
+        && (!('selfiePhotoUrl' in data) || (data.selfiePhotoUrl is string && data.selfiePhotoUrl.size() <= 1000 && isSafeStoredUrl(data.selfiePhotoUrl)))
+        && (!('selfieStoragePath' in data) || (data.selfieStoragePath is string && data.selfieStoragePath.size() <= 300 && data.selfieStoragePath.matches('^identity-docs/' + userId + '/[a-zA-Z0-9_.\\-]+$') && !data.selfieStoragePath.matches('.*\\.\\..*')))
+        && data.status in ['PENDING_REVIEW', 'VERIFIED', 'REJECTED']
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 160))
+        && (!('reviewedAtLabel' in data) || (data.reviewedAtLabel is string && data.reviewedAtLabel.size() <= 64))
+        && data.submittedAtLabel is string && data.submittedAtLabel.size() >= 1 && data.submittedAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 4. COLLECTION MATCH BLOCKS
     // =========================================================================
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
 
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
+        && (!('identityVerified' in incoming()) || incoming().identityVerified == false)
+        && (!('verificationStatus' in incoming()) || incoming().verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isValidId(userId)
-        && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update activity stats, preferences & eco-challenge progress
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'role', 'phone', 'avatar',
-            'bio', 'homeCity', 'favoritePark', 'publicDiscoverable',
-            'totalKm', 'totalAscent', 'stepsCount', 'subscription',
-            'favoritePhotoIds', 'topThreePhotoIds',
-            'ecoPoints', 'zeroWasteExpeditionsCount', 'unlockedBadgeIds', 'updatedAt'
-          ])
+          // Action 1: Owner updates profile, preferences, phone verification or submits KYC
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'role', 'accountType', 'phone', 'avatar',
+              'bio', 'homeCity', 'favoritePark', 'publicDiscoverable',
+              'totalKm', 'totalAscent', 'stepsCount', 'subscription',
+              'favoritePhotoIds', 'topThreePhotoIds',
+              'ecoPoints', 'zeroWasteExpeditionsCount', 'unlockedBadgeIds',
+              'phoneVerified', 'verificationStatus', 'updatedAt'
+            ])
+            && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
+          ) ||
+          // Action 2: Admin approves/rejects identity verification
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'identityVerified', 'verificationStatus', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isValidId(userId) && isOwner(userId);
@@ -977,22 +1165,85 @@ service cloud.firestore {
         && incoming().ownerUserId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && userExists(request.auth.uid);
+        && userExists(request.auth.uid)
+        && (
+          isAdmin() ||
+          (
+            !('moderationReason' in incoming())
+            && !('moderatedBy' in incoming())
+            && !('moderatedAtLabel' in incoming())
+            && (
+              (incoming().get('ownerRole', 'pro') != 'store' && !(incoming().listingKind in ['product', 'rental'])) ||
+              (incoming().get('moderationStatus', '') == 'PENDING_REVIEW' && incoming().status == 'PAUSED')
+            )
+          )
+        );
 
       allow update: if isValidId(listingId)
         && isSignedIn()
-        && (existing().ownerUserId == request.auth.uid || isAdmin())
         && isValidVendorListing(incoming(), listingId)
         && incoming().id == existing().id
         && incoming().ownerUserId == existing().ownerUserId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'category', 'productCategory', 'rentalCategory',
-          'storeId', 'storeName', 'specialtyTag', 'deliveryAvailable',
-          'location', 'locationEnabled', 'lat', 'lng', 'price', 'depositAmount', 'stockOrCapacity',
-          'description', 'status', 'updatedAt'
-        ]);
+        && (
+          // Action 1A: Owner updates only stock or pause/active toggle on an already APPROVED commerce item (or non-commerce pro activity)
+          (
+            existing().ownerUserId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stockOrCapacity', 'status', 'updatedAt'])
+            && (
+              (existing().get('ownerRole', 'pro') != 'store' && !(existing().listingKind in ['product', 'rental']))
+              || existing().get('moderationStatus', '') == 'APPROVED'
+            )
+          ) ||
+          // Action 1B: Owner edits listing details/photo/price -> commerce items enter PENDING_REVIEW & PAUSED for moderator validation
+          (
+            existing().ownerUserId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'productCategory', 'rentalCategory',
+              'storeId', 'storeName', 'specialtyTag', 'deliveryAvailable',
+              'location', 'locationEnabled', 'lat', 'lng', 'price', 'depositAmount', 'stockOrCapacity',
+              'description', 'specs', 'imageUrl', 'imageStoragePath',
+              'status', 'moderationStatus', 'moderationReason', 'moderatedBy', 'moderatedAtLabel', 'updatedAt'
+            ])
+            && (
+              isAdmin() ||
+              (incoming().get('ownerRole', 'pro') != 'store' && !(incoming().listingKind in ['product', 'rental'])) ||
+              (
+                incoming().get('moderationStatus', '') == 'PENDING_REVIEW'
+                && incoming().status == 'PAUSED'
+                && !('moderationReason' in incoming())
+                && !('moderatedBy' in incoming())
+                && !('moderatedAtLabel' in incoming())
+              )
+            )
+          ) ||
+          // Action 2: Moderator / Admin approves or rejects listing
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'moderationStatus', 'moderationReason', 'moderatedBy', 'moderatedAtLabel', 'status', 'updatedAt'
+            ])
+            && incoming().get('moderationStatus', '') in ['APPROVED', 'REJECTED', 'PENDING_REVIEW']
+          ) ||
+          // Action 3: Verified user atomically likes/unlikes listing alongside /listing_likes/{listingId}_{uid}
+          (
+            userExists(request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (
+              (
+                !exists(/databases/$(database)/documents/listing_likes/$(listingId + '_' + request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/listing_likes/$(listingId + '_' + request.auth.uid))
+                && incoming().get('likesCount', 0) == existing().get('likesCount', 0) + 1
+              ) ||
+              (
+                exists(/databases/$(database)/documents/listing_likes/$(listingId + '_' + request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/listing_likes/$(listingId + '_' + request.auth.uid))
+                && incoming().get('likesCount', 0) == (existing().get('likesCount', 0) > 0 ? existing().get('likesCount', 0) - 1 : 0)
+              )
+            )
+          )
+        );
 
       allow delete: if isValidId(listingId) && isSignedIn() && (existing().ownerUserId == request.auth.uid || isAdmin());
     }
@@ -1060,27 +1311,41 @@ service cloud.firestore {
 
     // Collection: Public Explorer Directory (Zero PII — used for profiles & private chat discovery)
     match /public_profiles/{userId} {
-      allow get: if isValidId(userId) && isSignedIn() && (existing().visibility == 'PUBLIC' || userId == request.auth.uid);
-      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().uid == request.auth.uid);
+      allow get: if isValidId(userId) && isSignedIn() && (existing().visibility == 'PUBLIC' || userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().uid == request.auth.uid || isAdmin());
 
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidPublicProfile(incoming(), userId)
+        && (!('identityVerified' in incoming()) || incoming().identityVerified == false)
+        && (!('verificationStatus' in incoming()) || incoming().verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && userExists(userId);
 
       allow update: if isValidId(userId)
-        && isOwner(userId)
         && isValidPublicProfile(incoming(), userId)
         && userExists(userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'role', 'bio', 'homeCity', 'favoritePark',
-          'avatarUrl', 'ecoPoints', 'contributionsCount', 'isDiscoverable', 'updatedAt'
-        ]);
+        && (
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'accountType', 'bio', 'homeCity', 'favoritePark',
+              'avatarUrl', 'ecoPoints', 'contributionsCount', 'isDiscoverable',
+              'verificationStatus', 'updatedAt'
+            ])
+            && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
+          ) ||
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'identityVerified', 'verificationStatus', 'updatedAt'
+            ])
+          )
+        );
 
       allow delete: if isValidId(userId) && isOwner(userId);
     }
@@ -1174,6 +1439,173 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(chatId) && isValidId(messageId) && isSignedIn() && existing().senderId == request.auth.uid;
       }
+    }
+
+    // Collection: Private KYC / Identity Verification Dossiers (Strictly Owner + Admin)
+    match /identity_verifications/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && userExists(userId)
+        && isValidIdentityVerification(incoming(), userId)
+        && incoming().status == 'PENDING_REVIEW'
+        && !('rejectionReason' in incoming())
+        && !('reviewedBy' in incoming())
+        && !('reviewedAtLabel' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && userExists(userId)
+        && isValidIdentityVerification(incoming(), userId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner submits or updates dossier for review
+          (
+            isOwner(userId)
+            && incoming().status == 'PENDING_REVIEW'
+            && !('rejectionReason' in incoming())
+            && !('reviewedBy' in incoming())
+            && !('reviewedAtLabel' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'applicantName', 'applicantEmail', 'documentType', 'documentNumber',
+              'fullNameOnId', 'birthDate', 'nationality', 'phoneNumber',
+              'phoneVerified', 'phoneVerifiedAtLabel',
+              'frontPhotoUrl', 'frontStoragePath', 'backPhotoUrl', 'backStoragePath',
+              'selfiePhotoUrl', 'selfieStoragePath', 'status',
+              'rejectionReason', 'reviewedBy', 'reviewedAtLabel',
+              'submittedAtLabel', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Admin verifies or rejects dossier
+          (
+            isAdmin()
+            && incoming().status in ['VERIFIED', 'REJECTED']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rejectionReason', 'reviewedBy', 'reviewedAtLabel', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Collection: Store Virtual Visits (Visitor writes own visit; Store Owner reads analytics)
+    match /store_visits/{visitId} {
+      allow get: if visitId.size() <= 160
+        && visitId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidStoreVisit(incoming(), visitId)
+        && incoming().visitorUid == request.auth.uid
+        && incoming().visitCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid)
+        && exists(/databases/$(database)/documents/store_profiles/$(incoming().storeId))
+        && get(/databases/$(database)/documents/store_profiles/$(incoming().storeId)).data.ownerUserId == incoming().storeOwnerId;
+
+      allow update: if isSignedIn()
+        && isValidStoreVisit(incoming(), visitId)
+        && existing().visitorUid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().storeId == existing().storeId
+        && incoming().storeOwnerId == existing().storeOwnerId
+        && incoming().visitorUid == existing().visitorUid
+        && incoming().dayKey == existing().dayKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().visitCount == existing().visitCount + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'storeName', 'visitorName', 'visitorAvatar', 'visitCount',
+          'lastSource', 'lastItemTitle', 'visitedAtLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Product & Rental Likes (Strictly scoped to Liker + Store Owner + Admin)
+    match /listing_likes/{likeId} {
+      allow get: if likeId.size() <= 200
+        && likeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidListingLike(incoming(), likeId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid)
+        && exists(/databases/$(database)/documents/vendor_listings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/vendor_listings/$(incoming().listingId)).data.ownerUserId == incoming().storeOwnerId;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Personalized Store Offers (Private to Store Owner + Target Recipient + Admin)
+    match /store_offers/{offerId} {
+      allow get: if isValidId(offerId)
+        && isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().recipientUserId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().storeOwnerId == request.auth.uid || existing().recipientUserId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(offerId)
+        && isSignedIn()
+        && isValidStoreOffer(incoming(), offerId)
+        && incoming().storeOwnerId == request.auth.uid
+        && incoming().recipientUserId != request.auth.uid
+        && incoming().status == 'ACTIVE'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid)
+        && exists(/databases/$(database)/documents/vendor_listings/$(incoming().listingId))
+        && get(/databases/$(database)/documents/vendor_listings/$(incoming().listingId)).data.ownerUserId == request.auth.uid;
+
+      allow update: if isValidId(offerId)
+        && isSignedIn()
+        && isValidStoreOffer(incoming(), offerId)
+        && incoming().id == existing().id
+        && incoming().storeOwnerId == existing().storeOwnerId
+        && incoming().recipientUserId == existing().recipientUserId
+        && incoming().listingId == existing().listingId
+        && incoming().originalPrice == existing().originalPrice
+        && incoming().offerPrice == existing().offerPrice
+        && incoming().discountPercent == existing().discountPercent
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (
+            existing().storeOwnerId == request.auth.uid
+            && existing().status == 'ACTIVE'
+            && incoming().status == 'CANCELLED'
+          ) ||
+          (
+            existing().recipientUserId == request.auth.uid
+            && existing().status == 'ACTIVE'
+            && incoming().status in ['ACCEPTED', 'DECLINED']
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isValidId(offerId) && isSignedIn() && (existing().storeOwnerId == request.auth.uid || isAdmin());
     }
   }
 }

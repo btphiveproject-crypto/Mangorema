@@ -131,7 +131,12 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
   onSubmitSite,
   onDeleteSubmittedSite,
 }) => {
-  const { lang } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const formatDifficultyLabel = (diff: SubmittedSiteDifficulty): string => {
+    if (diff === 'Facile') return tr('Facile', 'Easy', 'سهل');
+    if (diff === 'Difficile') return tr('Difficile', 'Hard', 'صعب');
+    return tr('Modéré', 'Moderate', 'متوسط');
+  };
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [siteName, setSiteName] = useState('');
   const [siteType, setSiteType] = useState<SubmittedSiteType>('CASCADE_CHUTE');
@@ -434,7 +439,7 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
                     <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 flex-wrap">
                       <span>{site.province}</span>
                       {site.locationLabel && <span>· {site.locationLabel}</span>}
-                      <span>· {site.difficulty}</span>
+                      <span>· {formatDifficultyLabel(site.difficulty)}</span>
                     </p>
 
                     <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-3">
@@ -601,13 +606,13 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
                       className="w-full px-3 py-2.5 rounded-xl glass-surface border border-white/50 dark:border-white/10 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60"
                     >
                       <option value="Facile" className="bg-white dark:bg-slate-900">
-                        Facile
+                        {formatDifficultyLabel('Facile')}
                       </option>
                       <option value="Modéré" className="bg-white dark:bg-slate-900">
-                        Modéré
+                        {formatDifficultyLabel('Modéré')}
                       </option>
                       <option value="Difficile" className="bg-white dark:bg-slate-900">
-                        Difficile
+                        {formatDifficultyLabel('Difficile')}
                       </option>
                     </select>
                   </div>

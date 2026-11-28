@@ -17,9 +17,22 @@ import {
   ProfessionalProfile,
   DirectChat,
   DirectChatMessage,
+  IdentityVerification,
+  AccountType,
+  StoreProfile,
+  StoreOffer,
 } from '../../types';
-import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle } from 'lucide-react';
+import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle, ShieldCheck, Compass, Gift, Tag } from 'lucide-react';
+import { ACCOUNT_TYPES_CATALOG, getAccountTypeShortLabel, getAccountTypeMeta } from '../../data/accountTypes';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  localizeGabonSite,
+  localizePhoto,
+  localizeSubscriptionLabel,
+  localizeUserBadge,
+  localizeUserRoleLabel,
+  localizeVirtualBadge,
+} from '../../i18n/catalogTranslations';
 import { LANGUAGE_OPTIONS } from '../../i18n/translations';
 import { generateBookingICS, generateAllBookingsICS, downloadICS, getGoogleCalendarUrl } from '../../utils/calendar';
 import { getDownloadedMapIds, getTotalStorageUsedMB } from '../../utils/offlineMapStorage';
@@ -105,6 +118,7 @@ interface ProfileViewProps {
   onUpdateProfileDetails?: (patch: {
     name: string;
     role: string;
+    accountType?: AccountType;
     phone: string;
     bio?: string;
     homeCity?: string;
@@ -121,6 +135,7 @@ interface ProfileViewProps {
   onDeleteSubmittedSite?: (site: SubmittedSite) => Promise<void>;
   publicProfiles?: PublicExplorerProfile[];
   proProfiles?: ProfessionalProfile[];
+  storeProfiles?: StoreProfile[];
   directChats?: DirectChat[];
   initialChatRecipient?: ChatRecipientTarget | null;
   onClearInitialChatRecipient?: () => void;
@@ -134,6 +149,16 @@ interface ProfileViewProps {
   }) => Promise<string>;
   onDeleteDirectChatMessage?: (chatId: string, msg: DirectChatMessage) => Promise<void>;
   onChangeSubscription?: (sub: UserProfile['subscription']) => void;
+  identityVerification?: IdentityVerification | null;
+  pendingKycCount?: number;
+  onOpenVerificationModal?: () => void;
+  pendingStoreModerationCount?: number;
+  onOpenStoreModerationModal?: () => void;
+  onSwitchAccountType?: (nextType: AccountType) => void;
+  onOpenIdentificationGate?: () => void;
+  myReceivedStoreOffers?: StoreOffer[];
+  onUseStoreOffer?: (offer: StoreOffer) => void;
+  onDeclineStoreOffer?: (offer: StoreOffer) => Promise<void>;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -190,14 +215,43 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onChangeSubscription,
   publicProfiles = [],
   proProfiles = [],
+  storeProfiles = [],
   directChats = [],
   initialChatRecipient = null,
   onClearInitialChatRecipient,
   onSendDirectChatMessage,
   onDeleteDirectChatMessage,
+  identityVerification = null,
+  pendingKycCount = 0,
+  onOpenVerificationModal,
+  pendingStoreModerationCount = 0,
+  onOpenStoreModerationModal,
+  onSwitchAccountType,
+  onOpenIdentificationGate,
+  myReceivedStoreOffers = [],
+  onUseStoreOffer,
+  onDeclineStoreOffer,
 }) => {
-  const { lang, setLang, isRTL, t } = useLanguage();
-  const numberLocale = lang === 'en' ? 'en-US' : lang === 'ar' ? 'ar-EG' : 'fr-FR';
+  const { lang, setLang, isRTL, locale, t, tr } = useLanguage();
+  const isAdmin = authUser?.email === 'stephaneakagah@gmail.com';
+  const effectiveVerificationStatus =
+    user.verificationStatus ||
+    (identityVerification?.status === 'VERIFIED'
+      ? 'VERIFIED'
+      : identityVerification?.status === 'PENDING_REVIEW'
+      ? 'PENDING_REVIEW'
+      : identityVerification?.status === 'REJECTED'
+      ? 'REJECTED'
+      : user.phoneVerified
+      ? 'PHONE_VERIFIED'
+      : 'UNVERIFIED');
+  const verifiedUserIds = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const p of publicProfiles) {
+      if (p.identityVerified) s.add(p.uid);
+    }
+    return s;
+  }, [publicProfiles]);
   const nextAutoSwitch = getNextAutoSwitchInfo(themeSchedule);
   const [localSubTab, setLocalSubTab] = useState<ProfileSubTab>('apercu');
   const currentSubTab = activeSubTab ?? localSubTab;
@@ -218,19 +272,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setSubmitSiteSignal((prev) => prev + 1);
   };
 
-  const submitSiteBtnLabel =
-    lang === 'en' ? 'Submit site' : lang === 'ar' ? 'إرسال موقع' : 'Soumettre site';
-  const submitSiteSubLabel =
-    lang === 'en'
-      ? 'Propose a site & define its type'
-      : lang === 'ar'
-      ? 'اقترح موقعاً وحدد نوعه'
-      : 'Définir le type de site';
+  const submitSiteBtnLabel = tr('Soumettre site', 'Submit site', 'إرسال موقع');
+  const submitSiteSubLabel = tr('Définir le type de site', 'Propose a site & define its type', 'اقترح موقعاً وحدد نوعه');
 
   // Profile Editor modal state
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [editName, setEditName] = useState(user.name);
   const [editRole, setEditRole] = useState(user.role);
+  const [editAccountType, setEditAccountType] = useState<AccountType>(
+    user.accountType || 'PARTICULIER'
+  );
   const [editPhone, setEditPhone] = useState(user.phone);
   const [editBio, setEditBio] = useState(user.bio || '');
   const [editCity, setEditCity] = useState(user.homeCity || 'Libreville, Gabon');
@@ -246,6 +297,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const openProfileEditor = () => {
     setEditName(user.name);
     setEditRole(user.role);
+    setEditAccountType(user.accountType || 'PARTICULIER');
     setEditPhone(user.phone);
     setEditBio(user.bio || '');
     setEditCity(user.homeCity || 'Libreville, Gabon');
@@ -267,9 +319,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setIsSavingProfile(true);
     setProfileSaveError(null);
     try {
+      const fallbackRole = getAccountTypeMeta(editAccountType).defaultRoleFr;
       await onUpdateProfileDetails({
         name: editName.trim(),
-        role: editRole.trim() || 'Écotouriste Gabon',
+        role: editRole.trim() || fallbackRole,
+        accountType: editAccountType,
         phone: editPhone.trim(),
         bio: editBio.trim(),
         homeCity: editCity.trim(),
@@ -318,29 +372,58 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setScheduledNotifs(updated);
       setNotificationFeedback(
         existing.enabled
-          ? `Rappel H-1 désactivé pour "${booking.eventTitle}".`
-          : `Rappel H-1 activé pour "${booking.eventTitle}" ! Déclenchement 1h avant.`
+          ? tr(
+              `Rappel H-1 désactivé pour "${booking.eventTitle}".`,
+              `1h reminder disabled for "${booking.eventTitle}".`,
+              `تم إيقاف تذكير قبل ساعة لـ "${booking.eventTitle}".`
+            )
+          : tr(
+              `Rappel H-1 activé pour "${booking.eventTitle}" ! Déclenchement 1h avant.`,
+              `1h reminder enabled for "${booking.eventTitle}"! Triggers 1h before.`,
+              `تم تفعيل التذكير قبل ساعة لـ "${booking.eventTitle}"!`
+            )
       );
     } else {
       const newNotif = scheduleBookingNotification(booking);
       setScheduledNotifs(getStoredNotifications());
-      setNotificationFeedback(`Rappel H-1 programmé pour "${booking.eventTitle}" (${newNotif.alertTimeFormatted}).`);
+      setNotificationFeedback(
+        tr(
+          `Rappel H-1 programmé pour "${booking.eventTitle}" (${newNotif.alertTimeFormatted}).`,
+          `1h reminder scheduled for "${booking.eventTitle}" (${newNotif.alertTimeFormatted}).`,
+          `تمت جدولة التذكير لـ "${booking.eventTitle}" (${newNotif.alertTimeFormatted}).`
+        )
+      );
     }
     setTimeout(() => setNotificationFeedback(null), 4000);
   };
 
   const handleTriggerTicketNotification = (booking: Booking) => {
-    const timestamps = calculateExpeditionTimestamps(booking);
-    const title = `🌿 [H-1] Départ dans 1h !`;
-    const body = `Votre expédition "${booking.eventTitle}" débute dans 1 heure à ${booking.location}. ${
-      booking.shuttleIncluded ? `Navette prévue : ${booking.shuttleDetail || 'Oui'}.` : ''
-    } Contrôlez votre Pass QR !`;
+    calculateExpeditionTimestamps(booking);
+    const title = tr('🌿 [H-1] Départ dans 1h !', '🌿 [1h] Departure in 1 hour!', '🌿 [قبل ساعة] الانطلاق خلال ساعة!');
+    const shuttleText = booking.shuttleIncluded
+      ? tr(
+          `Navette prévue : ${booking.shuttleDetail || 'Oui'}.`,
+          `Shuttle included: ${booking.shuttleDetail || 'Yes'}.`,
+          `النقل مشمول: ${booking.shuttleDetail || 'نعم'}.`
+        )
+      : '';
+    const body = tr(
+      `Votre expédition "${booking.eventTitle}" débute dans 1 heure à ${booking.location}. ${shuttleText} Contrôlez votre Pass QR !`,
+      `Your expedition "${booking.eventTitle}" starts in 1 hour at ${booking.location}. ${shuttleText} Check your QR Pass!`,
+      `تبدأ رحلتك "${booking.eventTitle}" خلال ساعة في ${booking.location}. ${shuttleText} تحقق من تذكرة QR!`
+    );
 
     simulateImmediateH1Alert(title, body);
     if (onTriggerTestNotification) {
       onTriggerTestNotification(title, body);
     }
-    setNotificationFeedback(`Alerte locale H-1 envoyée pour "${booking.eventTitle}".`);
+    setNotificationFeedback(
+      tr(
+        `Alerte locale H-1 envoyée pour "${booking.eventTitle}".`,
+        `Local 1h alert sent for "${booking.eventTitle}".`,
+        `تم إرسال تنبيه محلي قبل ساعة لـ "${booking.eventTitle}".`
+      )
+    );
     setTimeout(() => setNotificationFeedback(null), 4000);
   };
 
@@ -348,7 +431,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const ics = generateBookingICS(booking);
     downloadICS(`MANGOREMA_${booking.refNumber}.ics`, ics);
     setSyncedBookingIds((prev) => Array.from(new Set([...prev, booking.id])));
-    setCalendarFeedback(`Fichier .ics téléchargé pour "${booking.eventTitle}". Compatible Apple & Google Calendar.`);
+    setCalendarFeedback(
+      tr(
+        `Fichier .ics téléchargé pour "${booking.eventTitle}". Compatible Apple & Google Calendar.`,
+        `.ics file downloaded for "${booking.eventTitle}". Compatible with Apple & Google Calendar.`,
+        `تم تنزيل ملف .ics لـ "${booking.eventTitle}". متوافق مع تقويم Apple و Google.`
+      )
+    );
     setTimeout(() => setCalendarFeedback(null), 4000);
   };
 
@@ -360,7 +449,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const ics = generateAllBookingsICS(allPassBookings);
     downloadICS('MANGOREMA_Toutes_Expeditions.ics', ics);
     setSyncedBookingIds(allPassBookings.map((b) => b.id));
-    setCalendarFeedback(`${allPassBookings.length} pass exporté(s) en .ics pour vos agendas Google & Apple.`);
+    setCalendarFeedback(
+      tr(
+        `${allPassBookings.length} pass exporté(s) en .ics pour vos agendas Google & Apple.`,
+        `${allPassBookings.length} pass(es) exported as .ics for Google & Apple Calendars.`,
+        `تم تصدير ${allPassBookings.length} تذكرة بصيغة .ics لتقويم Google و Apple.`
+      )
+    );
     setTimeout(() => setCalendarFeedback(null), 4000);
   };
 
@@ -451,6 +546,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <h2 className="font-serif-display text-lg sm:text-2xl text-slate-900 dark:text-white font-extrabold tracking-tight truncate max-w-full">
                   {user.name}
                 </h2>
+                {effectiveVerificationStatus === 'VERIFIED' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenVerificationModal?.()}
+                    className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}</span>
+                  </button>
+                )}
                 {onUpdateProfileDetails && (
                   <button
                     type="button"
@@ -459,6 +564,62 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   >
                     <Pencil className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                     <span>{t.profile.editProfileBtn}</span>
+                  </button>
+                )}
+                {onOpenVerificationModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenVerificationModal}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap border ${
+                      effectiveVerificationStatus === 'VERIFIED'
+                        ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                        : effectiveVerificationStatus === 'PENDING_REVIEW'
+                        ? 'bg-amber-500/12 border-amber-500/35 text-amber-800 dark:text-amber-300'
+                        : effectiveVerificationStatus === 'REJECTED'
+                        ? 'bg-rose-500/12 border-rose-500/35 text-rose-700 dark:text-rose-300'
+                        : 'glass-surface border-emerald-500/35 text-emerald-700 dark:text-emerald-300 hover:border-emerald-500'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3 h-3 shrink-0" />
+                    <span>
+                      {isAdmin && pendingKycCount > 0
+                        ? `${tr('Modération KYC', 'KYC Moderation', 'مراجعة الهوية')} · ${pendingKycCount}`
+                        : effectiveVerificationStatus === 'VERIFIED'
+                        ? tr('Dossier vérifié', 'Verification', 'ملف موثق')
+                        : effectiveVerificationStatus === 'PENDING_REVIEW'
+                        ? tr('Vérification en cours', 'KYC pending', 'قيد المراجعة')
+                        : effectiveVerificationStatus === 'REJECTED'
+                        ? tr('Corriger dossier', 'Fix ID dossier', 'تصحيح الملف')
+                        : tr('Vérifier identité', 'Verify ID & phone', 'توثيق الهوية')}
+                    </span>
+                  </button>
+                )}
+                {isAdmin && onOpenStoreModerationModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenStoreModerationModal}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap border ${
+                      pendingStoreModerationCount > 0
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+                        : 'glass-surface border-stone-300 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:border-amber-500/50'
+                    }`}
+                  >
+                    <Store className="w-3 h-3 shrink-0" />
+                    <span>
+                      {pendingStoreModerationCount > 0
+                        ? `${tr('Modération Boutique', 'Store Moderation', 'مراجعة المتجر')} · ${pendingStoreModerationCount}`
+                        : tr('Catalogue Boutique', 'Store Catalog', 'كتالوج المتجر')}
+                    </span>
+                  </button>
+                )}
+                {onOpenIdentificationGate && (
+                  <button
+                    type="button"
+                    onClick={onOpenIdentificationGate}
+                    className="px-2.5 py-1 rounded-xl glass-surface hover:border-amber-500/50 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 transition whitespace-nowrap"
+                  >
+                    <UserCheck className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                    <span>{tr('Identification', 'Switch profile', 'تحديد الهوية')}</span>
                   </button>
                 )}
                 {onSubmitSite && (
@@ -474,9 +635,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <p className="text-xs font-bold text-amber-700 dark:text-amber-400 break-words">
-                {user.role}
+                {getAccountTypeShortLabel(user.accountType, lang)} · {localizeUserRoleLabel(user.role, lang)}
                 {user.homeCity ? ` · ${user.homeCity}` : ''}
-                {user.favoritePark ? ` · ${user.favoritePark}` : ''}
+                {user.favoritePark ? ` · ${localizeGabonSite(GABON_SITES_CATALOG.find((s) => s.name === user.favoritePark || s.shortName === user.favoritePark) || GABON_SITES_CATALOG[0], lang).shortName}` : ''}
               </p>
 
               {user.bio ? (
@@ -514,7 +675,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
               <div className="px-1.5 sm:px-3 min-w-0">
                 <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white block font-mono tabular-nums truncate">
-                  {user.stepsCount.toLocaleString(numberLocale)}
+                  {user.stepsCount.toLocaleString(locale)}
                 </span>
                 <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">{t.profile.metricSteps}</span>
               </div>
@@ -668,18 +829,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* 3 Featured Photo Slots */}
         <div className="grid grid-cols-3 gap-2 relative z-10">
           {[0, 1, 2].map((slotIdx) => {
-            const photo = topThreePhotos[slotIdx];
-            const rankLabel = slotIdx === 0 ? '#1 Favori' : `#${slotIdx + 1}`;
+            const rawPhoto = topThreePhotos[slotIdx];
+            const photo = rawPhoto ? localizePhoto(rawPhoto, lang) : undefined;
+            const rankLabel = slotIdx === 0 ? tr('#1 Favori', '#1 Favorite', '#1 المفضل') : `#${slotIdx + 1}`;
             const isCurrentlyTargeted = isInlineSelecting && activeSlotIndex === slotIdx;
 
-            return photo ? (
+            return photo && rawPhoto ? (
               <div
                 key={photo.id || slotIdx}
                 onClick={() => {
                   if (isInlineSelecting) {
                     setActiveSlotIndex(slotIdx);
                   } else {
-                    setSelectedPreviewPhoto(photo);
+                    setSelectedPreviewPhoto(rawPhoto);
                   }
                 }}
                 className={`group relative rounded-2xl overflow-hidden aspect-[3/4] border cursor-pointer shadow-lg bg-slate-950 transition-all ${
@@ -697,7 +859,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-black/30" />
 
                 {/* Rank Badge */}
-                <div className="absolute top-1.5 left-1.5 z-10">
+                <div className="absolute top-1.5 start-1.5 z-10">
                   <span
                     className={`px-1.5 py-0.5 rounded-md font-black text-[9px] shadow-md flex items-center gap-0.5 ${
                       slotIdx === 0
@@ -713,7 +875,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {/* Status Indicator / Zoom */}
-                <div className="absolute top-1.5 right-1.5 z-10">
+                <div className="absolute top-1.5 end-1.5 z-10">
                   {isInlineSelecting ? (
                     isCurrentlyTargeted ? (
                       <span className="w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center font-black text-[10px] shadow">
@@ -732,7 +894,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
 
                 {/* Bottom Info Overlay */}
-                <div className="absolute bottom-1.5 left-1.5 right-1.5 text-left pointer-events-none">
+                <div className="absolute bottom-1.5 inset-x-1.5 text-start pointer-events-none">
                   <span className="text-[7.5px] font-bold text-emerald-400 uppercase tracking-wider block truncate">
                     ✓ {photo.expeditionName || photo.parkName}
                   </span>
@@ -758,7 +920,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <Plus className="w-4 h-4" />
                 </div>
                 <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white block">
-                  Photo #{slotIdx + 1}
+                  {tr('Photo', 'Photo', 'صورة')} #{slotIdx + 1}
                 </span>
                 <span className="text-[8px] text-amber-700 dark:text-amber-400/90 font-medium">{t.profile.chooseBtn}</span>
               </button>
@@ -821,10 +983,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-1">
               {[
                 { id: 'all', label: t.profile.allExpeditionsFilter },
-                { id: 'mondah', label: '🌿 Mondah' },
-                { id: 'ivindo', label: '🌊 Ivindo' },
-                { id: 'pongara', label: '🏖️ Nyonié' },
-                { id: 'cristal', label: '⛰️ Monts de Cristal' },
+                { id: 'mondah', label: `🌿 ${tr('Mondah', 'Mondah', 'موندا')}` },
+                { id: 'ivindo', label: `🌊 ${tr('Ivindo', 'Ivindo', 'إيفيندو')}` },
+                { id: 'pongara', label: `🏖️ ${tr('Nyonié', 'Nyonié', 'نيونييه')}` },
+                { id: 'cristal', label: `⛰️ ${tr('Monts de Cristal', 'Crystal Mountains', 'جبال الكريستال')}` },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -841,8 +1003,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             {/* Photo Picker Grid */}
-            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto no-scrollbar pr-0.5">
-              {filteredExpeditionPhotos.map((photo) => {
+            <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto no-scrollbar pe-0.5">
+              {filteredExpeditionPhotos.map((rawPhoto) => {
+                const photo = localizePhoto(rawPhoto, lang);
                 const isSelectedInActiveSlot = user.topThreePhotoIds?.[activeSlotIndex] === photo.id;
                 const slotIndexIfAny = user.topThreePhotoIds?.indexOf(photo.id);
                 const isInAnotherSlot =
@@ -869,7 +1032,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
 
                     {/* Badge Indicator */}
-                    <div className="absolute top-1.5 right-1.5">
+                    <div className="absolute top-1.5 end-1.5">
                       {isSelectedInActiveSlot ? (
                         <span className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-black text-xs flex items-center justify-center shadow">
                           ✓
@@ -886,7 +1049,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
 
                     {/* Expedition details */}
-                    <div className="absolute bottom-1.5 left-1.5 right-1.5 text-left pointer-events-none">
+                    <div className="absolute bottom-1.5 inset-x-1.5 text-start pointer-events-none">
                       <span className="text-[7.5px] font-bold text-amber-400 uppercase tracking-wider block truncate">
                         {photo.expeditionName || photo.parkName}
                       </span>
@@ -957,40 +1120,144 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         <div className="lg:col-span-5 space-y-5">
-      {/* ESPACES PROFESSIONNEL & MAGASIN */}
-      {(onSwitchWorkspaceMode || onOpenVendorPortal) && (
-        <div className="glass-card border-amber-500/35 rounded-3xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-                {t.profile.proStoreTitle}
-              </h3>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                {t.profile.proStoreSubtitle}
-              </p>
+      {/* VALIDATION D'IDENTITÉ & NUMÉRO DE TÉLÉPHONE */}
+      {onOpenVerificationModal && (
+        <div className="glass-card border-emerald-500/35 rounded-3xl p-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
+                  {tr('Validation du profil & Identité', 'Identity & Phone Verification', 'توثيق الملف والهوية')}
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                  {tr('Confirmation SMS · CNI / Passeport · Selfie', 'SMS confirmation · Official ID · Selfie', 'تأكيد SMS · بطاقة الهوية / جواز السفر · سيلفي')}
+                </p>
+              </div>
             </div>
-            {onOpenVendorPortal && (
-              <button
-                type="button"
-                onClick={onOpenVendorPortal}
-                className="text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline shrink-0"
-              >
-                {t.profile.quickPortal}
-              </button>
-            )}
+            <span
+              className={`text-[11px] font-black shrink-0 ${
+                effectiveVerificationStatus === 'VERIFIED'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : effectiveVerificationStatus === 'PENDING_REVIEW'
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : effectiveVerificationStatus === 'REJECTED'
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {effectiveVerificationStatus === 'VERIFIED'
+                ? tr('Vérifié', 'Verified', 'موثق')
+                : effectiveVerificationStatus === 'PENDING_REVIEW'
+                ? tr('En attente', 'In review', 'قيد المراجعة')
+                : effectiveVerificationStatus === 'REJECTED'
+                ? tr('À corriger', 'Rejected', 'مرفوض')
+                : effectiveVerificationStatus === 'PHONE_VERIFIED'
+                ? tr('Tél. OK', 'Phone OK', 'الهاتف مؤكد')
+                : tr('Non vérifié', 'Unverified', 'غير موثق')}
+            </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-            {onSwitchWorkspaceMode && (
+          <div className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Téléphone (SMS)', 'Phone (SMS)', 'الهاتف (SMS)')}</span>
+              </span>
+              <span className={`font-bold ${user.phoneVerified ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                {user.phoneVerified
+                  ? `${tr('Confirmé', 'Confirmed', 'مؤكد')} · ${user.phone}`
+                  : tr('À confirmer', 'To verify', 'قيد التأكيد')}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Pièce d’identité & Selfie', 'ID Document & Selfie', 'وثيقة الهوية وسيلفي')}</span>
+              </span>
+              <span className="font-bold">
+                {effectiveVerificationStatus === 'VERIFIED'
+                  ? tr('Validée', 'Verified', 'معتمدة')
+                  : effectiveVerificationStatus === 'PENDING_REVIEW'
+                  ? tr('En cours d’examen', 'Under review', 'قيد الفحص')
+                  : effectiveVerificationStatus === 'REJECTED'
+                  ? tr('Refusée', 'Rejected', 'مرفوضة')
+                  : tr('À soumettre', 'To submit', 'للتقديم')}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenVerificationModal}
+            className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition active:scale-[0.98]"
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>
+              {isAdmin && pendingKycCount > 0
+                ? `${tr('Ouvrir la modération KYC', 'Open KYC moderation', 'فتح مراجعة الهوية')} (${pendingKycCount})`
+                : effectiveVerificationStatus === 'VERIFIED'
+                ? tr('Consulter mon dossier vérifié', 'View verified dossier', 'عرض ملفي الموثق')
+                : effectiveVerificationStatus === 'PENDING_REVIEW'
+                ? tr('Suivre ou modifier mon dossier', 'Track / update dossier', 'متابعة أو تعديل ملفي')
+                : tr('Valider mon numéro et mon identité', 'Verify my phone & ID', 'تأكيد رقمي وهويتي')}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* ESPACE DÉDIÉ SELON LE TYPE DE PROFIL */}
+      {(onSwitchWorkspaceMode || onOpenVendorPortal || onSwitchAccountType) && (() => {
+        const currentType: AccountType = user.accountType || 'PARTICULIER';
+        const isCommerce = currentType === 'COMMERCE';
+        const isGuidePro = currentType === 'PROFESSION_GUIDE';
+
+        return (
+          <div className="glass-card border-amber-500/35 rounded-3xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
+                  {isCommerce
+                    ? tr('Espace Commerce & Boutique', 'Store & Inventory Workspace', 'مساحة المتجر والمخزون')
+                    : isGuidePro
+                    ? tr('Espace Profession & Guide', 'Guide & Professional Workspace', 'مساحة المرشد والمهنيين')
+                    : tr('Catégorie de Profil & Accès', 'Profile Separation & Workspaces', 'فئة الملف والوصول')}
+                </h3>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {isCommerce
+                    ? tr('Gérez votre vitrine, vos stocks et les commandes clients.', 'Manage gear stock, rentals and orders.', 'أدر واجهة متجرك ومخزونك وطلبات العملاء.')
+                    : isGuidePro
+                    ? tr('Publiez vos sorties encadrées et suivez vos réservations.', 'Publish guided outings and track bookings.', 'انشر رحلاتك الموجهة وتابع حجوزاتك.')
+                    : tr(
+                        'Profil actif : Particulier. Changez d’accès pour ouvrir une boutique ou un espace guide.',
+                        'Active profile: Individual Explorer. Switch access to open a store or guide workspace.',
+                        'الملف النشط: مستكشف فردي. بدّل الوصول لفتح متجر أو مساحة مرشد.'
+                      )}
+                </p>
+              </div>
+              {onOpenVendorPortal && (isCommerce || isGuidePro) && (
+                <button
+                  type="button"
+                  onClick={onOpenVendorPortal}
+                  className="text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline shrink-0"
+                >
+                  {t.profile.quickPortal}
+                </button>
+              )}
+            </div>
+
+            {isGuidePro && onSwitchWorkspaceMode && (
               <button
                 type="button"
                 onClick={() => onSwitchWorkspaceMode('professional')}
-                className="min-h-[56px] p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-500/35 text-start flex items-center gap-3 hover:border-emerald-500 transition active:scale-[0.98]"
+                className="w-full min-h-[56px] p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-500/40 text-start flex items-center gap-3 hover:border-emerald-500 transition active:scale-[0.98]"
               >
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <Award className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <strong className="text-xs font-black text-emerald-900 dark:text-emerald-200 block truncate">
                     {t.profile.proVersionTitle}
                   </strong>
@@ -998,19 +1265,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {t.profile.proVersionDesc}
                   </span>
                 </div>
+                <ChevronRight className="w-4 h-4 text-emerald-700 dark:text-emerald-300 shrink-0 rtl:rotate-180" />
               </button>
             )}
 
-            {onSwitchWorkspaceMode && (
+            {isCommerce && onSwitchWorkspaceMode && (
               <button
                 type="button"
                 onClick={() => onSwitchWorkspaceMode('store')}
-                className="min-h-[56px] p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500/35 text-start flex items-center gap-3 hover:border-amber-500 transition active:scale-[0.98]"
+                className="w-full min-h-[56px] p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-500/40 text-start flex items-center gap-3 hover:border-amber-500 transition active:scale-[0.98]"
               >
                 <div className="w-10 h-10 rounded-xl copper-gradient text-slate-950 flex items-center justify-center shrink-0">
                   <Store className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <strong className="text-xs font-black text-amber-950 dark:text-amber-200 block truncate">
                     {t.profile.storeVersionTitle}
                   </strong>
@@ -1018,11 +1286,53 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {t.profile.storeVersionDesc}
                   </span>
                 </div>
+                <ChevronRight className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0 rtl:rotate-180" />
               </button>
             )}
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              {ACCOUNT_TYPES_CATALOG.map((item) => {
+                const isSelected = currentType === item.id;
+                const ItemIcon =
+                  item.id === 'COMMERCE'
+                    ? Store
+                    : item.id === 'PROFESSION_GUIDE'
+                    ? Award
+                    : Compass;
+                const label =
+                  lang === 'en'
+                    ? item.shortLabelEn
+                    : lang === 'ar'
+                    ? item.shortLabelAr
+                    : item.shortLabelFr;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (onSwitchAccountType) {
+                        onSwitchAccountType(item.id);
+                      } else if (onOpenIdentificationGate) {
+                        onOpenIdentificationGate();
+                      }
+                    }}
+                    className={`min-h-[44px] px-2 py-2 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center gap-1 transition active:scale-[0.98] ${
+                      isSelected
+                        ? 'copper-gradient border-amber-500 text-slate-950 shadow-sm'
+                        : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:border-amber-500/45'
+                    }`}
+                  >
+                    <ItemIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate max-w-full">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Accès rapide Contributions & Chat depuis Aperçu */}
       <div className="glass-card rounded-3xl p-4 space-y-2.5">
@@ -1096,6 +1406,80 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
       </div>
+
+      {(() => {
+        const now = Date.now();
+        const activeOffers = myReceivedStoreOffers.filter(
+          (o) => o.status === 'ACTIVE' && o.expiresAtMs > now
+        );
+        if (activeOffers.length === 0) return null;
+        return (
+          <div className="glass-card border border-amber-500/40 rounded-3xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>{tr('Offres personnalisées reçues', 'Personalized offers received', 'عروض مخصصة مستلمة')} ({activeOffers.length})</span>
+              </h3>
+            </div>
+            <div className="space-y-2">
+              {activeOffers.map((offer) => (
+                <div
+                  key={offer.id}
+                  className="p-3 rounded-2xl glass-surface space-y-2 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 block truncate">
+                        {offer.storeName} · -{offer.discountPercent}%
+                      </span>
+                      <strong className="text-slate-900 dark:text-white block truncate">
+                        {offer.listingTitle}
+                      </strong>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5">
+                        « {offer.message} »
+                      </p>
+                    </div>
+                    <div className="text-end shrink-0 tabular-nums">
+                      <strong className="font-mono text-sm font-black text-amber-700 dark:text-amber-400 block">
+                        {offer.offerPrice.toLocaleString(locale)} F
+                      </strong>
+                      <span className="font-mono text-[10px] text-slate-400 line-through">
+                        {offer.originalPrice.toLocaleString(locale)} F
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-white/10">
+                    <span className="text-[10px] text-slate-500">
+                      {tr('Expire :', 'Expires:', 'تنتهي:')} {offer.expiresAtLabel}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {onDeclineStoreOffer && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeclineStoreOffer(offer)}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl glass-surface text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                        >
+                          {tr('Décliner', 'Decline', 'رفض')}
+                        </button>
+                      )}
+                      {onUseStoreOffer && (
+                        <button
+                          type="button"
+                          onClick={() => onUseStoreOffer(offer)}
+                          className="min-h-[34px] px-3 py-1 rounded-xl copper-gradient text-slate-950 font-black text-[11px] flex items-center gap-1"
+                        >
+                          <Tag className="w-3 h-3 shrink-0" />
+                          <span>{tr('Profiter', 'Claim offer', 'استفد من العرض')}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {offlineQueueCount > 0 && (
         <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-500/40 rounded-2xl px-3.5 py-2.5 text-start text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
@@ -1184,6 +1568,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               authUser={authUser ?? null}
               userProfile={user}
               filterOnlyOwnUserId={contribScope === 'mine' && authUser ? authUser.uid : undefined}
+              verifiedUserIds={verifiedUserIds}
               onSignInGoogle={() => onSignInGoogle?.()}
               onPublishContribution={onPublishSiteContribution}
               onDeleteContribution={onDeleteSiteContribution}
@@ -1224,32 +1609,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {favoritePhotos.map((photo) => (
-                  <div
-                    key={photo.id}
-                    onClick={() => setSelectedPreviewPhoto(photo)}
-                    className="group relative rounded-2xl overflow-hidden aspect-[4/3] border border-stone-200 dark:border-white/10 hover:border-amber-500/50 cursor-pointer shadow-md bg-slate-950 transition"
-                  >
-                    <img
-                      src={sanitizeImageUrl(photo.url, { allowDataImage: true })}
-                      alt={photo.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
-                    <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-amber-500/90 text-slate-950 flex items-center justify-center shadow">
-                      <Heart className="w-3 h-3 fill-current" />
-                    </span>
-                    <div className="absolute bottom-2 left-2 right-2 text-left">
-                      <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider block truncate">
-                        {photo.parkName}
+                {favoritePhotos.map((rawPhoto) => {
+                  const photo = localizePhoto(rawPhoto, lang);
+                  return (
+                    <div
+                      key={photo.id}
+                      onClick={() => setSelectedPreviewPhoto(rawPhoto)}
+                      className="group relative rounded-2xl overflow-hidden aspect-[4/3] border border-stone-200 dark:border-white/10 hover:border-amber-500/50 cursor-pointer shadow-md bg-slate-950 transition"
+                    >
+                      <img
+                        src={sanitizeImageUrl(photo.url, { allowDataImage: true })}
+                        alt={photo.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+                      <span className="absolute top-2 end-2 w-5 h-5 rounded-full bg-amber-500/90 text-slate-950 flex items-center justify-center shadow">
+                        <Heart className="w-3 h-3 fill-current" />
                       </span>
-                      <span className="text-[11px] font-bold text-white block truncate leading-tight drop-shadow">
-                        {photo.title}
-                      </span>
+                      <div className="absolute bottom-2 inset-x-2 text-start">
+                        <span className="text-[8px] font-bold text-amber-400 uppercase tracking-wider block truncate">
+                          {photo.parkName}
+                        </span>
+                        <span className="text-[11px] font-bold text-white block truncate leading-tight drop-shadow">
+                          {photo.title}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1263,6 +1651,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           userProfile={user}
           publicProfiles={publicProfiles}
           proProfiles={proProfiles}
+          storeProfiles={storeProfiles}
           directChats={directChats}
           initialRecipient={initialChatRecipient || localChatRecipient}
           onClearInitialRecipient={() => {
@@ -1573,7 +1962,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                   <div className="text-end shrink-0 tabular-nums">
                     <strong className="font-mono text-amber-700 dark:text-amber-400 block">
-                      {ord.grandTotalCharged.toLocaleString(numberLocale)} F
+                      {ord.grandTotalCharged.toLocaleString(locale)} F
                     </strong>
                     <span
                       className={`text-[10px] font-bold inline-block mt-0.5 ${
@@ -1584,14 +1973,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           : 'text-red-700 dark:text-red-400'
                       }`}
                     >
-                      {ord.paymentStatus}
+                      {ord.paymentStatus === 'CONFIRMED'
+                        ? tr('CONFIRMÉ', 'CONFIRMED', 'مؤكد')
+                        : ord.paymentStatus === 'PENDING'
+                        ? tr('EN ATTENTE', 'PENDING', 'قيد الانتظار')
+                        : tr('REMBOURSÉ', 'REFUNDED', 'مسترد')}
                     </span>
                   </div>
                 </div>
 
                 <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
                   {t.profile.receiptLabel} {ord.receiptHash}
-                  {ord.depositTotal > 0 ? ` · ${t.profile.depositShort} ${ord.depositTotal.toLocaleString(numberLocale)} F` : ''}
+                  {ord.depositTotal > 0 ? ` · ${t.profile.depositShort} ${ord.depositTotal.toLocaleString(locale)} F` : ''}
                 </div>
 
                 {ord.paymentStatus !== 'REFUNDED' && (
@@ -1609,7 +2002,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {onRefundOrder && (
                       <button
                         type="button"
-                        onClick={() => onRefundOrder(ord, 'Annulation client depuis Profil')}
+                        onClick={() =>
+                          onRefundOrder(
+                            ord,
+                            tr('Annulation client depuis Profil', 'Customer cancellation from Profile', 'إلغاء العميل من الملف الشخصي')
+                          )
+                        }
                         className="py-1.5 px-2.5 glass-surface text-red-700 dark:text-red-400 font-bold rounded-xl text-[11px] flex items-center gap-1"
                       >
                         <RotateCcw className="w-3 h-3" />
@@ -1708,7 +2106,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                         {pass.source === 'marketplace_order' && (
                           <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                            Panier Unifié
+                            {tr('Panier Unifié', 'Unified Cart', 'السلة الموحدة')}
                           </span>
                         )}
                       </div>
@@ -1718,7 +2116,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <img
                         src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-                        alt="Logo MANGOREMA Pangolin"
+                        alt={tr('Logo MANGOREMA Pangolin', 'MANGOREMA Pangolin Logo', 'شعار MANGOREMA بانغولين')}
                         className="w-8 h-8 rounded-full border border-amber-500/50 p-0.5 bg-[#080B09] shadow-sm object-cover"
                       />
                       <div className="w-9 h-9 rounded-xl bg-stone-100 dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center text-amber-700 dark:text-amber-400">
@@ -1732,22 +2130,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="flex items-center gap-2 text-[10px] text-slate-700 dark:text-slate-300">
                       {b.shuttleIncluded && (
                         <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
-                          <Bus className="w-3 h-3" /> Navette A/R
+                          <Bus className="w-3 h-3" /> {tr('Navette A/R', 'Round-trip shuttle', 'نقل ذهاب وإياب')}
                         </span>
                       )}
                       {b.tentIncluded && (
                         <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                          <Tent className="w-3 h-3" /> Tente
+                          <Tent className="w-3 h-3" /> {tr('Tente', 'Tent', 'خيمة')}
                         </span>
                       )}
                       {b.guideIncluded && (
                         <span className="flex items-center gap-1 text-slate-700 dark:text-slate-300">
-                          <UserCheck className="w-3 h-3" /> Écoguide
+                          <UserCheck className="w-3 h-3" /> {tr('Écoguide', 'Ecoguide', 'مرشد بيئي')}
                         </span>
                       )}
                     </div>
                     <strong className="text-amber-700 dark:text-amber-400 font-mono">
-                      {b.totalAmount.toLocaleString(numberLocale)} F ({b.paymentMethod})
+                      {b.totalAmount.toLocaleString(locale)} F ({b.paymentMethod})
                     </strong>
                   </div>
 
@@ -1882,15 +2280,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         );
         const existingBadgeIds = new Set(user.badges.map((b) => b.id));
         const mergedById: Record<string, { id: string; name: string; icon: string; desc: string }> = {};
-        for (const b of user.badges) mergedById[b.id] = b;
-        for (const vb of unlockedVirtualEcoBadges) {
+        for (const rawB of user.badges) {
+          const b = localizeUserBadge(rawB, lang);
+          mergedById[b.id] = b;
+        }
+        for (const rawVb of unlockedVirtualEcoBadges) {
+          const vb = localizeVirtualBadge(rawVb, lang);
           if (!existingBadgeIds.has(vb.id)) mergedById[vb.id] = vb;
         }
         for (const comp of ecoChallenges) {
           if (!mergedById[comp.badgeId]) {
+            const matchedVirtual = ALL_VIRTUAL_ECO_BADGES.find((vb) => vb.id === comp.badgeId);
+            const localizedName = matchedVirtual ? localizeVirtualBadge(matchedVirtual, lang).name : comp.badgeName;
             mergedById[comp.badgeId] = {
               id: comp.badgeId,
-              name: comp.badgeName,
+              name: localizedName,
               icon: comp.badgeIcon,
               desc: `${comp.parkName} · ${comp.completedAtLabel}`,
             };
@@ -1953,6 +2357,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {currentSubTab === 'parametres' && (
         <div className="space-y-6">
+          {onOpenVerificationModal && (
+            <div className="glass-card border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                    {tr('Validation d’identité & téléphone (KYC)', 'Identity & Phone Verification (KYC)', 'توثيق الهوية والهاتف (KYC)')}
+                  </h3>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                    {user.phoneVerified
+                      ? `${tr('Téléphone confirmé', 'Phone confirmed', 'الهاتف مؤكد')} (${user.phone})`
+                      : tr('Téléphone non confirmé', 'Phone not confirmed', 'الهاتف غير مؤكد')}{' '}
+                    ·{' '}
+                    {effectiveVerificationStatus === 'VERIFIED'
+                      ? tr('Identité validée', 'ID verified', 'الهوية موثقة')
+                      : effectiveVerificationStatus === 'PENDING_REVIEW'
+                      ? tr('Dossier en examen', 'Dossier under review', 'الملف قيد المراجعة')
+                      : tr('Pièce d’identité à soumettre', 'ID document required', 'مطلوب تقديم وثيقة الهوية')}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenVerificationModal}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{tr('Gérer la vérification', 'Manage verification', 'إدارة التوثيق')}</span>
+              </button>
+            </div>
+          )}
 
       {/* Club, Offline Maps & Action Links Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
@@ -1968,8 +2405,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }`}
           >
             {user.subscription === 'Gratuit (0 F)'
-              ? `${user.subscription} · ${t.profile.clubWithAds}`
-              : `${user.subscription} · ${t.profile.clubNoAds}`}
+              ? `${localizeSubscriptionLabel(user.subscription, lang)} · ${t.profile.clubWithAds}`
+              : `${localizeSubscriptionLabel(user.subscription, lang)} · ${t.profile.clubNoAds}`}
           </span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
@@ -2162,7 +2599,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       )}
 
       {/* Fullscreen Photo Lightbox */}
-      {selectedPreviewPhoto && (
+      {selectedPreviewPhoto && (() => {
+        const previewPhoto = localizePhoto(selectedPreviewPhoto, lang);
+        return (
         <div
           className="fixed inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 animate-in fade-in"
           onClick={() => setSelectedPreviewPhoto(null)}
@@ -2170,12 +2609,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex justify-between items-center text-white">
             <div>
               <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
-                {selectedPreviewPhoto.parkName} · {selectedPreviewPhoto.date}
+                {previewPhoto.parkName} · {previewPhoto.date}
               </span>
-              <h3 className="font-bold text-base text-white">{selectedPreviewPhoto.title}</h3>
+              <h3 className="font-bold text-base text-white">{previewPhoto.title}</h3>
             </div>
             <button
               onClick={() => setSelectedPreviewPhoto(null)}
+              aria-label={t.common.close}
               className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20 transition"
             >
               ✕
@@ -2184,8 +2624,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div className="flex-1 flex items-center justify-center py-4">
             <img
-              src={sanitizeImageUrl(selectedPreviewPhoto.url, { allowDataImage: true })}
-              alt={selectedPreviewPhoto.title}
+              src={sanitizeImageUrl(previewPhoto.url, { allowDataImage: true })}
+              alt={previewPhoto.title}
               referrerPolicy="no-referrer"
               className="max-h-[70vh] max-w-full rounded-2xl object-contain shadow-2xl border border-white/10"
               onClick={(e) => e.stopPropagation()}
@@ -2193,10 +2633,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           <div className="glass-modal rounded-2xl p-4 max-w-md mx-auto w-full text-center space-y-2.5">
-            <p className="text-xs text-slate-300 leading-relaxed">{selectedPreviewPhoto.caption}</p>
-            {selectedPreviewPhoto.expeditionName && (
+            <p className="text-xs text-slate-300 leading-relaxed">{previewPhoto.caption}</p>
+            {previewPhoto.expeditionName && (
               <span className="inline-block text-[11px] text-amber-400 font-bold">
-                🌿 {t.profile.expeditionPrefix} {selectedPreviewPhoto.expeditionName}
+                🌿 {t.profile.expeditionPrefix} {previewPhoto.expeditionName}
               </span>
             )}
             <div className="flex gap-2 justify-center pt-1">
@@ -2229,7 +2669,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Galerie Détaillée de Badges (Modal Animé) */}
       <BadgesGalleryModal
@@ -2300,6 +2741,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 disabled={isSavingProfile}
               />
 
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
+                  {tr('Catégorie de profil', 'Profile category', 'فئة الملف الشخصي')}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {ACCOUNT_TYPES_CATALOG.map((item) => {
+                    const isSelected = editAccountType === item.id;
+                    const label =
+                      lang === 'en'
+                        ? item.shortLabelEn
+                        : lang === 'ar'
+                        ? item.shortLabelAr
+                        : item.shortLabelFr;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setEditAccountType(item.id);
+                          const previousDefaultRoles = ACCOUNT_TYPES_CATALOG.map((a) => a.defaultRoleFr);
+                          if (!editRole.trim() || previousDefaultRoles.includes(editRole.trim()) || editRole === 'Explorateur Rang 3 · Gabon') {
+                            setEditRole(item.defaultRoleFr);
+                          }
+                        }}
+                        className={`min-h-[42px] px-2 py-2 rounded-xl border text-[11px] font-bold transition ${
+                          isSelected
+                            ? 'copper-gradient border-amber-500 text-slate-950 shadow-sm'
+                            : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate block">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">
@@ -2351,11 +2830,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onChange={(e) => setEditFavoritePark(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
                   >
-                    {GABON_SITES_CATALOG.map((s) => (
-                      <option key={s.id} value={s.name} className="bg-white dark:bg-slate-900">
-                        {s.shortName}
-                      </option>
-                    ))}
+                    {GABON_SITES_CATALOG.map((rawSite) => {
+                      const s = localizeGabonSite(rawSite, lang);
+                      return (
+                        <option key={s.id} value={rawSite.name} className="bg-white dark:bg-slate-900">
+                          {s.shortName}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>

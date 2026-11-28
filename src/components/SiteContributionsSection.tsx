@@ -19,6 +19,7 @@ import {
   Tent,
   Signpost,
   AlertCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   SiteContribution,
@@ -29,6 +30,7 @@ import { GABON_SITES_CATALOG, resolveGabonSiteByParkNameOrId } from '../data/gab
 import { MediaCaptureBox } from './MediaCaptureBox';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
+import { localizeGabonSite } from '../i18n/catalogTranslations';
 
 interface AuthUserSummary {
   uid: string;
@@ -61,6 +63,7 @@ interface SiteContributionsSectionProps {
   onPublishContribution: (input: SiteContributionDraftInput) => Promise<void>;
   onDeleteContribution: (item: SiteContribution) => Promise<void>;
   onStartPrivateChat?: (target: { uid: string; displayName: string; avatarUrl?: string; subtitle?: string }) => void;
+  verifiedUserIds?: Set<string>;
 }
 
 const CONTRIBUTION_TYPE_ICONS: Record<
@@ -86,8 +89,9 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
   onPublishContribution,
   onDeleteContribution,
   onStartPrivateChat,
+  verifiedUserIds,
 }) => {
-  const { t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const effectiveTitle = title ?? t.contributions.title;
   const effectiveSubtitle = subtitle ?? t.contributions.subtitle;
   const [localParkFilter, setLocalParkFilter] = useState<string>(activeParkFilter || 'all');
@@ -198,7 +202,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
       setUploadProgress(null);
       setIsComposerOpen(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Publication impossible pour le moment.');
+      setFormError(err instanceof Error ? err.message : tr('Publication impossible pour le moment.', 'Unable to publish right now.', 'تعذر النشر حالياً.'));
       setUploadProgress(null);
     } finally {
       setIsSubmitting(false);
@@ -258,7 +262,8 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
           {t.contributions.allSites} · <span className="tabular-nums">{Object.values(countsByPark).reduce((a, b) => a + b, 0)}</span>
         </button>
 
-        {GABON_SITES_CATALOG.map((site) => {
+        {GABON_SITES_CATALOG.map((rawSite) => {
+          const site = localizeGabonSite(rawSite, lang);
           const isActive = effectiveParkFilter === site.id;
           const count = countsByPark[site.id] || 0;
           return (
@@ -294,7 +299,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
               <span className="font-semibold text-emerald-700 dark:text-emerald-300">
                 {effectiveParkFilter === 'all'
                   ? t.contributions.emptyAllParks
-                  : resolveGabonSiteByParkNameOrId(effectiveParkFilter).name}
+                  : localizeGabonSite(resolveGabonSiteByParkNameOrId(effectiveParkFilter), lang).name}
               </span>
               .
             </p>
@@ -313,7 +318,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
           {scopedContributions.map((item) => {
             const safePhoto = !brokenImages[item.id] ? sanitizeImageUrl(item.photoUrl) : undefined;
             const safeAvatar = sanitizeImageUrl(item.authorAvatar);
-            const siteMeta = resolveGabonSiteByParkNameOrId(item.parkId);
+            const siteMeta = localizeGabonSite(resolveGabonSiteByParkNameOrId(item.parkId), lang);
             const displayImage = safePhoto || siteMeta.coverImage;
             const typeText = t.contributions.types[item.contributionType] || t.contributions.types.PHOTO;
             const TypeIcon = CONTRIBUTION_TYPE_ICONS[item.contributionType] || Camera;
@@ -353,7 +358,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                         type="button"
                         onClick={() => setLightboxItem(item)}
                         className="p-2 rounded-lg bg-black/50 hover:bg-black/70 text-white backdrop-blur-md transition-colors"
-                        aria-label={`Agrandir ${item.title}`}
+                        aria-label={`${tr('Agrandir', 'Enlarge', 'تكبير')} ${item.title}`}
                       >
                         <Maximize2 className="w-3.5 h-3.5" />
                       </button>
@@ -395,8 +400,14 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                         </div>
                       )}
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {item.authorName}
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
+                          <span className="truncate">{item.authorName}</span>
+                          {verifiedUserIds?.has(item.userId) && (
+                            <ShieldCheck
+                              className="w-3.5 h-3.5 text-emerald-500 shrink-0"
+                              aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
+                            />
+                          )}
                         </p>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                           {item.createdAtLabel}
@@ -429,7 +440,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                           disabled={deletingId === item.id}
                           onClick={() => handleDelete(item)}
                           className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 transition-colors"
-                          aria-label="Supprimer ma contribution"
+                          aria-label={tr('Supprimer ma contribution', 'Delete my contribution', 'حذف مساهمتي')}
                         >
                           {deletingId === item.id ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -496,11 +507,14 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                       onChange={(e) => setSelectedSiteId(e.target.value)}
                       className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                     >
-                      {GABON_SITES_CATALOG.map((site) => (
-                        <option key={site.id} value={site.id} className="bg-white dark:bg-slate-900">
-                          {site.name}
-                        </option>
-                      ))}
+                      {GABON_SITES_CATALOG.map((rawSite) => {
+                        const site = localizeGabonSite(rawSite, lang);
+                        return (
+                          <option key={site.id} value={site.id} className="bg-white dark:bg-slate-900">
+                            {site.name}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -634,7 +648,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    {lightboxItem.parkName}
+                    {localizeGabonSite(resolveGabonSiteByParkNameOrId(lightboxItem.parkId), lang).name}
                     {lightboxItem.zoneLabel ? ` · ${lightboxItem.zoneLabel}` : ''}
                   </p>
                   <h4 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">
@@ -646,12 +660,16 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                     type="button"
                     onClick={() => {
                       const target = lightboxItem;
+                      const siteLabel = localizeGabonSite(
+                        resolveGabonSiteByParkNameOrId(target.parkId),
+                        lang
+                      ).name;
                       setLightboxItem(null);
                       onStartPrivateChat({
                         uid: target.userId,
                         displayName: target.authorName,
                         avatarUrl: sanitizeImageUrl(target.authorAvatar),
-                        subtitle: target.parkName,
+                        subtitle: siteLabel,
                       });
                     }}
                     className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"

@@ -4,6 +4,7 @@
  */
 
 import {
+  AppLanguage,
   Booking,
   EcoChallengeCompletion,
   ExpeditionEvent,
@@ -14,6 +15,11 @@ import {
   ECO_CHALLENGES_CATALOG,
 } from '../data/ecoChallenges';
 import { sanitizeImageUrl } from './urlSecurity';
+import {
+  localizeUserBadge,
+  localizeVirtualBadge,
+  localizeUserRoleLabel,
+} from '../i18n/catalogTranslations';
 
 export type ShareCardTheme = 'emerald' | 'copper' | 'night';
 
@@ -86,10 +92,15 @@ const THEME_PALETTES: Record<
   },
 };
 
+function pickText(lang: AppLanguage, fr: string, en: string, ar: string): string {
+  return lang === 'en' ? en : lang === 'ar' ? ar : fr;
+}
+
 export function collectAvailableShareAchievements(
   booking: Booking,
   user: UserProfile,
-  ecoChallenges: EcoChallengeCompletion[]
+  ecoChallenges: EcoChallengeCompletion[],
+  lang: AppLanguage = 'fr'
 ): ShareAchievementOption[] {
   const options: ShareAchievementOption[] = [];
   const seen = new Set<string>();
@@ -109,12 +120,12 @@ export function collectAvailableShareAchievements(
       id: key,
       kind: 'challenge',
       title: ch.badgeName,
-      subtitle: `Défi Zéro Déchet accompli · ${ch.parkName}`,
+      subtitle: `${pickText(lang, 'Défi Zéro Déchet accompli', 'Zero Waste Challenge completed', 'تم إنجاز تحدي صفر نفايات')} · ${ch.parkName}`,
       icon: ch.badgeIcon,
       badgeLabel:
         ch.eventId === booking.eventId
-          ? 'DÉFI ACCOMPLI SUR CETTE EXPÉDITION'
-          : 'DÉFI ZÉRO DÉCHET ACCOMPLI',
+          ? pickText(lang, 'DÉFI ACCOMPLI SUR CETTE EXPÉDITION', 'CHALLENGE COMPLETED ON THIS EXPEDITION', 'تحدٍ منجز في هذه الرحلة')
+          : pickText(lang, 'DÉFI ZÉRO DÉCHET ACCOMPLI', 'ZERO WASTE CHALLENGE COMPLETED', 'تحدي صفر نفايات منجز'),
       ecoPoints: ch.ecoPoints,
       completedDate: ch.completedAtLabel,
       proofPhotoUrl: ch.proofPhotoUrl,
@@ -124,36 +135,38 @@ export function collectAvailableShareAchievements(
 
   // 2. Include unlocked virtual eco-badges if not already covered by completion objects
   const unlockedVirtual = new Set(user.unlockedBadgeIds || []);
-  for (const vb of ALL_VIRTUAL_ECO_BADGES) {
-    if (!unlockedVirtual.has(vb.id)) continue;
-    const alreadyFromCompletion = ecoChallenges.some((c) => c.badgeId === vb.id);
+  for (const vbRaw of ALL_VIRTUAL_ECO_BADGES) {
+    if (!unlockedVirtual.has(vbRaw.id)) continue;
+    const alreadyFromCompletion = ecoChallenges.some((c) => c.badgeId === vbRaw.id);
     if (alreadyFromCompletion) continue;
-    const key = `vbadge:${vb.id}`;
+    const key = `vbadge:${vbRaw.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const vb = localizeVirtualBadge(vbRaw, lang);
     options.push({
       id: key,
       kind: 'badge',
       title: vb.name,
       subtitle: vb.desc,
       icon: vb.icon,
-      badgeLabel: 'BADGE ÉCOLOGIQUE DÉBLOQUÉ',
+      badgeLabel: pickText(lang, 'BADGE ÉCOLOGIQUE DÉBLOQUÉ', 'ECO BADGE UNLOCKED', 'تم فتح شارة بيئية'),
       ecoPoints: vb.ecoPointsReward,
     });
   }
 
   // 3. Include user's core ANPN/ecotourism badges
-  for (const b of user.badges) {
-    const key = `badge:${b.id}`;
+  for (const bRaw of user.badges) {
+    const key = `badge:${bRaw.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    const b = localizeUserBadge(bRaw, lang);
     options.push({
       id: key,
       kind: 'badge',
       title: b.name,
       subtitle: b.desc,
       icon: b.icon,
-      badgeLabel: 'BADGE ÉCOTOURISME CERTIFIÉ',
+      badgeLabel: pickText(lang, 'BADGE ÉCOTOURISME CERTIFIÉ', 'CERTIFIED ECOTOURISM BADGE', 'شارة سياحة بيئية معتمدة'),
     });
   }
 
@@ -162,13 +175,14 @@ export function collectAvailableShareAchievements(
     const catalogMatch = ECO_CHALLENGES_CATALOG.find(
       (c) => c.eventId === booking.eventId
     );
+    const localizedBadge = catalogMatch ? localizeVirtualBadge(catalogMatch.badge, lang) : null;
     options.push({
       id: `exp:${booking.id}`,
       kind: 'expedition',
-      title: catalogMatch?.badge.name || 'Explorateur MANGOREMA',
+      title: localizedBadge?.name || pickText(lang, 'Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف مانغوريما'),
       subtitle: `${booking.eventTitle} · ${booking.location}`,
       icon: catalogMatch?.badge.icon || '🌿',
-      badgeLabel: 'EXPÉDITION CONFIRMÉE GABON',
+      badgeLabel: pickText(lang, 'EXPÉDITION CONFIRMÉE GABON', 'CONFIRMED GABON EXPEDITION', 'رحلة استكشافية مؤكدة بالغابون'),
       ecoPoints: catalogMatch?.ecoPoints,
     });
   }
@@ -256,8 +270,9 @@ export async function generateExpeditionShareCard(params: {
   achievement: ShareAchievementOption;
   event?: ExpeditionEvent;
   theme?: ShareCardTheme;
+  lang?: AppLanguage;
 }): Promise<GeneratedShareCard> {
-  const { booking, user, achievement, event, theme = 'emerald' } = params;
+  const { booking, user, achievement, event, theme = 'emerald', lang = 'fr' } = params;
   const palette = THEME_PALETTES[theme];
 
   const canvas = document.createElement('canvas');
@@ -265,7 +280,14 @@ export async function generateExpeditionShareCard(params: {
   canvas.height = CARD_HEIGHT;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('Impossible d’initialiser le générateur d’image Canvas.');
+    throw new Error(
+      pickText(
+        lang,
+        'Impossible d’initialiser le générateur d’image Canvas.',
+        'Unable to initialize Canvas image generator.',
+        'تعذر تهيئة مولد الصور Canvas.'
+      )
+    );
   }
 
   // 1. Background gradient
@@ -350,7 +372,11 @@ export async function generateExpeditionShareCard(params: {
   // 6. Expedition Title & Date/Location
   ctx.fillStyle = palette.accent;
   ctx.font = '700 22px system-ui, -apple-system, sans-serif';
-  ctx.fillText('EXPÉDITION ÉCOTOURISME CERTIFIÉE', 76, 196);
+  ctx.fillText(
+    pickText(lang, 'EXPÉDITION ÉCOTOURISME CERTIFIÉE', 'CERTIFIED ECOTOURISM EXPEDITION', 'رحلة سياحة بيئية معتمدة'),
+    76,
+    196
+  );
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 50px Georgia, serif';
@@ -366,12 +392,12 @@ export async function generateExpeditionShareCard(params: {
 
   // Services included tags
   const serviceTags = [
-    booking.shuttleIncluded ? '🚌 Navette A/R' : null,
-    booking.tentIncluded ? '⛺ Bivouac & Tente' : null,
-    booking.guideIncluded ? '🧭 Écoguide ANPN' : null,
+    booking.shuttleIncluded ? pickText(lang, '🚌 Navette A/R', '🚌 Round-trip Shuttle', '🚌 حافلة ذهاب وإياب') : null,
+    booking.tentIncluded ? pickText(lang, '⛺ Bivouac & Tente', '⛺ Bivouac & Tent', '⛺ مخيم وخيمة') : null,
+    booking.guideIncluded ? pickText(lang, '🧭 Écoguide ANPN', '🧭 ANPN Eco-guide', '🧭 مرشد بيئي ANPN') : null,
   ].filter(Boolean) as string[];
   if (serviceTags.length === 0) {
-    serviceTags.push('🎫 Pass Expédition');
+    serviceTags.push(pickText(lang, '🎫 Pass Expédition', '🎫 Expedition Pass', '🎫 تذكرة الرحلة'));
   }
 
   let chipX = 76;
@@ -472,10 +498,18 @@ export async function generateExpeditionShareCard(params: {
 
   // Eco Points / Verification Footer Pill inside Achievement Card
   const badgeMetaParts: string[] = [];
-  if (achievement.ecoPoints) badgeMetaParts.push(`+${achievement.ecoPoints} pts éco`);
-  if (achievement.completedDate) badgeMetaParts.push(`Validé le ${achievement.completedDate}`);
-  if (achievement.proofPhotoUrl) badgeMetaParts.push('📷 Preuve photo vérifiée');
-  if (badgeMetaParts.length === 0) badgeMetaParts.push('✓ Parc National Certifié ANPN');
+  if (achievement.ecoPoints) {
+    badgeMetaParts.push(`+${achievement.ecoPoints} ${pickText(lang, 'pts éco', 'eco pts', 'نقطة بيئية')}`);
+  }
+  if (achievement.completedDate) {
+    badgeMetaParts.push(`${pickText(lang, 'Validé le', 'Verified on', 'تم التحقق في')} ${achievement.completedDate}`);
+  }
+  if (achievement.proofPhotoUrl) {
+    badgeMetaParts.push(pickText(lang, '📷 Preuve photo vérifiée', '📷 Verified photo proof', '📷 إثبات صورة معتمد'));
+  }
+  if (badgeMetaParts.length === 0) {
+    badgeMetaParts.push(pickText(lang, '✓ Parc National Certifié ANPN', '✓ ANPN Certified National Park', '✓ حديقة وطنية معتمدة ANPN'));
+  }
 
   const metaPillText = badgeMetaParts.join('  ·  ');
   ctx.font = '700 20px system-ui, -apple-system, sans-serif';
@@ -503,21 +537,21 @@ export async function generateExpeditionShareCard(params: {
 
   ctx.fillStyle = palette.accentText;
   ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText(user.role, 110, footerTop + 82);
+  ctx.fillText(localizeUserRoleLabel(user.role, lang), 110, footerTop + 82);
 
   // Right-aligned key outdoor stats
   ctx.textAlign = 'right';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 26px ui-monospace, SFMono-Regular, monospace';
   ctx.fillText(
-    `${user.totalKm} km  ·  +${user.totalAscent}m  ·  ${user.ecoPoints ?? 0} pts éco`,
+    `${user.totalKm} km  ·  +${user.totalAscent}m  ·  ${user.ecoPoints ?? 0} ${pickText(lang, 'pts éco', 'eco pts', 'نقطة بيئية')}`,
     CARD_WIDTH - 110,
     footerTop + 46
   );
   ctx.fillStyle = '#94A3B8';
   ctx.font = '500 20px system-ui, -apple-system, sans-serif';
   ctx.fillText(
-    `${user.zeroWasteExpeditionsCount ?? 0} expédition(s) Zéro Déchet · Gabon`,
+    `${user.zeroWasteExpeditionsCount ?? 0} ${pickText(lang, 'expédition(s) Zéro Déchet · Gabon', 'Zero Waste expedition(s) · Gabon', 'رحلات صفر نفايات · الغابون')}`,
     CARD_WIDTH - 110,
     footerTop + 82
   );
@@ -528,7 +562,12 @@ export async function generateExpeditionShareCard(params: {
   ctx.font = '600 20px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(
-    'Partagé depuis MANGOREMA · Super-App Écotourisme Gabon',
+    pickText(
+      lang,
+      'Partagé depuis MANGOREMA · Super-App Écotourisme Gabon',
+      'Shared from MANGOREMA · Gabon Ecotourism Super-App',
+      'تمت المشاركة عبر مانغوريما · تطبيق السياحة البيئية في الغابون'
+    ),
     CARD_WIDTH / 2,
     CARD_HEIGHT - 68
   );
@@ -538,7 +577,7 @@ export async function generateExpeditionShareCard(params: {
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => {
       if (b) resolve(b);
-      else reject(new Error('Impossible de générer le fichier PNG.'));
+      else reject(new Error(pickText(lang, 'Impossible de générer le fichier PNG.', 'Unable to generate PNG file.', 'تعذر إنشاء ملف PNG.')));
     }, 'image/png');
   });
 
@@ -560,34 +599,41 @@ export function buildExpeditionShareText(params: {
   booking: Booking;
   achievement: ShareAchievementOption;
   appUrl?: string;
+  lang?: AppLanguage;
 }): string {
-  const { booking, achievement, appUrl } = params;
+  const { booking, achievement, appUrl, lang = 'fr' } = params;
   const link =
     appUrl ||
     (typeof window !== 'undefined' ? window.location.origin : 'https://mangorema.ga');
 
   return [
-    `🌿 Mon expédition MANGOREMA au Gabon : ${booking.eventTitle}`,
+    `🌿 ${pickText(lang, 'Mon expédition MANGOREMA au Gabon', 'My MANGOREMA expedition in Gabon', 'رحلتي الاستكشافية مع مانغوريما في الغابون')} : ${booking.eventTitle}`,
     `📍 ${booking.location} · 📅 ${booking.eventDate}`,
     `${achievement.icon} ${achievement.title} (${achievement.subtitle})`,
-    achievement.ecoPoints ? `♻️ +${achievement.ecoPoints} pts éco Zéro Déchet` : null,
-    `🎫 Réf. Pass : ${booking.refNumber}`,
-    `Découvrir l'aventure sur MANGOREMA : ${link}`,
+    achievement.ecoPoints ? `♻️ +${achievement.ecoPoints} ${pickText(lang, 'pts éco Zéro Déchet', 'Zero Waste eco pts', 'نقطة بيئية لصفر نفايات')}` : null,
+    `🎫 ${pickText(lang, 'Réf. Pass', 'Pass Ref.', 'مرجع التذكرة')} : ${booking.refNumber}`,
+    `${pickText(lang, "Découvrir l'aventure sur MANGOREMA", 'Discover the adventure on MANGOREMA', 'اكتشف المغامرة على مانغوريما')} : ${link}`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-export function getSocialShareUrls(shareText: string, appUrl?: string) {
+export function getSocialShareUrls(shareText: string, appUrl?: string, lang: AppLanguage = 'fr') {
   const targetUrl =
     appUrl ||
     (typeof window !== 'undefined' ? window.location.origin : 'https://mangorema.ga');
+  const emailSubject = pickText(
+    lang,
+    'Mon expédition écotourisme MANGOREMA Gabon',
+    'My MANGOREMA Gabon ecotourism expedition',
+    'رحلتي في السياحة البيئية مع مانغوريما الغابون'
+  );
 
   return {
     whatsapp: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
     telegram: `https://t.me/share/url?url=${encodeURIComponent(targetUrl)}&text=${encodeURIComponent(shareText)}`,
     x: `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`,
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(targetUrl)}&quote=${encodeURIComponent(shareText)}`,
-    email: `mailto:?subject=${encodeURIComponent('Mon expédition écotourisme MANGOREMA Gabon')}&body=${encodeURIComponent(shareText)}`,
+    email: `mailto:?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(shareText)}`,
   };
 }

@@ -28,11 +28,26 @@ import {
   Package,
   ClipboardCheck,
   Sparkles,
+  Heart,
+  Tag,
+  Clock,
+  MapPin,
+  X,
+  Gift,
 } from 'lucide-react';
-import { RentalItem, StoreProduct, StoreProductCategory, StoreProfile, TabType } from '../../types';
+import {
+  RentalItem,
+  StoreOffer,
+  StoreProduct,
+  StoreProductCategory,
+  StoreProfile,
+  StoreVisitSource,
+  TabType,
+} from '../../types';
 import { ADDITIONAL_RENTALS, INITIAL_STORE_PRODUCTS } from '../../data/marketplaceData';
 import { useCart } from '../../contexts/CartContext';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { localizeProduct, localizeRental } from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 
@@ -42,6 +57,21 @@ interface EquipementViewProps {
   extraRentals?: RentalItem[];
   partnerStores?: StoreProfile[];
   liveStockMap?: Record<string, number>;
+  myLikedListingIds?: string[];
+  myReceivedOffers?: StoreOffer[];
+  onToggleProductLike?: (item: {
+    id: string;
+    title: string;
+    kind: 'product' | 'rental';
+    price: number;
+    image?: string;
+    storeId?: string;
+    storeName?: string;
+    storeOwnerId?: string;
+  }) => Promise<void>;
+  onVisitStore?: (store: StoreProfile, source?: StoreVisitSource, itemTitle?: string) => void;
+  onUseStoreOffer?: (offer: StoreOffer) => void;
+  onDeclineStoreOffer?: (offer: StoreOffer) => Promise<void>;
   onOpenRentalChecklistModal?: () => void;
   isFreeTier?: boolean;
   dismissedAdIds?: string[];
@@ -92,6 +122,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   extraRentals = [],
   partnerStores = [],
   liveStockMap,
+  myLikedListingIds = [],
+  myReceivedOffers = [],
+  onToggleProductLike,
+  onVisitStore,
+  onUseStoreOffer,
+  onDeclineStoreOffer,
   onOpenRentalChecklistModal,
   isFreeTier = false,
   dismissedAdIds = [],
@@ -100,11 +136,11 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   onNavigateTab,
 }) => {
   const { addProductToCart, addRentalToCart, totalCount, setIsCartOpen } = useCart();
-  const { lang, t } = useLanguage();
-  const numberLocale = lang === 'en' ? 'en-US' : lang === 'ar' ? 'ar-EG' : 'fr-FR';
+  const { lang, locale, t, tr } = useLanguage();
 
   const [mode, setMode] = useState<'shop' | 'rental'>('shop');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<'all' | StoreProductCategory>('all');
   const [productFulfillment, setProductFulfillment] = useState<
     Record<string, 'PICKUP' | 'DELIVERY'>
@@ -112,16 +148,20 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   const [rentalDaysById, setRentalDaysById] = useState<Record<string, number>>({});
   const [rentalStartById, setRentalStartById] = useState<Record<string, string>>({});
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
+  const [brokenProductImgs, setBrokenProductImgs] = useState<Record<string, boolean>>({});
   const [brokenRentalImgs, setBrokenRentalImgs] = useState<Record<string, boolean>>({});
+  const [localLikesById, setLocalLikesById] = useState<Record<string, boolean>>({});
+  const [likingBusyId, setLikingBusyId] = useState<string | null>(null);
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
 
   const allProducts = useMemo(
-    () => [...extraProducts, ...INITIAL_STORE_PRODUCTS],
-    [extraProducts]
+    () => [...extraProducts, ...INITIAL_STORE_PRODUCTS].map((p) => localizeProduct(p, lang)),
+    [extraProducts, lang]
   );
 
   const allRentals = useMemo(
-    () => [...extraRentals, ...rentals, ...ADDITIONAL_RENTALS],
-    [extraRentals, rentals]
+    () => [...extraRentals, ...rentals, ...ADDITIONAL_RENTALS].map((r) => localizeRental(r, lang)),
+    [extraRentals, rentals, lang]
   );
 
   const filteredProducts = useMemo(() => {
@@ -148,6 +188,46 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
       );
     });
   }, [allRentals, searchQuery]);
+
+  const activeSelectedStore = useMemo(
+    () => partnerStores.find((st) => st.id === selectedStoreId) || null,
+    [partnerStores, selectedStoreId]
+  );
+
+  const activePersonalizedOffers = useMemo(() => {
+    const now = Date.now();
+    return myReceivedOffers.filter((o) => o.status === 'ACTIVE' && o.expiresAtMs > now);
+  }, [myReceivedOffers]);
+
+  const handleToggleLikeItem = async (item: {
+    id: string;
+    title: string;
+    kind: 'product' | 'rental';
+    price: number;
+    image?: string;
+    storeId?: string;
+    storeName?: string;
+    storeOwnerId?: string;
+  }) => {
+    if (likingBusyId === item.id) return;
+    if (item.storeOwnerId && onToggleProductLike) {
+      setLikingBusyId(item.id);
+      try {
+        await onToggleProductLike(item);
+        const matchedStore = partnerStores.find(
+          (st) => st.id === item.storeId || st.ownerUserId === item.storeOwnerId
+        );
+        if (matchedStore && onVisitStore) {
+          onVisitStore(matchedStore, item.kind === 'rental' ? 'RENTAL' : 'PRODUCT', item.title);
+        }
+      } finally {
+        setLikingBusyId(null);
+      }
+      return;
+    }
+
+    setLocalLikesById((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+  };
 
   const triggerAddedToast = (label: string) => {
     setAddedFeedback(label);
@@ -253,16 +333,19 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
 
       {/* Partner Stores Directory Strip */}
       {partnerStores.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
             <span className="flex items-center gap-1.5">
               <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>{t.equipement.partnerStores} ({partnerStores.length})</span>
             </span>
-            {searchQuery && (
+            {(searchQuery || selectedStoreId) && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedStoreId(null);
+                }}
                 className="text-xs text-amber-700 dark:text-amber-400 hover:underline font-semibold"
               >
                 {t.equipement.showAll}
@@ -271,12 +354,24 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
           </div>
           <div className="flex gap-2.5 overflow-x-auto no-scrollbar py-0.5">
             {partnerStores.map((st) => {
-              const isSelected = searchQuery.toLowerCase() === st.storeName.toLowerCase();
+              const isSelected =
+                selectedStoreId === st.id || searchQuery.toLowerCase() === st.storeName.toLowerCase();
               return (
                 <button
                   key={st.id}
                   type="button"
-                  onClick={() => setSearchQuery(isSelected ? '' : st.storeName)}
+                  onClick={() => {
+                    if (isSelected) {
+                      setSelectedStoreId(null);
+                      setSearchQuery('');
+                    } else {
+                      setSelectedStoreId(st.id);
+                      setSearchQuery(st.storeName);
+                      if (onVisitStore) {
+                        onVisitStore(st, 'STOREFRONT');
+                      }
+                    }
+                  }}
                   className={`min-w-[165px] max-w-[215px] p-2.5 sm:p-3 rounded-2xl border text-start transition shrink-0 ${
                     isSelected
                       ? 'copper-gradient text-slate-950 border-amber-400 shadow-sm'
@@ -292,6 +387,151 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                     {st.cityZone} · {st.openingHours}
                   </span>
                 </button>
+              );
+            })}
+          </div>
+
+          {activeSelectedStore && (
+            <div className="glass-card border border-amber-500/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
+                    {tr('Vitrine', 'Storefront', 'واجهة المتجر')} · {activeSelectedStore.storeName}
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                  {activeSelectedStore.description}
+                </p>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span>{activeSelectedStore.pickupAddress}</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+                    <span>{activeSelectedStore.openingHours}</span>
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStoreId(null);
+                  setSearchQuery('');
+                }}
+                className="min-h-[38px] px-3 py-1.5 glass-surface rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{tr('Fermer vitrine', 'Close storefront', 'إغلاق الواجهة')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Personalized Store Offers for Customer */}
+      {activePersonalizedOffers.length > 0 && (
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                {tr(
+                  'Offres personnalisées pour vous',
+                  'Personalized offers for you',
+                  'عروض مخصصة لك'
+                )}{' '}
+                ({activePersonalizedOffers.length})
+              </span>
+            </h3>
+          </div>
+
+          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:overflow-visible">
+            {activePersonalizedOffers.map((offer) => {
+              const safeImg = sanitizeImageUrl(offer.listingImageUrl, { allowDataImage: true });
+              const isBusy = offerBusyId === offer.id;
+              return (
+                <article
+                  key={offer.id}
+                  className="min-w-[275px] max-w-[310px] sm:min-w-0 sm:max-w-none glass-card border border-amber-500/45 rounded-2xl p-3.5 flex flex-col justify-between gap-3 shrink-0"
+                >
+                  <div className="flex gap-3 items-start">
+                    {safeImg ? (
+                      <img
+                        src={safeImg}
+                        alt={offer.listingTitle}
+                        referrerPolicy="no-referrer"
+                        className="w-14 h-14 rounded-xl object-cover border border-amber-500/30 bg-slate-900 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-14 h-14 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                        <Tag className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1 text-[10px] font-bold">
+                        <span className="text-amber-700 dark:text-amber-400 truncate">
+                          {offer.storeName}
+                        </span>
+                        <span className="text-emerald-700 dark:text-emerald-400 font-mono shrink-0 tabular-nums">
+                          -{offer.discountPercent}%
+                        </span>
+                      </div>
+                      <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate mt-0.5">
+                        {offer.listingTitle}
+                      </h4>
+                      <div className="flex items-baseline gap-2 mt-1 tabular-nums">
+                        <strong className="font-mono text-sm font-black text-amber-700 dark:text-amber-400">
+                          {offer.offerPrice.toLocaleString(locale)} F
+                        </strong>
+                        <span className="font-mono text-[11px] text-slate-400 line-through">
+                          {offer.originalPrice.toLocaleString(locale)} F
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-snug">
+                    « {offer.message} »
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-white/10">
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {tr('Expire :', 'Expires:', 'تنتهي:')} {offer.expiresAtLabel}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {onDeclineStoreOffer && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setOfferBusyId(offer.id);
+                            try {
+                              await onDeclineStoreOffer(offer);
+                            } finally {
+                              setOfferBusyId(null);
+                            }
+                          }}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-xl glass-surface text-[11px] font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-40"
+                        >
+                          {tr('Décliner', 'Decline', 'رفض')}
+                        </button>
+                      )}
+                      {onUseStoreOffer && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => onUseStoreOffer(offer)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl copper-gradient text-slate-950 font-black text-[11px] flex items-center gap-1 active:scale-95 transition"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                          <span>{tr('Profiter', 'Claim offer', 'استفد من العرض')}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
               );
             })}
           </div>
@@ -330,22 +570,45 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                   typeof liveStockMap?.[product.id] === 'number'
                     ? liveStockMap[product.id]
                     : product.stock;
+                const safeProductImg = sanitizeImageUrl(product.image, { allowDataImage: true });
+                const productImgBroken = brokenProductImgs[product.id];
+                const isFirestoreProduct = Boolean(product.storeOwnerId);
+                const isProductLiked = isFirestoreProduct
+                  ? myLikedListingIds.includes(product.id)
+                  : Boolean(localLikesById[product.id]);
+                const productLikesCount =
+                  (product.likesCount || 0) + (!isFirestoreProduct && localLikesById[product.id] ? 1 : 0);
+
                 return (
                   <article
                     key={product.id}
                     className="glass-card border border-white/60 dark:border-white/12 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-amber-500/45 transition"
                   >
                     <div className="flex gap-3 sm:gap-3.5 p-3.5 sm:p-4">
-                      <div
-                        className={`w-20 h-24 sm:w-24 sm:h-28 rounded-2xl bg-gradient-to-br ${product.gradientTheme} border border-amber-500/25 flex flex-col items-center justify-center shrink-0 p-2`}
-                      >
-                        {renderStudioIcon(product.iconName)}
-                        {product.isOfficialMerch && (
-                          <span className="mt-1.5 text-[9px] font-bold tracking-wide text-amber-200">
-                            {t.equipement.officialBadge}
-                          </span>
-                        )}
-                      </div>
+                      {!productImgBroken && safeProductImg ? (
+                        <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl overflow-hidden border border-amber-500/30 bg-slate-900 shrink-0 relative">
+                          <img
+                            src={safeProductImg}
+                            alt={product.name}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenProductImgs((prev) => ({ ...prev, [product.id]: true }))
+                            }
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          className={`w-20 h-24 sm:w-24 sm:h-28 rounded-2xl bg-gradient-to-br ${product.gradientTheme} border border-amber-500/25 flex flex-col items-center justify-center shrink-0 p-2`}
+                        >
+                          {renderStudioIcon(product.iconName)}
+                          {product.isOfficialMerch && (
+                            <span className="mt-1.5 text-[9px] font-bold tracking-wide text-amber-200">
+                              {t.equipement.officialBadge}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex-1 min-w-0 flex flex-col justify-between">
                         <div>
@@ -353,10 +616,37 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                             <span className="font-bold text-amber-700 dark:text-amber-400 truncate">
                               {product.brand}
                             </span>
-                            <span className="flex items-center gap-0.5 font-mono font-bold text-slate-700 dark:text-slate-300 shrink-0 tabular-nums">
-                              <Star className="w-3 h-3 text-amber-500 fill-current" />
-                              {product.rating.toFixed(1)}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={likingBusyId === product.id}
+                                onClick={() =>
+                                  void handleToggleLikeItem({
+                                    id: product.id,
+                                    title: product.name,
+                                    kind: 'product',
+                                    price: product.price,
+                                    image: product.image,
+                                    storeId: product.storeId,
+                                    storeName: product.brand,
+                                    storeOwnerId: product.storeOwnerId,
+                                  })
+                                }
+                                aria-label={tr('Aimer ce produit', 'Like this product', 'الإعجاب بهذا المنتج')}
+                                className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums transition active:scale-95 ${
+                                  isProductLiked
+                                    ? 'bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-400'
+                                    : 'glass-surface border-white/40 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
+                                }`}
+                              >
+                                <Heart className={`w-3 h-3 ${isProductLiked ? 'fill-current' : ''}`} />
+                                <span>{productLikesCount}</span>
+                              </button>
+                              <span className="flex items-center gap-0.5 font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                                <Star className="w-3 h-3 text-amber-500 fill-current" />
+                                {product.rating.toFixed(1)}
+                              </span>
+                            </div>
                           </div>
 
                           <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-snug mt-0.5">
@@ -370,11 +660,11 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                         <div className="flex items-baseline justify-between gap-2 pt-2">
                           <div className="tabular-nums">
                             <span className="text-base font-black text-amber-700 dark:text-amber-400 font-mono">
-                              {product.price.toLocaleString(numberLocale)} F
+                              {product.price.toLocaleString(locale)} F
                             </span>
                             {product.originalPrice && (
                               <span className="text-[11px] text-slate-400 line-through ms-1.5 font-mono">
-                                {product.originalPrice.toLocaleString(numberLocale)} F
+                                {product.originalPrice.toLocaleString(locale)} F
                               </span>
                             )}
                           </div>
@@ -392,8 +682,8 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                     </div>
 
                     <div className="px-4 pb-4 pt-3 border-t border-stone-200/80 dark:border-white/10 space-y-3">
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                        {product.specs.slice(0, 2).join(' · ')}
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-2 leading-snug">
+                        {product.specs.slice(0, 3).join(' · ')}
                       </p>
 
                       <div className="flex items-center gap-2">
@@ -436,6 +726,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           disabled={effectiveStock <= 0}
                           onClick={() => {
                             addProductToCart({ ...product, stock: effectiveStock }, 1, modeChoice);
+                            if (product.storeOwnerId && onVisitStore) {
+                              const matchedStore = partnerStores.find(
+                                (st) => st.id === product.storeId || st.ownerUserId === product.storeOwnerId
+                              );
+                              if (matchedStore) onVisitStore(matchedStore, 'PRODUCT', product.name);
+                            }
                             triggerAddedToast(`"${product.name}" ${t.equipement.addedProductToast}`);
                           }}
                           className="flex-1 min-h-[40px] py-2 px-3 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-40 whitespace-nowrap"
@@ -489,6 +785,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                 typeof liveStockMap?.[item.id] === 'number'
                   ? liveStockMap[item.id]
                   : item.availableQuantity;
+              const isFirestoreRental = Boolean(item.storeOwnerId);
+              const isRentalLiked = isFirestoreRental
+                ? myLikedListingIds.includes(item.id)
+                : Boolean(localLikesById[item.id]);
+              const rentalLikesCount =
+                (item.likesCount || 0) + (!isFirestoreRental && localLikesById[item.id] ? 1 : 0);
 
               return (
                 <article
@@ -513,9 +815,36 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 block truncate">
-                        {item.partnerName}
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 truncate">
+                          {item.partnerName}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={likingBusyId === item.id}
+                          onClick={() =>
+                            void handleToggleLikeItem({
+                              id: item.id,
+                              title: item.name,
+                              kind: 'rental',
+                              price: item.pricePerDay,
+                              image: item.image,
+                              storeId: item.storeId,
+                              storeName: item.partnerName,
+                              storeOwnerId: item.storeOwnerId,
+                            })
+                          }
+                          aria-label={tr('Aimer ce matériel', 'Like this gear', 'الإعجاب بهذه المعدات')}
+                          className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums shrink-0 transition active:scale-95 ${
+                            isRentalLiked
+                              ? 'bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-400'
+                              : 'glass-surface border-white/40 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
+                          }`}
+                        >
+                          <Heart className={`w-3 h-3 ${isRentalLiked ? 'fill-current' : ''}`} />
+                          <span>{rentalLikesCount}</span>
+                        </button>
+                      </div>
                       <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-snug mt-0.5">
                         {item.name}
                       </h3>
@@ -526,7 +855,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                       <div className="flex items-baseline justify-between mt-2 tabular-nums">
                         <div>
                           <strong className="text-sm font-black text-amber-700 dark:text-amber-400 font-mono">
-                            {item.pricePerDay.toLocaleString(numberLocale)} F
+                            {item.pricePerDay.toLocaleString(locale)} F
                           </strong>
                           <span className="text-[11px] text-slate-500"> {t.equipement.perDay}</span>
                         </div>
@@ -605,7 +934,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                       <span>
                         {t.equipement.depositLabel}{' '}
                         <strong className="font-mono text-slate-900 dark:text-slate-200">
-                          {item.depositAmount.toLocaleString(numberLocale)} F
+                          {item.depositAmount.toLocaleString(locale)} F
                         </strong>
                       </span>
                       <span className="truncate max-w-[140px]">
@@ -623,6 +952,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           startDate,
                           fulfillmentMode: 'PICKUP',
                         });
+                        if (item.storeOwnerId && onVisitStore) {
+                          const matchedStore = partnerStores.find(
+                            (st) => st.id === item.storeId || st.ownerUserId === item.storeOwnerId
+                          );
+                          if (matchedStore) onVisitStore(matchedStore, 'RENTAL', item.name);
+                        }
                         triggerAddedToast(`"${item.name}" (${days}${t.equipement.daysUnit}) ${t.equipement.addedRentalToast}`);
                       }}
                       className="w-full min-h-[44px] py-2 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center justify-center gap-1.5 active:scale-95 transition tabular-nums whitespace-nowrap disabled:opacity-40"
@@ -631,7 +966,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                       <span>
                         {effectiveAvail <= 0
                           ? t.equipement.unavailable
-                          : `${t.equipement.rentLabel} · ${totalRental.toLocaleString(numberLocale)} F (${days} ${t.equipement.daysUnit})`}
+                          : `${t.equipement.rentLabel} · ${totalRental.toLocaleString(locale)} F (${days} ${t.equipement.daysUnit})`}
                       </span>
                     </button>
                   </div>

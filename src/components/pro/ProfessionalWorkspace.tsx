@@ -36,11 +36,12 @@ import {
 import {
   GABON_LANGUAGES_PRESETS,
   GABON_PARKS_PRESETS,
-  getSpecialtyLabel,
   PRO_SPECIALTIES,
 } from '../../data/partnerSpecialties';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import { formatCoordsPair, resolveParkCoords } from '../../utils/activityLocation';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { getLocalizedSpecialtyLabel } from '../../i18n/catalogTranslations';
 
 interface ProfessionalWorkspaceProps {
   activeTab: ProTabType;
@@ -80,16 +81,6 @@ interface ProfessionalWorkspaceProps {
   onUpdateVendorOrderStatus?: (orderId: string, nextStatus: FulfillmentStatus) => Promise<void>;
 }
 
-const AVAILABILITY_OPTIONS: Array<{
-  id: ProfessionalProfile['availability'];
-  label: string;
-  desc: string;
-}> = [
-  { id: 'DISPONIBLE', label: 'Disponible', desc: 'Réservation immédiate ouverte' },
-  { id: 'SUR_DEMANDE_24H', label: 'Sur demande 24h', desc: 'Validation créneau sous 24h' },
-  { id: 'COMPLET', label: 'Complet / Terrain', desc: 'Indisponible temporairement' },
-];
-
 export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   activeTab,
   onChangeTab,
@@ -109,9 +100,32 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   vendorOrders = [],
   onUpdateVendorOrderStatus,
 }) => {
+  const { lang, locale, tr } = useLanguage();
+
+  const availabilityOptions = useMemo(
+    () => [
+      {
+        id: 'DISPONIBLE' as ProfessionalProfile['availability'],
+        label: tr('Disponible', 'Available', 'متاح'),
+        desc: tr('Réservation immédiate ouverte', 'Instant booking open', 'الحجز الفوري مفتوح'),
+      },
+      {
+        id: 'SUR_DEMANDE_24H' as ProfessionalProfile['availability'],
+        label: tr('Sur demande 24h', 'On request 24h', 'عند الطلب 24 ساعة'),
+        desc: tr('Validation créneau sous 24h', 'Slot confirmed within 24h', 'تأكيد الموعد خلال 24 ساعة'),
+      },
+      {
+        id: 'COMPLET' as ProfessionalProfile['availability'],
+        label: tr('Complet / Terrain', 'Full / In field', 'مكتمل / في الميدان'),
+        desc: tr('Indisponible temporairement', 'Temporarily unavailable', 'غير متاح مؤقتًا'),
+      },
+    ],
+    [tr]
+  );
+
   // Profile Form State
   const [displayName, setDisplayName] = useState(
-    proProfile?.displayName || authUser?.displayName || 'Guide Naturaliste Gabon'
+    proProfile?.displayName || authUser?.displayName || tr('Guide Naturaliste Gabon', 'Gabon Naturalist Guide', 'مرشد طبيعي في الغابون')
   );
   const [specialty, setSpecialty] = useState<ProfessionalSpecialty>(
     proProfile?.specialty || 'guide_anpn'
@@ -138,11 +152,20 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     proProfile?.availability || 'DISPONIBLE'
   );
   const [availabilityNote, setAvailabilityNote] = useState(
-    proProfile?.availabilityNote || 'Disponible ce week-end pour sorties privées et repérages'
+    proProfile?.availabilityNote ||
+      tr(
+        'Disponible ce week-end pour sorties privées et repérages',
+        'Available this weekend for private expeditions and scouting',
+        'متاح نهاية هذا الأسبوع للرحلات الخاصة والاستكشاف'
+      )
   );
   const [bio, setBio] = useState(
     proProfile?.bio ||
-      'Accompagnateur de terrain spécialisé dans la découverte respectueuse des parcs nationaux gabonais et le suivi naturaliste.'
+      tr(
+        'Accompagnateur de terrain spécialisé dans la découverte respectueuse des parcs nationaux gabonais et le suivi naturaliste.',
+        'Field guide specialized in respectful discovery of Gabon national parks and wildlife tracking.',
+        'مرشد ميداني متخصص في استكشاف المحميات الوطنية الغابونية ومراقبة الحياة البرية.'
+      )
   );
   const [photoUrl, setPhotoUrl] = useState(proProfile?.photoUrl || authUser?.photoURL || '');
   const [profileStatus, setProfileStatus] = useState<'ACTIVE' | 'PAUSED'>(
@@ -264,7 +287,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     };
   }, [routedProOrders, proMissionsFromOrders, proBookings, myActivityListings]);
 
-  const activeSpecialtyLabel = getSpecialtyLabel(specialty, customSpecialty);
+  const activeSpecialtyLabel = getLocalizedSpecialtyLabel(specialty, lang, customSpecialty);
   const safeAvatarUrl = photoUrl ? sanitizeImageUrl(photoUrl) : '';
 
   const showNotice = (ok: boolean, msg: string) => {
@@ -292,9 +315,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     );
   };
 
-  const toggleLanguage = (lang: string) => {
+  const toggleLanguage = (itemLang: string) => {
     setSelectedLanguages((prev) =>
-      prev.includes(lang) ? prev.filter((l) => l !== lang) : prev.length < 8 ? [...prev, lang] : prev
+      prev.includes(itemLang) ? prev.filter((l) => l !== itemLang) : prev.length < 8 ? [...prev, itemLang] : prev
     );
   };
 
@@ -306,20 +329,52 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         ...proProfile,
         availability: nextAvail,
       });
-      showNotice(true, `Disponibilité mise à jour : ${nextAvail === 'DISPONIBLE' ? 'Disponible' : nextAvail === 'SUR_DEMANDE_24H' ? 'Sur demande 24h' : 'Complet'}`);
+      const label =
+        nextAvail === 'DISPONIBLE'
+          ? tr('Disponible', 'Available', 'متاح')
+          : nextAvail === 'SUR_DEMANDE_24H'
+          ? tr('Sur demande 24h', 'On request 24h', 'عند الطلب 24س')
+          : tr('Complet', 'Full', 'مكتمل');
+      showNotice(
+        true,
+        tr(
+          `Disponibilité mise à jour : ${label}`,
+          `Availability updated: ${label}`,
+          `تم تحديث التوفر: ${label}`
+        )
+      );
     } catch (err) {
-      showNotice(false, err instanceof Error ? err.message : 'Erreur mise à jour statut.');
+      showNotice(
+        false,
+        err instanceof Error
+          ? err.message
+          : tr('Erreur mise à jour statut.', 'Error updating status.', 'خطأ في تحديث الحالة.')
+      );
     }
   };
 
   const handleSaveProfileForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (displayName.trim().length < 2 || bio.trim().length < 10) {
-      showNotice(false, 'Indiquez un nom (>= 2 car.) et une bio terrain (>= 10 car.).');
+      showNotice(
+        false,
+        tr(
+          'Indiquez un nom (>= 2 car.) et une bio terrain (>= 10 car.).',
+          'Please enter a name (>= 2 chars) and field bio (>= 10 chars).',
+          'أدخل اسمًا (حرفان على الأقل) ونبذة ميدانية (10 أحرف).'
+        )
+      );
       return;
     }
     if (specialty === 'autre' && !customSpecialty.trim()) {
-      showNotice(false, 'Précisez votre spécialité personnalisée.');
+      showNotice(
+        false,
+        tr(
+          'Précisez votre spécialité personnalisée.',
+          'Please specify your custom specialty.',
+          'يرجى تحديد تخصصك المخصص.'
+        )
+      );
       return;
     }
 
@@ -351,7 +406,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         bio: bio.trim(),
         photoUrl: photoUrl.trim() || undefined,
         status: profileStatus,
-        createdAtLabel: proProfile?.createdAtLabel || "Aujourd'hui",
+        createdAtLabel: proProfile?.createdAtLabel || tr("Aujourd'hui", 'Today', 'اليوم'),
       });
 
       await onSaveSettlementSettings({
@@ -361,17 +416,30 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         businessRegNumber: regNumber.trim() || undefined,
         emergencyContact: emergencyContact.trim() || undefined,
         autoAcceptBookings: autoAccept,
-        updatedAtLabel: "Aujourd'hui",
+        updatedAtLabel: tr("Aujourd'hui", 'Today', 'اليوم'),
       });
 
       showNotice(
         true,
         authUser
-          ? 'Fiche Pro publiée et synchronisée dans l’annuaire Explorateur.'
-          : 'Brouillon Pro enregistré localement. Connectez Google pour publier en direct.'
+          ? tr(
+              'Fiche Pro publiée et synchronisée dans l’annuaire Explorateur.',
+              'Pro profile published and synced to the Explorer directory.',
+              'تم نشر ملف المحترف ومزامنته في دليل المستكشف.'
+            )
+          : tr(
+              'Brouillon Pro enregistré localement. Connectez Google pour publier en direct.',
+              'Pro draft saved locally. Sign in with Google to publish live.',
+              'تم حفظ المسودة محليًا. سجل الدخول عبر Google للنشر المباشر.'
+            )
       );
     } catch (err) {
-      showNotice(false, err instanceof Error ? err.message : 'Échec de l’enregistrement.');
+      showNotice(
+        false,
+        err instanceof Error
+          ? err.message
+          : tr('Échec de l’enregistrement.', 'Failed to save.', 'فشل الحفظ.')
+      );
     } finally {
       setIsSavingProfile(false);
     }
@@ -386,7 +454,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
   const handleUseCurrentGpsForOffer = () => {
     if (!navigator.geolocation) {
-      showNotice(false, 'Géolocalisation indisponible sur cet appareil.');
+      showNotice(
+        false,
+        tr(
+          'Géolocalisation indisponible sur cet appareil.',
+          'Geolocation is unavailable on this device.',
+          'تحديد الموقع غير متاح على هذا الجهاز.'
+        )
+      );
       return;
     }
     setIsLocatingOffer(true);
@@ -396,11 +471,25 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         setOfferLocationEnabled(true);
         setOfferLat(pos.coords.latitude.toFixed(5));
         setOfferLng(pos.coords.longitude.toFixed(5));
-        showNotice(true, 'Coordonnées GPS actuelles capturées pour cette sortie.');
+        showNotice(
+          true,
+          tr(
+            'Coordonnées GPS actuelles capturées pour cette sortie.',
+            'Current GPS coordinates captured for this expedition.',
+            'تم التقاط إحداثيات GPS الحالية لهذه الرحلة.'
+          )
+        );
       },
       () => {
         setIsLocatingOffer(false);
-        showNotice(false, 'Accès GPS refusé ou indisponible. Coordonnées du parc conservées.');
+        showNotice(
+          false,
+          tr(
+            'Accès GPS refusé ou indisponible. Coordonnées du parc conservées.',
+            'GPS access denied or unavailable. Park coordinates retained.',
+            'تم رفض الوصول إلى GPS أو أنه غير متاح. تم الاحتفاظ بإحداثيات المحمية.'
+          )
+        );
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
@@ -409,7 +498,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   const handlePublishOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (offerTitle.trim().length < 3 || offerDescription.trim().length < 5) {
-      showNotice(false, 'Titre (>= 3 car.) et description (>= 5 car.) requis.');
+      showNotice(
+        false,
+        tr(
+          'Titre (>= 3 car.) et description (>= 5 car.) requis.',
+          'Title (>= 3 chars) and description (>= 5 chars) required.',
+          'العنوان (3 أحرف على الأقل) والوصف (5 أحرف) مطلوبان.'
+        )
+      );
       return;
     }
     const parsedLat = Number(offerLat);
@@ -438,9 +534,21 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
       });
       setOfferTitle('');
       setOfferDescription('');
-      showNotice(true, 'Sortie guidée publiée dans le calendrier Aventures !');
+      showNotice(
+        true,
+        tr(
+          'Sortie guidée publiée dans le calendrier Aventures !',
+          'Guided trip published to the Adventures calendar!',
+          'تم نشر الرحلة المرشدة في تقويم المغامرات!'
+        )
+      );
     } catch (err) {
-      showNotice(false, err instanceof Error ? err.message : 'Erreur lors de la publication.');
+      showNotice(
+        false,
+        err instanceof Error
+          ? err.message
+          : tr('Erreur lors de la publication.', 'Error while publishing.', 'خطأ أثناء النشر.')
+      );
     } finally {
       setIsSavingOffer(false);
     }
@@ -486,14 +594,16 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
                 {renderSpecialtyIcon(specialty)}
-                <span className="truncate">Version Pro · {activeSpecialtyLabel}</span>
+                <span className="truncate">
+                  {tr('Version Pro', 'Pro Edition', 'النسخة الاحترافية')} · {activeSpecialtyLabel}
+                </span>
               </div>
               <h2 className="font-serif-display text-base font-bold text-white truncate mt-0.5">
                 {proProfile?.displayName || displayName}
               </h2>
               <p className="text-[11px] text-emerald-100/80 truncate">
                 {anpnLicense ? `${anpnLicense} · ` : ''}
-                {Number(dayRate || 0).toLocaleString('fr-FR')} F / jour
+                {Number(dayRate || 0).toLocaleString(locale)} F / {tr('jour', 'day', 'يوم')}
               </p>
             </div>
           </div>
@@ -504,7 +614,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-white flex items-center gap-1 shrink-0 transition"
           >
             <Eye className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Annuaire</span>
+            <span>{tr('Annuaire', 'Directory', 'الدليل')}</span>
           </button>
         </div>
 
@@ -512,7 +622,11 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         {!authUser && (
           <div className="bg-amber-500/15 border border-amber-400/40 rounded-2xl p-2.5 flex items-center justify-between gap-2 text-[11px]">
             <span className="text-amber-100 leading-snug">
-              Mode aperçu local. Connectez Google pour publier votre fiche Pro sur Firestore.
+              {tr(
+                'Mode aperçu local. Connectez Google pour publier votre fiche Pro sur Firestore.',
+                'Local preview mode. Sign in with Google to publish your Pro profile.',
+                'وضع المعاينة المحلية. سجّل الدخول عبر Google لنشر ملفك الاحترافي.'
+              )}
             </span>
             <button
               type="button"
@@ -547,19 +661,19 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           <div className="glass-card rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-xs uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                Statut de disponibilité terrain
+                {tr('Statut de disponibilité terrain', 'Field availability status', 'حالة التوفر الميداني')}
               </h3>
               <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                 {availability === 'DISPONIBLE'
-                  ? 'Ouvert aux réservations'
+                  ? tr('Ouvert aux réservations', 'Open for bookings', 'مفتوح للحجوزات')
                   : availability === 'SUR_DEMANDE_24H'
-                  ? 'Validation 24h'
-                  : 'Agenda complet'}
+                  ? tr('Validation 24h', '24h confirmation', 'تأكيد خلال 24 ساعة')
+                  : tr('Agenda complet', 'Schedule full', 'الجدول ممتلئ')}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5">
-              {AVAILABILITY_OPTIONS.map((opt) => {
+              {availabilityOptions.map((opt) => {
                 const active = availability === opt.id;
                 return (
                   <button
@@ -587,27 +701,27 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="glass-card rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px]">
-                <span>Revenus Net Pro (90%)</span>
+                <span>{tr('Revenus Net Pro (90%)', 'Pro Net Earnings (90%)', 'صافي أرباح المحترف (90%)')}</span>
                 <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               </div>
               <strong className="font-mono text-lg font-black text-emerald-700 dark:text-emerald-400 mt-1 block tabular-nums">
-                {financials.net.toLocaleString('fr-FR')} F
+                {financials.net.toLocaleString(locale)} F
               </strong>
               <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                Commission 10% : {financials.commission.toLocaleString('fr-FR')} F
+                {tr('Commission 10% :', '10% fee:', 'عمولة 10%:')} {financials.commission.toLocaleString(locale)} F
               </span>
             </div>
 
             <div className="glass-card rounded-2xl p-3.5">
               <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px]">
-                <span>Missions &amp; Sorties</span>
+                <span>{tr('Missions & Sorties', 'Missions & Trips', 'المهام والرحلات')}</span>
                 <TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               </div>
               <strong className="font-mono text-lg font-black text-slate-900 dark:text-white mt-1 block tabular-nums">
-                {financials.missionsCount} missions
+                {financials.missionsCount} {tr('missions', 'missions', 'مهام')}
               </strong>
               <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
-                {financials.activeOffers} sortie(s) active(s) publiée(s)
+                {financials.activeOffers} {tr('sortie(s) active(s) publiée(s)', 'active trip(s) published', 'رحلة(رحلات) نشطة منشورة')}
               </span>
             </div>
           </div>
@@ -620,7 +734,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
               className="min-h-[48px] p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow transition active:scale-95"
             >
               <Plus className="w-4 h-4" />
-              <span>Publier une sortie</span>
+              <span>{tr('Publier une sortie', 'Publish a trip', 'نشر رحلة')}</span>
             </button>
             <button
               type="button"
@@ -628,7 +742,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
               className="min-h-[48px] p-3.5 rounded-2xl glass-card text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center justify-center gap-2 transition active:scale-95"
             >
               <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Configurer profil Pro</span>
+              <span>{tr('Configurer profil Pro', 'Configure Pro profile', 'إعداد الملف الاحترافي')}</span>
             </button>
           </div>
 
@@ -637,7 +751,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="flex items-center justify-between">
               <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Couverture terrain &amp; spécialités</span>
+                <span>{tr('Couverture terrain & spécialités', 'Field coverage & specialties', 'التغطية الميدانية والتخصصات')}</span>
               </h4>
               {!proProfile && (
                 <button
@@ -645,19 +759,22 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                   onClick={() => onChangeTab('pro_profile')}
                   className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
                 >
-                  Compléter
+                  {tr('Compléter', 'Complete', 'إكمال')}
                 </button>
               )}
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              <strong>Parcs :</strong> {selectedParks.join(' · ') || 'À définir'}
+              <strong>{tr('Parcs :', 'Parks:', 'المنتزهات:')}</strong> {selectedParks.join(' · ') || tr('À définir', 'Not set', 'غير محدد')}
             </p>
             <p className="text-[11px] text-slate-600 dark:text-slate-300">
-              <strong>Langues :</strong> {selectedLanguages.join(', ') || 'Français'}
+              <strong>{tr('Langues :', 'Languages:', 'اللغات:')}</strong> {selectedLanguages.join(', ') || tr('Français', 'French', 'الفرنسية')}
             </p>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-              Votre fiche professionnelle est directement réservable par les visiteurs dans l’onglet{' '}
-              <strong>Explorer → Experts &amp; Guides ANPN</strong>.
+              {tr(
+                'Votre fiche professionnelle est directement réservable par les visiteurs dans l’onglet Explorer → Experts & Guides ANPN.',
+                'Your professional profile can be booked directly by visitors under Explore → ANPN Experts & Guides.',
+                'ملفك الاحترافي قابل للحجز مباشرة من قبل الزوار في تبويب استكشاف ← خبراء ومرشدو ANPN.'
+              )}
             </p>
           </div>
         </div>
@@ -673,26 +790,32 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="flex items-center justify-between">
               <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Publier une sortie guidée ou atelier terrain</span>
+                <span>
+                  {tr(
+                    'Publier une sortie guidée ou atelier terrain',
+                    'Publish a guided trip or field workshop',
+                    'نشر رحلة مرشدة أو ورشة ميدانية'
+                  )}
+                </span>
               </h3>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Discipline / Thème
+                  {tr('Discipline / Thème', 'Discipline / Theme', 'التخصص / الموضوع')}
                 </label>
                 <select
                   value={offerSpecialtyTag}
                   onChange={(e) => setOfferSpecialtyTag(e.target.value)}
                   className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
                 >
-                  <option value="Guide ANPN">Guidage Parc ANPN</option>
-                  <option value="Ornithologie">Affût Ornithologique</option>
-                  <option value="Botanique">Sortie Botanique &amp; Flore</option>
-                  <option value="Pistage Faune">Pistage Éléphants / Gorilles</option>
-                  <option value="Photo Animalière">Expé Photo &amp; Macro</option>
-                  <option value="Bivouac Écoguide">Bivouac Éducatif</option>
+                  <option value="Guide ANPN">{tr('Guidage Parc ANPN', 'ANPN Park Guiding', 'إرشاد منتزه ANPN')}</option>
+                  <option value="Ornithologie">{tr('Affût Ornithologique', 'Birdwatching Hide', 'مراقبة الطيور')}</option>
+                  <option value="Botanique">{tr('Sortie Botanique & Flore', 'Botanical & Flora Walk', 'جولة نباتية واستكشاف الغطاء النباتي')}</option>
+                  <option value="Pistage Faune">{tr('Pistage Éléphants / Gorilles', 'Elephant / Gorilla Tracking', 'تتبع الفيلة / الغوريلا')}</option>
+                  <option value="Photo Animalière">{tr('Expé Photo & Macro', 'Wildlife & Macro Photo Exp', 'رحلة تصوير الحياة البرية')}</option>
+                  <option value="Bivouac Écoguide">{tr('Bivouac Éducatif', 'Educational Bivouac', 'تخييم تعليمي')}</option>
                   {specialty === 'autre' && customSpecialty.trim() && (
                     <option value={customSpecialty.trim()}>{customSpecialty.trim()}</option>
                   )}
@@ -701,7 +824,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Parc / Zone
+                  {tr('Parc / Zone', 'Park / Area', 'المنتزه / المنطقة')}
                 </label>
                 <select
                   value={offerPark}
@@ -723,10 +846,20 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                 <div className="min-w-0">
                   <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>Activer la localisation GPS de l'activité</span>
+                    <span>
+                      {tr(
+                        "Activer la localisation GPS de l'activité",
+                        'Enable GPS location for this trip',
+                        'تفعيل موقع GPS للنشاط'
+                      )}
+                    </span>
                   </span>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 block mt-0.5">
-                    Affiche le point de rassemblement sur la carte interactive et calcule la distance.
+                    {tr(
+                      'Affiche le point de rassemblement sur la carte interactive et calcule la distance.',
+                      'Shows the meeting point on the interactive map and computes distance.',
+                      'يعرض نقطة التجمع على الخريطة التفاعلية ويحسب المسافة.'
+                    )}
                   </span>
                 </div>
                 <button
@@ -740,14 +873,16 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                       : 'glass-surface text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  {offerLocationEnabled ? 'Activée' : 'Désactivée'}
+                  {offerLocationEnabled ? tr('Activée', 'Enabled', 'مفعل') : tr('Désactivée', 'Disabled', 'معطل')}
                 </button>
               </div>
 
               {offerLocationEnabled && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Latitude</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">
+                      {tr('Latitude', 'Latitude', 'خط العرض')}
+                    </label>
                     <input
                       type="number"
                       step="0.0001"
@@ -759,7 +894,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-0.5">Longitude</label>
+                    <label className="text-[10px] text-slate-500 block mb-0.5">
+                      {tr('Longitude', 'Longitude', 'خط الطول')}
+                    </label>
                     <input
                       type="number"
                       step="0.0001"
@@ -778,7 +915,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                       className="w-full min-h-[36px] px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1 transition disabled:opacity-50"
                     >
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isLocatingOffer ? 'GPS...' : 'Ma position GPS'}</span>
+                      <span>
+                        {isLocatingOffer ? 'GPS...' : tr('Ma position GPS', 'My GPS location', 'موقعي الحالي')}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -787,7 +926,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Titre de la sortie guidée
+                {tr('Titre de la sortie guidée', 'Guided trip title', 'عنوان الرحلة المرشدة')}
               </label>
               <input
                 type="text"
@@ -796,7 +935,11 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                 maxLength={120}
                 value={offerTitle}
                 onChange={(e) => setOfferTitle(e.target.value)}
-                placeholder="Ex: Observation Picathartes & Calaos à l'aube (Mondah)"
+                placeholder={tr(
+                  "Ex: Observation Picathartes & Calaos à l'aube (Mondah)",
+                  'e.g. Dawn Picathartes & Hornbill Watch (Mondah)',
+                  'مثال: رصد طيور البيكاثارتي والبوقير عند الفجر (موندا)'
+                )}
                 className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
               />
             </div>
@@ -804,7 +947,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Tarif / participant (FCFA)
+                  {tr('Tarif / participant (FCFA)', 'Rate / guest (FCFA)', 'السعر / مشارك (فرنك)')}
                 </label>
                 <input
                   type="number"
@@ -818,7 +961,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Places max / groupe
+                  {tr('Places max / groupe', 'Max spots / group', 'الحد الأقصى للمجموعة')}
                 </label>
                 <input
                   type="number"
@@ -833,7 +976,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Programme, niveau &amp; matériel inclus
+                {tr('Programme, niveau & matériel inclus', 'Itinerary, level & included gear', 'البرنامج والمستوى والمعدات المشمولة')}
               </label>
               <textarea
                 rows={3}
@@ -842,7 +985,11 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                 maxLength={600}
                 value={offerDescription}
                 onChange={(e) => setOfferDescription(e.target.value)}
-                placeholder="Itinéraire, heure de rendez-vous, espèces recherchées, jumelles ou loupes fournies..."
+                placeholder={tr(
+                  'Itinéraire, heure de rendez-vous, espèces recherchées, jumelles ou loupes fournies...',
+                  'Route, meeting time, target species, binoculars or hand lenses provided...',
+                  'المسار، وقت التجمع، الأنواع المستهدفة، المناظير أو العدسات المقدمة...'
+                )}
                 className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs text-slate-900 dark:text-white resize-none"
               />
             </div>
@@ -853,19 +1000,27 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
               className="w-full min-h-[44px] py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow disabled:opacity-50"
             >
               <MapPin className="w-4 h-4" />
-              <span>{isSavingOffer ? 'Publication...' : 'Publier cette sortie dans Aventures'}</span>
+              <span>
+                {isSavingOffer
+                  ? tr('Publication...', 'Publishing...', 'جارٍ النشر...')
+                  : tr('Publier cette sortie dans Aventures', 'Publish trip to Adventures', 'نشر هذه الرحلة في المغامرات')}
+              </span>
             </button>
           </form>
 
           {/* List of Pro Offerings */}
           <div className="space-y-2.5">
             <h4 className="font-bold text-xs text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-              Mes sorties publiées ({myActivityListings.length})
+              {tr('Mes sorties publiées', 'My published trips', 'رحلاتي المنشورة')} ({myActivityListings.length})
             </h4>
 
             {myActivityListings.length === 0 ? (
               <div className="glass-card border-dashed border-stone-300/80 dark:border-white/20 rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Aucune sortie spécialisée publiée pour le moment. Utilisez le formulaire ci-dessus pour ouvrir vos créneaux.
+                {tr(
+                  'Aucune sortie spécialisée publiée pour le moment. Utilisez le formulaire ci-dessus pour ouvrir vos créneaux.',
+                  'No specialized trips published yet. Use the form above to open your slots.',
+                  'لم يتم نشر أي رحلات متخصصة حتى الآن. استخدم النموذج أعلاه لفتح مواعيدك.'
+                )}
               </div>
             ) : (
               myActivityListings.map((item) => (
@@ -885,11 +1040,13 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         {item.description}
                       </p>
                     </div>
-                    <div className="text-right shrink-0 tabular-nums">
+                    <div className="text-end shrink-0 tabular-nums">
                       <strong className="font-mono text-sm font-black text-emerald-700 dark:text-emerald-400 block">
-                        {item.price.toLocaleString('fr-FR')} F
+                        {item.price.toLocaleString(locale)} F
                       </strong>
-                      <span className="text-[10px] text-slate-500">{item.stockOrCapacity} places</span>
+                      <span className="text-[10px] text-slate-500">
+                        {item.stockOrCapacity} {tr('places', 'spots', 'مقاعد')}
+                      </span>
                     </div>
                   </div>
 
@@ -902,11 +1059,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                             : 'text-slate-500'
                         }`}
                       >
-                        {item.status === 'ACTIVE' ? 'En ligne (Aventures)' : 'En pause'}
+                        {item.status === 'ACTIVE'
+                          ? tr('En ligne (Aventures)', 'Live (Adventures)', 'متصل (المغامرات)')
+                          : tr('En pause', 'Paused', 'متوقف مؤقتاً')}
                       </span>
                       <span className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                        · {item.locationEnabled === false
-                          ? 'Localisation désactivée'
+                        ·{' '}
+                        {item.locationEnabled === false
+                          ? tr('Localisation désactivée', 'Location disabled', 'الموقع معطل')
                           : `GPS : ${formatCoordsPair([
                               typeof item.lat === 'number' ? item.lat : resolveParkCoords(item.location)[0],
                               typeof item.lng === 'number' ? item.lng : resolveParkCoords(item.location)[1],
@@ -932,10 +1092,18 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                             ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                             : 'bg-stone-100 dark:bg-white/5 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
                         }`}
-                        title="Activer ou désactiver la localisation GPS de cette activité"
+                        title={tr(
+                          'Activer ou désactiver la localisation GPS de cette activité',
+                          'Enable or disable GPS location for this trip',
+                          'تفعيل أو تعطيل موقع GPS لهذه الرحلة'
+                        )}
                       >
                         <MapPin className="w-3 h-3" />
-                        <span>{item.locationEnabled !== false ? 'GPS Actif' : 'Activer GPS'}</span>
+                        <span>
+                          {item.locationEnabled !== false
+                            ? tr('GPS Actif', 'GPS On', 'GPS مفعل')
+                            : tr('Activer GPS', 'Enable GPS', 'تفعيل GPS')}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -946,7 +1114,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                           })
                         }
                         className="w-8 h-8 rounded-lg bg-stone-100 dark:bg-white/5 font-bold"
-                        title="Réduire capacité"
+                        title={tr('Réduire capacité', 'Decrease capacity', 'تقليل السعة')}
                       >
                         -
                       </button>
@@ -959,7 +1127,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                           })
                         }
                         className="w-8 h-8 rounded-lg bg-stone-100 dark:bg-white/5 font-bold"
-                        title="Augmenter capacité"
+                        title={tr('Augmenter capacité', 'Increase capacity', 'زيادة السعة')}
                       >
                         +
                       </button>
@@ -976,12 +1144,12 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         {item.status === 'ACTIVE' ? (
                           <>
                             <PauseCircle className="w-3.5 h-3.5" />
-                            <span>Pause</span>
+                            <span>{tr('Pause', 'Pause', 'إيقاف')}</span>
                           </>
                         ) : (
                           <>
                             <PlayCircle className="w-3.5 h-3.5" />
-                            <span>Activer</span>
+                            <span>{tr('Activer', 'Activate', 'تفعيل')}</span>
                           </>
                         )}
                       </button>
@@ -989,7 +1157,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         type="button"
                         onClick={() => onDeleteListing(item.id)}
                         className="w-8 h-8 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center"
-                        title="Supprimer"
+                        title={tr('Supprimer', 'Delete', 'حذف')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1008,16 +1176,24 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/30 rounded-2xl p-3.5 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
             <CalendarCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <strong className="block">Manifeste &amp; Missions à encadrer</strong>
+              <strong className="block">{tr('Manifeste & Missions à encadrer', 'Manifest & Guided Missions', 'سجل الرحلات والمهام')}</strong>
               <p className="text-[11px] opacity-85 mt-0.5 leading-snug">
-                Suivez les expéditions avec option guide ou vos sorties privées confirmées via MANGOREMA Mobile Money.
+                {tr(
+                  'Suivez les expéditions avec option guide ou vos sorties privées confirmées via MANGOREMA Mobile Money.',
+                  'Track guided expeditions or private trips confirmed via MANGOREMA Mobile Money.',
+                  'تابع البعثات مع خيار المرشد أو رحلاتك الخاصة المؤكدة عبر MANGOREMA Mobile Money.'
+                )}
               </p>
             </div>
           </div>
 
           {proBookings.length === 0 && proMissionsFromOrders.length === 0 && routedProOrders.length === 0 ? (
             <div className="glass-card border-dashed border-stone-300/80 dark:border-white/20 rounded-2xl p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              Aucune mission client planifiée pour l'instant.
+              {tr(
+                "Aucune mission client planifiée pour l'instant.",
+                'No client missions scheduled yet.',
+                'لا توجد مهام عملاء مجدولة حتى الآن.'
+              )}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -1039,15 +1215,19 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         {vo.deliveryZoneLabel ? ` · ${vo.deliveryZoneLabel}` : ''}
                       </p>
                     </div>
-                    <div className="text-right shrink-0 tabular-nums">
+                    <div className="text-end shrink-0 tabular-nums">
                       <strong className="font-mono text-emerald-700 dark:text-emerald-400 block">
-                        +{vo.netAmount.toLocaleString('fr-FR')} F net
+                        +{vo.netAmount.toLocaleString(locale)} F {tr('net', 'net', 'صافي')}
                       </strong>
                       <span className="text-[10px] text-slate-500 block">
-                        Com. 10% : {vo.commissionAmount.toLocaleString('fr-FR')} F
+                        {tr('Com. 10% :', '10% fee:', 'عمولة 10%:')} {vo.commissionAmount.toLocaleString(locale)} F
                       </span>
                       <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400">
-                        {vo.fulfillmentStatus}
+                        {vo.fulfillmentStatus === 'COMPLETED'
+                          ? tr('Terminée', 'Completed', 'مكتملة')
+                          : vo.fulfillmentStatus === 'CONFIRMED'
+                          ? tr('Confirmée', 'Confirmed', 'مؤكدة')
+                          : vo.fulfillmentStatus}
                       </span>
                     </div>
                   </div>
@@ -1056,8 +1236,8 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                     <div className="pt-2 border-t border-stone-200 dark:border-white/5 flex flex-wrap gap-1.5">
                       {(
                         [
-                          { status: 'CONFIRMED' as FulfillmentStatus, label: 'Confirmer mission' },
-                          { status: 'COMPLETED' as FulfillmentStatus, label: 'Terminer sortie' },
+                          { status: 'CONFIRMED' as FulfillmentStatus, label: tr('Confirmer mission', 'Confirm mission', 'تأكيد المهمة') },
+                          { status: 'COMPLETED' as FulfillmentStatus, label: tr('Terminer sortie', 'Complete trip', 'إنهاء الرحلة') },
                         ]
                       ).map((btn) => {
                         const isCurrent = vo.fulfillmentStatus === btn.status;
@@ -1098,12 +1278,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         {bk.eventDate} · {bk.location}
                       </p>
                     </div>
-                    <div className="text-right shrink-0 tabular-nums">
+                    <div className="text-end shrink-0 tabular-nums">
                       <strong className="font-mono text-amber-700 dark:text-amber-400 block">
-                        {bk.totalAmount.toLocaleString('fr-FR')} F
+                        {bk.totalAmount.toLocaleString(locale)} F
                       </strong>
                       <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                        {bk.status === 'USED' ? 'Terminée' : 'Confirmée'}
+                        {bk.status === 'USED'
+                          ? tr('Terminée', 'Completed', 'مكتملة')
+                          : tr('Confirmée', 'Confirmed', 'مؤكدة')}
                       </span>
                     </div>
                   </div>
@@ -1111,8 +1293,10 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                     <span className="flex items-center gap-1">
                       <Users className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       <span>
-                        {bk.guideIncluded ? 'Encadrement guide inclus' : 'Réservation activité'}
-                        {bk.shuttleIncluded ? ' · Navette 4x4' : ''}
+                        {bk.guideIncluded
+                          ? tr('Encadrement guide inclus', 'Guide included', 'يشمل مرافقة مرشد')
+                          : tr('Réservation activité', 'Activity booking', 'حجز نشاط')}
+                        {bk.shuttleIncluded ? ` · ${tr('Navette 4x4', '4x4 Shuttle', 'نقل 4x4')}` : ''}
                       </span>
                     </span>
                     <span className="font-mono text-[10px]">{bk.paymentMethod}</span>
@@ -1130,13 +1314,13 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           <div className="glass-card rounded-2xl p-4 space-y-3.5">
             <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Spécialité &amp; Identité Professionnelle</span>
+              <span>{tr('Spécialité & Identité Professionnelle', 'Specialty & Professional Identity', 'التخصص والهوية المهنية')}</span>
             </h3>
 
             {/* Specialty Selector Grid */}
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1.5">
-                Profession / Spécialité principale
+                {tr('Profession / Spécialité principale', 'Profession / Primary Specialty', 'المهنة / التخصص الرئيسي')}
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 {PRO_SPECIALTIES.map((spec) => {
@@ -1146,14 +1330,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                       key={spec.id}
                       type="button"
                       onClick={() => handleSelectSpecialtyPreset(spec.id)}
-                      className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-left text-[11px] font-bold flex items-center gap-2 transition ${
+                      className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-start text-[11px] font-bold flex items-center gap-2 transition ${
                         selected
                           ? 'bg-emerald-600 text-white border-emerald-500 shadow'
                           : 'glass-surface text-slate-700 dark:text-slate-300'
                       }`}
                     >
                       {renderSpecialtyIcon(spec.id)}
-                      <span className="truncate">{spec.shortLabel}</span>
+                      <span className="truncate">{getLocalizedSpecialtyLabel(spec.id, lang)}</span>
                     </button>
                   );
                 })}
@@ -1163,14 +1347,18 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             {specialty === 'autre' && (
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Précisez votre métier / spécialité
+                  {tr('Précisez votre métier / spécialité', 'Specify your profession / specialty', 'حدد مهنتك / تخصصك')}
                 </label>
                 <input
                   type="text"
                   maxLength={60}
                   value={customSpecialty}
                   onChange={(e) => setCustomSpecialty(e.target.value)}
-                  placeholder="Ex: Herpétologue, Moniteur Kayak Mangrove, Ethnobotaniste..."
+                  placeholder={tr(
+                    'Ex: Herpétologue, Moniteur Kayak Mangrove, Ethnobotaniste...',
+                    'e.g. Herpetologist, Mangrove Kayak Instructor, Ethnobotanist...',
+                    'مثال: عالم زواحف، مدرب كاياك المانغروف، عالم نباتات إثنية...'
+                  )}
                   className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
                 />
               </div>
@@ -1179,7 +1367,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Nom complet / Enseigne Pro
+                  {tr('Nom complet / Enseigne Pro', 'Full name / Pro brand', 'الاسم الكامل / العلامة المهنية')}
                 </label>
                 <input
                   type="text"
@@ -1194,7 +1382,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Tarif journalier (FCFA / jour)
+                  {tr('Tarif journalier (FCFA / jour)', 'Daily rate (FCFA / day)', 'السعر اليومي (فرنك / يوم)')}
                 </label>
                 <input
                   type="number"
@@ -1209,7 +1397,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Titre affiché sur votre carte Expert
+                {tr('Titre affiché sur votre carte Expert', 'Title shown on your Expert card', 'المسمى المعروض على بطاقة الخبير')}
               </label>
               <input
                 type="text"
@@ -1218,7 +1406,11 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                 maxLength={100}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ex: Ornithologue · Spécialiste Picathartes & Estuaire"
+                placeholder={tr(
+                  'Ex: Ornithologue · Spécialiste Picathartes & Estuaire',
+                  'e.g. Ornithologist · Picathartes & Estuary Specialist',
+                  'مثال: عالم طيور · مختص بالبيكاثارتي والمصب'
+                )}
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
               />
             </div>
@@ -1226,7 +1418,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  N° Agrément ANPN / Carte Guide
+                  {tr('N° Agrément ANPN / Carte Guide', 'ANPN License / Guide Card No.', 'رقم اعتماد ANPN / بطاقة المرشد')}
                 </label>
                 <input
                   type="text"
@@ -1240,22 +1432,22 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Statut fiche publique
+                  {tr('Statut fiche publique', 'Public listing status', 'حالة الملف العام')}
                 </label>
                 <select
                   value={profileStatus}
                   onChange={(e) => setProfileStatus(e.target.value === 'PAUSED' ? 'PAUSED' : 'ACTIVE')}
                   className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
                 >
-                  <option value="ACTIVE">Visible dans l’annuaire Explorateur</option>
-                  <option value="PAUSED">Masquée temporairement</option>
+                  <option value="ACTIVE">{tr('Visible dans l’annuaire Explorateur', 'Visible in Explorer directory', 'مرئي في دليل المستكشف')}</option>
+                  <option value="PAUSED">{tr('Masquée temporairement', 'Temporarily hidden', 'مخفي مؤقتاً')}</option>
                 </select>
               </div>
             </div>
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Parcs &amp; zones couverts ({selectedParks.length}/10)
+                {tr('Parcs & zones couverts', 'Covered parks & areas', 'المنتزهات والمناطق المغطاة')} ({selectedParks.length}/10)
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {GABON_PARKS_PRESETS.map((park) => {
@@ -1280,7 +1472,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Langues parlées ({selectedLanguages.length}/8)
+                {tr('Langues parlées', 'Spoken languages', 'اللغات المتحدث بها')} ({selectedLanguages.length}/8)
               </label>
               <div className="flex flex-wrap gap-1.5">
                 {GABON_LANGUAGES_PRESETS.map((l) => {
@@ -1305,21 +1497,25 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Domaines d’expertise (séparés par des virgules)
+                {tr('Domaines d’expertise (séparés par des virgules)', 'Areas of expertise (comma-separated)', 'مجالات الخبرة (مفصولة بفواصل)')}
               </label>
               <input
                 type="text"
                 maxLength={240}
                 value={expertiseText}
                 onChange={(e) => setExpertiseText(e.target.value)}
-                placeholder="Ornithologie, Orchidées sauvages, Pistage éléphants..."
+                placeholder={tr(
+                  'Ornithologie, Orchidées sauvages, Pistage éléphants...',
+                  'Ornithology, Wild Orchids, Elephant Tracking...',
+                  'علم الطيور، الأوركيد البري، تتبع الفيلة...'
+                )}
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Certifications (séparées par des virgules)
+                {tr('Certifications (séparées par des virgules)', 'Certifications (comma-separated)', 'الشهادات (مفصولة بفواصل)')}
               </label>
               <input
                 type="text"
@@ -1332,21 +1528,25 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Note de disponibilité
+                {tr('Note de disponibilité', 'Availability note', 'ملاحظة التوفر')}
               </label>
               <input
                 type="text"
                 maxLength={160}
                 value={availabilityNote}
                 onChange={(e) => setAvailabilityNote(e.target.value)}
-                placeholder="Ex: Créneaux ouverts week-ends Mondah & Pongara"
+                placeholder={tr(
+                  'Ex: Créneaux ouverts week-ends Mondah & Pongara',
+                  'e.g. Open weekend slots in Mondah & Pongara',
+                  'مثال: مواعيد متاحة في عطلة نهاية الأسبوع بموندا وبونغارا'
+                )}
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
               />
             </div>
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Biographie &amp; expérience terrain
+                {tr('Biographie & expérience terrain', 'Bio & field experience', 'السيرة الذاتية والخبرة الميدانية')}
               </label>
               <textarea
                 rows={3}
@@ -1361,7 +1561,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                URL Photo de profil (HTTPS optionnel)
+                {tr('URL Photo de profil (HTTPS optionnel)', 'Profile Photo URL (optional HTTPS)', 'رابط صورة الملف الشخصي (HTTPS اختياري)')}
               </label>
               <input
                 type="url"
@@ -1382,9 +1582,11 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-bold text-xs uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>Paramètres privés de reversement (90%)</span>
+                <span>{tr('Paramètres privés de reversement (90%)', 'Private payout settings (90%)', 'إعدادات الدفع الخاصة (90%)')}</span>
               </h3>
-              <span className="text-[10px] font-semibold text-slate-500">Privé · Non public</span>
+              <span className="text-[10px] font-semibold text-slate-500">
+                {tr('Privé · Non public', 'Private · Not public', 'خاص · غير عام')}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -1405,7 +1607,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                     ? 'Moov Money'
                     : op === 'GHETTOPAY'
                     ? 'GhettoPay'
-                    : 'Virement'}
+                    : tr('Virement', 'Bank transfer', 'تحويل بنكي')}
                 </button>
               ))}
             </div>
@@ -1413,7 +1615,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  Compte / Numéro Mobile Money
+                  {tr('Compte / Numéro Mobile Money', 'Account / Mobile Money No.', 'حساب / رقم الدفع عبر الهاتف')}
                 </label>
                 <input
                   type="text"
@@ -1427,14 +1629,14 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                  NIF / N° Dossier professionnel
+                  {tr('NIF / N° Dossier professionnel', 'Tax ID / Pro Reg No.', 'الرقم الضريبي / رقم الملف المهني')}
                 </label>
                 <input
                   type="text"
                   maxLength={64}
                   value={regNumber}
                   onChange={(e) => setRegNumber(e.target.value)}
-                  placeholder="Optionnel"
+                  placeholder={tr('Optionnel', 'Optional', 'اختياري')}
                   className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs text-slate-900 dark:text-white font-mono"
                 />
               </div>
@@ -1442,21 +1644,25 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
 
             <div>
               <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                Contact urgence terrain / ANPN
+                {tr('Contact urgence terrain / ANPN', 'Field Emergency / ANPN Contact', 'جهة اتصال الطوارئ الميدانية / ANPN')}
               </label>
               <input
                 type="text"
                 maxLength={80}
                 value={emergencyContact}
                 onChange={(e) => setEmergencyContact(e.target.value)}
-                placeholder="Nom & numéro référent secours"
+                placeholder={tr('Nom & numéro référent secours', 'Emergency contact name & number', 'اسم ورقم مسؤول الطوارئ')}
                 className="w-full px-3 py-2.5 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
               />
             </div>
 
             <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl glass-surface text-xs cursor-pointer">
               <span className="font-semibold text-slate-700 dark:text-slate-300">
-                Accepter automatiquement les demandes quand « Disponible »
+                {tr(
+                  'Accepter automatiquement les demandes quand « Disponible »',
+                  'Auto-accept requests when status is “Available”',
+                  'قبول الطلبات تلقائياً عندما تكون الحالة «متاح»'
+                )}
               </span>
               <input
                 type="checkbox"
@@ -1474,7 +1680,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           >
             <Save className="w-4 h-4" />
             <span>
-              {isSavingProfile ? 'Enregistrement...' : 'Enregistrer ma Version Professionnel'}
+              {isSavingProfile
+                ? tr('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                : tr('Enregistrer ma Version Professionnel', 'Save Pro Edition', 'حفظ النسخة الاحترافية')}
             </span>
           </button>
         </form>

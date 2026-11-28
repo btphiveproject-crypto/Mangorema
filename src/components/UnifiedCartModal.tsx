@@ -33,6 +33,8 @@ import { getCurrentIdToken } from '../firebase';
 import { getGuestOrderControlToken, setGuestOrderControlToken } from '../utils/guestOrderTokens';
 import { GABON_DELIVERY_ZONES } from '../data/gabonZones';
 import { MarketplaceOrder, PaymentMethodType, UnifiedCartItem } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
+import { localizeDeliveryZone } from '../i18n/catalogTranslations';
 
 interface UnifiedCartModalProps {
   userId?: string | null;
@@ -58,6 +60,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
   onStockUpdated,
   onExploreCatalog,
 }) => {
+  const { lang, locale, tr } = useLanguage();
   const {
     items,
     totalCount,
@@ -94,6 +97,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
   const [activeOrder, setActiveOrder] = useState<MarketplaceOrder | null>(null);
   const [snapshotItems, setSnapshotItems] = useState<UnifiedCartItem[]>([]);
 
+  const localizedSelectedZone = localizeDeliveryZone(selectedDeliveryZone, lang);
+
   // Reset idempotency key when cart composition changes while on cart step
   const cartFingerprint = items
     .map((i) => `${i.refId}:${i.quantity}:${i.rentalDays || 1}:${i.fulfillmentMode}`)
@@ -125,7 +130,11 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
 
     if (hasDeliveryItem && deliveryAddress.trim().length < 4) {
       setErrorMsg(
-        `Veuillez renseigner un point de repère pour la livraison (${selectedDeliveryZone.shortLabel}).`
+        tr(
+          `Veuillez renseigner un point de repère pour la livraison (${localizedSelectedZone.shortLabel}).`,
+          `Please provide a landmark for delivery (${localizedSelectedZone.shortLabel}).`,
+          `يرجى إدخال نقطة علام للتوصيل (${localizedSelectedZone.shortLabel}).`
+        )
       );
       return;
     }
@@ -135,26 +144,54 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
       if (paymentMethod === 'GHETTOPAY') {
         if (cleanWallet.length < 4) {
           setErrorMsg(
-            'Veuillez saisir votre numéro mobile ou @identifiant GhettoPay (ex: 074 12 34 56 ou @nom).'
+            tr(
+              'Veuillez saisir votre numéro mobile ou @identifiant GhettoPay (ex: 074 12 34 56 ou @nom).',
+              'Please enter your mobile number or GhettoPay @handle (e.g. 074 12 34 56 or @name).',
+              'يرجى إدخال رقم هاتفك أو معرف GhettoPay (مثال: 074 12 34 56 أو @name).'
+            )
           );
           return;
         }
       } else if (cleanWallet.length < 8) {
-        setErrorMsg('Veuillez saisir un numéro Mobile Money gabonais valide (ex: 074 12 34 56).');
+        setErrorMsg(
+          tr(
+            'Veuillez saisir un numéro Mobile Money gabonais valide (ex: 074 12 34 56).',
+            'Please enter a valid Gabonese Mobile Money number (e.g. 074 12 34 56).',
+            'يرجى إدخال رقم Mobile Money غابوني صالح (مثال: 074 12 34 56).'
+          )
+        );
         return;
       }
     } else {
       const digits = cardNumber.replace(/\D/g, '');
       if (digits.length < 13 || digits.length > 19) {
-        setErrorMsg('Numéro de carte bancaire invalide (13 à 19 chiffres).');
+        setErrorMsg(
+          tr(
+            'Numéro de carte bancaire invalide (13 à 19 chiffres).',
+            'Invalid bank card number (13 to 19 digits).',
+            'رقم البطاقة البنكية غير صالح (13 إلى 19 رقماً).'
+          )
+        );
         return;
       }
       if (!/^\d{2}\/\d{2}$/.test(cardExpiry.trim())) {
-        setErrorMsg('Date d’expiration invalide (format MM/AA requis).');
+        setErrorMsg(
+          tr(
+            'Date d’expiration invalide (format MM/AA requis).',
+            'Invalid expiration date (MM/YY format required).',
+            'تاريخ الانتهاء غير صالح (تنسيق MM/YY مطلوب).'
+          )
+        );
         return;
       }
       if (!/^\d{3,4}$/.test(cardCvv.trim())) {
-        setErrorMsg('Code CVV à 3 ou 4 chiffres requis.');
+        setErrorMsg(
+          tr(
+            'Code CVV à 3 ou 4 chiffres requis.',
+            '3 or 4-digit CVV code required.',
+            'رمز CVV من 3 أو 4 أرقام مطلوب.'
+          )
+        );
         return;
       }
     }
@@ -198,7 +235,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Le paiement a été refusé par la passerelle.');
+        throw new Error(data.error || tr('Le paiement a été refusé par la passerelle.', 'Payment was declined by the gateway.', 'تم رفض الدفع من قبل البوابة.'));
       }
 
       if (data.stock && typeof data.stock === 'object' && onStockUpdated) {
@@ -253,7 +290,9 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
         });
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur réseau lors du paiement.');
+      setErrorMsg(
+        err instanceof Error ? err.message : tr('Erreur réseau lors du paiement.', 'Network error during payment.', 'خطأ في الشبكة أثناء الدفع.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -279,7 +318,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || 'Impossible de valider la transaction en attente.');
+        throw new Error(data.error || tr('Impossible de valider la transaction en attente.', 'Unable to confirm pending transaction.', 'تعذر تأكيد المعاملة المعلقة.'));
       }
 
       const updated: MarketplaceOrder = {
@@ -299,7 +338,9 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
         colors: ['#f59e0b', '#10b981', '#d97706', '#ffffff'],
       });
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la confirmation.');
+      setErrorMsg(
+        err instanceof Error ? err.message : tr('Erreur lors de la confirmation.', 'Error while confirming.', 'حدث خطأ أثناء التأكيد.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -308,13 +349,13 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
   const kindLabel = (kind: UnifiedCartItem['kind']) => {
     switch (kind) {
       case 'activity':
-        return 'Expédition';
+        return tr('Expédition', 'Expedition', 'رحلة');
       case 'rental':
-        return 'Location';
+        return tr('Location', 'Rental', 'تأجير');
       case 'product':
-        return 'Boutique';
+        return tr('Boutique', 'Shop', 'المتجر');
       case 'shuttle':
-        return 'Navette';
+        return tr('Navette', 'Shuttle', 'حافلة');
     }
   };
 
@@ -335,14 +376,14 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-                {step === 'cart' && `Panier Unifié · ${totalCount} article(s)`}
-                {step === 'pending' && 'Validation Mobile Money en attente'}
-                {step === 'receipt' && 'Récépissé Officiel Vérifié'}
+                {step === 'cart' && `${tr('Panier Unifié', 'Unified Cart', 'السلة الموحدة')} · ${totalCount} ${tr('article(s)', totalCount > 1 ? 'items' : 'item', 'عنصر')}`}
+                {step === 'pending' && tr('Validation Mobile Money en attente', 'Mobile Money validation pending', 'في انتظار تأكيد Mobile Money')}
+                {step === 'receipt' && tr('Récépissé Officiel Vérifié', 'Official Verified Receipt', 'إيصال رسمي موثق')}
               </span>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
-                {step === 'cart' && 'Guichet Unique MANGOREMA'}
-                {step === 'pending' && 'Confirmation USSD Requise'}
-                {step === 'receipt' && (activeOrder?.refNumber || 'Commande Validée')}
+                {step === 'cart' && tr('Guichet Unique MANGOREMA', 'MANGOREMA One-Stop Checkout', 'شباك MANGOREMA الموحد')}
+                {step === 'pending' && tr('Confirmation USSD Requise', 'USSD Confirmation Required', 'مطلوب تأكيد USSD')}
+                {step === 'receipt' && (activeOrder?.refNumber || tr('Commande Validée', 'Order Confirmed', 'تم تأكيد الطلب'))}
               </h3>
             </div>
           </div>
@@ -350,6 +391,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
           <button
             type="button"
             onClick={handleClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-9 h-9 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -366,10 +408,14 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                 </div>
                 <div className="space-y-1">
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Votre panier unifié est vide
+                    {tr('Votre panier unifié est vide', 'Your unified cart is empty', 'سلتك الموحدة فارغة')}
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
-                    Regroupez dans une seule commande vos activités, locations de tentes/GPS, achats boutique et navettes 4x4.
+                    {tr(
+                      'Regroupez dans une seule commande vos activités, locations de tentes/GPS, achats boutique et navettes 4x4.',
+                      'Combine your activities, tent/GPS rentals, shop purchases, and 4x4 shuttles in one single order.',
+                      'اجمع في طلب واحد أنشطتك وتأجير الخيام/GPS ومشتريات المتجر وحافلات الدفع الرباعي.'
+                    )}
                   </p>
                 </div>
                 {onExploreCatalog && (
@@ -382,7 +428,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                     className="min-h-[44px] px-4 py-2.5 copper-gradient text-slate-950 font-black rounded-xl text-xs inline-flex items-center gap-1.5 shadow active:scale-95 transition"
                   >
                     <Compass className="w-4 h-4" />
-                    <span>Découvrir activités &amp; équipement</span>
+                    <span>{tr('Découvrir activités & équipement', 'Explore activities & gear', 'استكشاف الأنشطة والمعدات')}</span>
                   </button>
                 )}
               </div>
@@ -424,7 +470,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                             type="button"
                             onClick={() => removeItem(item.cartItemId)}
                             className="p-1.5 text-slate-400 hover:text-red-500 transition shrink-0"
-                            title="Retirer du panier"
+                            title={tr('Retirer du panier', 'Remove from cart', 'إزالة من السلة')}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -443,7 +489,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                               }`}
                             >
                               <Store className="w-3 h-3" />
-                              <span>Retrait gratuit</span>
+                              <span>{tr('Retrait gratuit', 'Free pickup', 'استلام مجاني')}</span>
                             </button>
                             <button
                               type="button"
@@ -455,7 +501,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                               }`}
                             >
                               <Truck className="w-3 h-3" />
-                              <span>Livraison Gabon</span>
+                              <span>{tr('Livraison Gabon', 'Gabon Delivery', 'توصيل الغابون')}</span>
                             </button>
                           </div>
                         )}
@@ -481,13 +527,13 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                             </button>
                           </div>
 
-                          <div className="text-right tabular-nums">
+                          <div className="text-end tabular-nums">
                             <strong className="text-xs font-black text-amber-700 dark:text-amber-400">
-                              {lineTotal.toLocaleString('fr-FR')} F
+                              {lineTotal.toLocaleString(locale)} F
                             </strong>
                             {item.kind === 'rental' && item.depositUnitAmount ? (
                               <span className="block text-[9px] text-slate-500 dark:text-slate-400">
-                                + caution {(item.depositUnitAmount * item.quantity).toLocaleString('fr-FR')} F
+                                + {tr('caution', 'deposit', 'تأمين')} {(item.depositUnitAmount * item.quantity).toLocaleString(locale)} F
                               </span>
                             ) : null}
                           </div>
@@ -503,10 +549,10 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                         <Truck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>Zone de livraison Gabon</span>
+                        <span>{tr('Zone de livraison Gabon', 'Gabon delivery zone', 'منطقة التوصيل في الغابون')}</span>
                       </label>
                       <span className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-400">
-                        Délai : {selectedDeliveryZone.etaLabel}
+                        {tr('Délai :', 'ETA:', 'المدة:')} {localizedSelectedZone.etaLabel}
                       </span>
                     </div>
 
@@ -515,18 +561,21 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       onChange={(e) => setDeliveryZoneId(e.target.value)}
                       className="w-full bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                     >
-                      {GABON_DELIVERY_ZONES.map((z) => (
-                        <option key={z.id} value={z.id}>
-                          {z.label} ({z.fee.toLocaleString('fr-FR')} F)
-                        </option>
-                      ))}
+                      {GABON_DELIVERY_ZONES.map((rawZone) => {
+                        const z = localizeDeliveryZone(rawZone, lang);
+                        return (
+                          <option key={z.id} value={z.id}>
+                            {z.label} ({z.fee.toLocaleString(locale)} F)
+                          </option>
+                        );
+                      })}
                     </select>
 
                     <input
                       type="text"
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
-                      placeholder={`Repère exact (ex: ${selectedDeliveryZone.sampleLandmark})`}
+                      placeholder={`${tr('Repère exact (ex:', 'Exact landmark (e.g.', 'نقطة علام محددة (مثال:')} ${localizedSelectedZone.sampleLandmark})`}
                       className="w-full bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                     />
                   </div>
@@ -535,29 +584,31 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                 {/* Transparent Financial Summary */}
                 <div className="bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between text-slate-700 dark:text-slate-300">
-                    <span>Sous-total articles &amp; services</span>
-                    <span className="font-mono font-semibold">{itemsSubtotal.toLocaleString('fr-FR')} FCFA</span>
+                    <span>{tr('Sous-total articles & services', 'Items & services subtotal', 'المجموع الفرعي للسلع والخدمات')}</span>
+                    <span className="font-mono font-semibold">{itemsSubtotal.toLocaleString(locale)} FCFA</span>
                   </div>
                   {deliveryFee > 0 && (
                     <div className="flex justify-between text-slate-700 dark:text-slate-300">
-                      <span>Livraison ({selectedDeliveryZone.shortLabel})</span>
-                      <span className="font-mono font-semibold">{deliveryFee.toLocaleString('fr-FR')} FCFA</span>
+                      <span>{tr('Livraison', 'Delivery', 'التوصيل')} ({localizedSelectedZone.shortLabel})</span>
+                      <span className="font-mono font-semibold">{deliveryFee.toLocaleString(locale)} FCFA</span>
                     </div>
                   )}
                   <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                    <span>Frais plateforme MANGOREMA (10% inclus)</span>
-                    <span className="font-mono">{platformCommission.toLocaleString('fr-FR')} FCFA</span>
+                    <span>{tr('Frais plateforme MANGOREMA (10% inclus)', 'MANGOREMA platform fee (10% incl.)', 'رسوم منصة MANGOREMA (تشمل 10%)')}</span>
+                    <span className="font-mono">{platformCommission.toLocaleString(locale)} FCFA</span>
                   </div>
                   {depositTotal > 0 && (
                     <div className="flex justify-between text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
-                      <span>Caution location séquestrée (restituée au retour)</span>
-                      <span className="font-mono">{depositTotal.toLocaleString('fr-FR')} FCFA</span>
+                      <span>{tr('Caution location séquestrée (restituée au retour)', 'Held rental deposit (refunded on return)', 'تأمين التأجير المحجوز (يُرد عند الإرجاع)')}</span>
+                      <span className="font-mono">{depositTotal.toLocaleString(locale)} FCFA</span>
                     </div>
                   )}
                   <div className="pt-2 border-t border-stone-200 dark:border-white/10 flex justify-between items-baseline">
-                    <span className="font-bold text-slate-900 dark:text-white">Total à régler maintenant</span>
+                    <span className="font-bold text-slate-900 dark:text-white">
+                      {tr('Total à régler maintenant', 'Total due now', 'الإجمالي المستحق الآن')}
+                    </span>
                     <span className="text-lg font-black text-amber-700 dark:text-amber-400 font-mono">
-                      {grandTotal.toLocaleString('fr-FR')} FCFA
+                      {grandTotal.toLocaleString(locale)} FCFA
                     </span>
                   </div>
                 </div>
@@ -566,11 +617,11 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                 <div className="space-y-2.5 pt-1">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      Paiement intégré sécurisé serveur
+                      {tr('Paiement intégré sécurisé serveur', 'Server-secured in-app payment', 'دفع مدمج مؤمن عبر الخادم')}
                     </span>
                     <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
                       <Lock className="w-3 h-3" />
-                      <span>100% in-app</span>
+                      <span>{tr('100% in-app', '100% in-app', '100% داخل التطبيق')}</span>
                     </span>
                   </div>
 
@@ -624,7 +675,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       }`}
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>Carte Bancaire</span>
+                      <span>{tr('Carte Bancaire', 'Bank Card', 'بطاقة بنكية')}</span>
                     </button>
                   </div>
 
@@ -633,7 +684,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       {paymentMethod === 'GHETTOPAY' && (
                         <div className="bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-500/35 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[10px]">
                           <span className="text-emerald-900 dark:text-emerald-200 font-medium">
-                            Wallet mobile gabonais FCFA · QR &amp; Mobile Money
+                            {tr('Wallet mobile gabonais FCFA · QR & Mobile Money', 'Gabonese FCFA mobile wallet · QR & Mobile Money', 'محفظة الغابون FCFA · QR و Mobile Money')}
                           </span>
                           <a
                             href="https://www.ghettopay.com/"
@@ -650,8 +701,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       <div>
                         <label className="text-[10px] text-slate-600 dark:text-slate-400 block mb-1">
                           {paymentMethod === 'GHETTOPAY'
-                            ? 'Téléphone ou @ID GhettoPay'
-                            : `Numéro ${paymentMethod === 'AIRTEL' ? 'Airtel Money (074 / 077)' : 'Moov Money (065 / 066)'}`}
+                            ? tr('Téléphone ou @ID GhettoPay', 'Phone or GhettoPay @ID', 'رقم الهاتف أو معرف GhettoPay')
+                            : `${tr('Numéro', 'Number', 'رقم')} ${paymentMethod === 'AIRTEL' ? 'Airtel Money (074 / 077)' : 'Moov Money (065 / 066)'}`}
                         </label>
                         <div className="relative">
                           <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -659,7 +710,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                             type="text"
                             value={payerPhone}
                             onChange={(e) => setPayerPhone(e.target.value)}
-                            placeholder={paymentMethod === 'GHETTOPAY' ? '074 12 34 56 ou @nom' : '074 12 34 56'}
+                            placeholder={paymentMethod === 'GHETTOPAY' ? tr('074 12 34 56 ou @nom', '074 12 34 56 or @name', '074 12 34 56 أو @name') : '074 12 34 56'}
                             className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl py-2 pl-8 pr-3 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                           />
                         </div>
@@ -669,19 +720,23 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold flex items-center gap-1.5">
                             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                            <span>Validation par Push USSD sur votre téléphone</span>
+                            <span>{tr('Validation par Push USSD sur votre téléphone', 'USSD Push validation on your phone', 'تأكيد عبر Push USSD على هاتفك')}</span>
                           </span>
                           <button
                             type="button"
                             onClick={() => setShowSandboxControls((v) => !v)}
                             className="text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:underline shrink-0"
                           >
-                            {showSandboxControls ? 'Masquer test' : 'Mode test'}
+                            {showSandboxControls ? tr('Masquer test', 'Hide test', 'إخفاء الاختبار') : tr('Mode test', 'Test mode', 'وضع الاختبار')}
                           </button>
                         </div>
                         <p className="text-[10px] opacity-85 leading-snug">
-                          Aucun code secret n’est saisi ici : l’opérateur envoie la demande de confirmation sur votre mobile (
-                          {paymentMethod === 'AIRTEL' ? '*150#' : paymentMethod === 'MOOV' ? '*555#' : 'GhettoPay'}).
+                          {tr(
+                            'Aucun code secret n’est saisi ici : l’opérateur envoie la demande de confirmation sur votre mobile',
+                            'No PIN is entered here: the carrier sends a confirmation prompt directly to your phone',
+                            'لا يتم إدخال أي رمز سري هنا: يرسل المشغل طلب التأكيد مباشرة إلى هاتفك'
+                          )}{' '}
+                          ({paymentMethod === 'AIRTEL' ? '*150#' : paymentMethod === 'MOOV' ? '*555#' : 'GhettoPay'}).
                         </p>
 
                         {showSandboxControls && (
@@ -695,7 +750,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                                   : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              Direct OK
+                              {tr('Direct OK', 'Instant OK', 'مباشر OK')}
                             </button>
                             <button
                               type="button"
@@ -706,7 +761,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                                   : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              Push attente
+                              {tr('Push attente', 'Pending push', 'طلب معلق')}
                             </button>
                             <button
                               type="button"
@@ -717,7 +772,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                                   : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              Refus test
+                              {tr('Refus test', 'Decline test', 'رفض تجريبي')}
                             </button>
                           </div>
                         )}
@@ -731,7 +786,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                         maxLength={19}
                         value={cardNumber}
                         onChange={(e) => setCardNumber(e.target.value.replace(/[^\d\s]/g, ''))}
-                        placeholder="Numéro Visa / Mastercard (16 chiffres)"
+                        placeholder={tr('Numéro Visa / Mastercard (16 chiffres)', 'Visa / Mastercard number (16 digits)', 'رقم Visa / Mastercard (16 رقماً)')}
                         className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                       />
                       <div className="grid grid-cols-2 gap-2">
@@ -740,7 +795,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                           maxLength={5}
                           value={cardExpiry}
                           onChange={(e) => setCardExpiry(e.target.value)}
-                          placeholder="MM/AA"
+                          placeholder={tr('MM/AA', 'MM/YY', 'MM/YY')}
                           className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl py-2 px-3 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                         />
                         <input
@@ -753,7 +808,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                         />
                       </div>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                        Vérification 3D-Secure serveur · Fin 0002 simule un refus bancaire.
+                        {tr('Vérification 3D-Secure serveur · Fin 0002 simule un refus bancaire.', 'Server 3D-Secure check · Ending in 0002 simulates a card decline.', 'تحقق 3D-Secure عبر الخادم · النهاية 0002 تحاكي رفض البطاقة.')}
                       </p>
                     </div>
                   )}
@@ -776,7 +831,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      <span>Payer {grandTotal.toLocaleString('fr-FR')} FCFA</span>
+                      <span>{tr('Payer', 'Pay', 'ادفع')} {grandTotal.toLocaleString(locale)} FCFA</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -794,26 +849,29 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
             </div>
             <div className="space-y-1.5">
               <h4 className="font-bold text-base text-slate-900 dark:text-white">
-                Confirmez le Push USSD sur votre mobile
+                {tr('Confirmez le Push USSD sur votre mobile', 'Confirm the USSD Push on your mobile', 'أكد طلب USSD على هاتفك')}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Commande <strong className="font-mono">{activeOrder.refNumber}</strong> en attente pour{' '}
-                <strong>{activeOrder.grandTotalCharged.toLocaleString('fr-FR')} FCFA</strong>.
+                {tr(
+                  <>Commande <strong className="font-mono">{activeOrder.refNumber}</strong> en attente pour <strong>{activeOrder.grandTotalCharged.toLocaleString(locale)} FCFA</strong>.</>,
+                  <>Order <strong className="font-mono">{activeOrder.refNumber}</strong> pending for <strong>{activeOrder.grandTotalCharged.toLocaleString(locale)} FCFA</strong>.</>,
+                  <>الطلب <strong className="font-mono">{activeOrder.refNumber}</strong> قيد الانتظار بمبلغ <strong>{activeOrder.grandTotalCharged.toLocaleString(locale)} FCFA</strong>.</>
+                )}
               </p>
               {(activeOrder.ussdDialCode || activeOrder.ussdPushRef) && (
                 <div className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl p-2.5 text-[11px] font-mono text-slate-700 dark:text-slate-300 space-y-0.5">
                   {activeOrder.ussdDialCode && (
-                    <div>Menu USSD : <strong>{activeOrder.ussdDialCode}</strong></div>
+                    <div>{tr('Menu USSD :', 'USSD Menu:', 'قائمة USSD:')} <strong>{activeOrder.ussdDialCode}</strong></div>
                   )}
                   {activeOrder.ussdPushRef && (
-                    <div className="text-[10px] text-slate-500">Réf Push : {activeOrder.ussdPushRef}</div>
+                    <div className="text-[10px] text-slate-500">{tr('Réf Push :', 'Push Ref:', 'مرجع Push:')} {activeOrder.ussdPushRef}</div>
                   )}
                 </div>
               )}
             </div>
 
             {errorMsg && (
-              <div className="bg-red-50 dark:bg-red-950/60 border border-red-500/40 rounded-2xl p-3 text-xs text-red-800 dark:text-red-200 text-left">
+              <div className="bg-red-50 dark:bg-red-950/60 border border-red-500/40 rounded-2xl p-3 text-xs text-red-800 dark:text-red-200 text-start">
                 {errorMsg}
               </div>
             )}
@@ -826,14 +884,14 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                 className="w-full min-h-[44px] py-2.5 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow active:scale-95 transition disabled:opacity-60"
               >
                 {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                <span>Valider le push USSD maintenant</span>
+                <span>{tr('Valider le push USSD maintenant', 'Confirm USSD push now', 'تأكيد دفع USSD الآن')}</span>
               </button>
               <button
                 type="button"
                 onClick={handleClose}
                 className="w-full py-2.5 bg-stone-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold rounded-xl text-xs"
               >
-                Conserver en attente dans mon profil
+                {tr('Conserver en attente dans mon profil', 'Keep pending in my profile', 'إبقاء قيد الانتظار في ملفي')}
               </button>
             </div>
           </div>
@@ -847,10 +905,14 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                 <Check className="w-8 h-8" />
               </div>
               <h4 className="font-black text-lg text-slate-900 dark:text-white">
-                Commande Unifiée Confirmée !
+                {tr('Commande Unifiée Confirmée !', 'Unified Order Confirmed!', 'تم تأكيد الطلب الموحد!')}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Paiement vérifié côté serveur et enregistré dans votre historique MANGOREMA.
+                {tr(
+                  'Paiement vérifié côté serveur et enregistré dans votre historique MANGOREMA.',
+                  'Payment verified server-side and saved in your MANGOREMA history.',
+                  'تم التحقق من الدفع عبر الخادم وحفظه في سجل MANGOREMA الخاص بك.'
+                )}
               </p>
             </div>
 
@@ -858,7 +920,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
               <div className="flex items-start justify-between border-b border-stone-200 dark:border-white/10 pb-2">
                 <div>
                   <span className="text-[9px] text-amber-700 dark:text-amber-400 uppercase font-bold block">
-                    RÉFÉRENCE COMMANDE
+                    {tr('RÉFÉRENCE COMMANDE', 'ORDER REFERENCE', 'مرجع الطلب')}
                   </span>
                   <strong className="text-sm text-slate-900 dark:text-white">{activeOrder.refNumber}</strong>
                 </div>
@@ -872,7 +934,11 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       {it.quantity}x {it.title}
                     </span>
                     <span className="shrink-0 font-mono">
-                      {it.kind === 'rental' ? `${it.rentalDays || 1}j` : it.fulfillmentMode === 'DELIVERY' ? 'Livraison' : 'Retrait'}
+                      {it.kind === 'rental'
+                        ? `${it.rentalDays || 1}${tr('j', 'd', 'ي')}`
+                        : it.fulfillmentMode === 'DELIVERY'
+                        ? tr('Livraison', 'Delivery', 'توصيل')
+                        : tr('Retrait', 'Pickup', 'استلام')}
                     </span>
                   </div>
                 ))}
@@ -880,28 +946,34 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
 
               <div className="border-t border-stone-200 dark:border-white/10 pt-2 space-y-1 text-[11px] tabular-nums">
                 <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                  <span>Canal validé :</span>
+                  <span>{tr('Canal validé :', 'Verified channel:', 'القناة الموثقة:')}</span>
                   <span>{activeOrder.payerLabel}</span>
                 </div>
                 {activeOrder.depositTotal > 0 && (
                   <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
-                    <span>Caution location :</span>
-                    <span>{activeOrder.depositTotal.toLocaleString('fr-FR')} F</span>
+                    <span>{tr('Caution location :', 'Rental deposit:', 'تأمين التأجير:')}</span>
+                    <span>{activeOrder.depositTotal.toLocaleString(locale)} F</span>
                   </div>
                 )}
                 <div className="flex justify-between font-black text-amber-700 dark:text-amber-400 text-xs">
-                  <span>Montant Débité :</span>
-                  <span>{activeOrder.grandTotalCharged.toLocaleString('fr-FR')} FCFA</span>
+                  <span>{tr('Montant Débité :', 'Amount Charged:', 'المبلغ المخصوم:')}</span>
+                  <span>{activeOrder.grandTotalCharged.toLocaleString(locale)} FCFA</span>
                 </div>
                 <div className="text-[9px] text-slate-500 pt-1 break-all">
-                  Signature : {activeOrder.receiptHash}
+                  {tr('Signature :', 'Signature:', 'التوقيع:')} {activeOrder.receiptHash}
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2 text-[11px] text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/30 rounded-xl p-2.5">
               <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Consultez votre reçu, suivi de livraison et retours depuis l’onglet Profil.</span>
+              <span>
+                {tr(
+                  'Consultez votre reçu, suivi de livraison et retours depuis l’onglet Profil.',
+                  'View your receipt, delivery tracking, and returns in the Profile tab.',
+                  'اعرض إيصالك وتتبع التوصيل والمرتجعات من تبويب الملف الشخصي.'
+                )}
+              </span>
             </div>
 
             <button
@@ -909,7 +981,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
               onClick={handleClose}
               className="w-full min-h-[44px] py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow active:scale-95 transition"
             >
-              Terminer
+              {tr('Terminer', 'Done', 'إنهاء')}
             </button>
           </div>
         )}

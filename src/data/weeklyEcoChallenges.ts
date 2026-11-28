@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { WeeklyEcoChallengeDefinition, VirtualEcoBadge } from '../types';
+import { AppLanguage, WeeklyEcoChallengeDefinition, VirtualEcoBadge } from '../types';
+import { getLocaleForLang, getStoredLanguage, pickLang } from '../contexts/LanguageContext';
 
 export interface WeekWindowInfo {
   weekKey: string;
@@ -216,7 +217,12 @@ export const ALL_WEEKLY_VIRTUAL_BADGES: VirtualEcoBadge[] =
 /**
  * Computes Monday 00:00:00 -> Sunday 23:59:59.999 local week window & ISO week key
  */
-export function getCurrentWeekWindow(now: Date = new Date()): WeekWindowInfo {
+export function getCurrentWeekWindow(
+  now: Date = new Date(),
+  langOverride?: AppLanguage
+): WeekWindowInfo {
+  const lang = langOverride || getStoredLanguage();
+  const locale = getLocaleForLang(lang);
   const startOfWeek = new Date(now);
   const day = startOfWeek.getDay(); // 0 = Sunday, 1 = Monday ... 6 = Saturday
   const diffToMonday = day === 0 ? -6 : 1 - day;
@@ -244,11 +250,11 @@ export function getCurrentWeekWindow(now: Date = new Date()): WeekWindowInfo {
 
   const weekKey = `${isoYear}-W${String(isoWeek).padStart(2, '0')}`;
 
-  const fmtStart = startOfWeek.toLocaleDateString('fr-FR', {
+  const fmtStart = startOfWeek.toLocaleDateString(locale, {
     day: '2-digit',
     month: 'short',
   });
-  const fmtEnd = endOfWeek.toLocaleDateString('fr-FR', {
+  const fmtEnd = endOfWeek.toLocaleDateString(locale, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -266,7 +272,12 @@ export function getCurrentWeekWindow(now: Date = new Date()): WeekWindowInfo {
     isoYear,
     startsAtMs,
     endsAtMs,
-    label: `Semaine ${isoWeek} · ${fmtStart} – ${fmtEnd}`,
+    label: pickLang(
+      lang,
+      `Semaine ${isoWeek} · ${fmtStart} – ${fmtEnd}`,
+      `Week ${isoWeek} · ${fmtStart} – ${fmtEnd}`,
+      `الأسبوع ${isoWeek} · ${fmtStart} – ${fmtEnd}`
+    ),
     progressPercent,
   };
 }
@@ -328,10 +339,15 @@ export function formatCountdownParts(
   const isExpiringSoon = totalMs > 0 && totalMs <= 24 * 60 * 60 * 1000;
 
   const pad = (n: number) => String(n).padStart(2, '0');
+  const lang = getStoredLanguage();
+  const dUnit = pickLang(lang, 'j', 'd', 'ي');
+  const hUnit = pickLang(lang, 'h', 'h', 'س');
+  const mUnit = pickLang(lang, 'm', 'm', 'د');
+  const sUnit = pickLang(lang, 's', 's', 'ث');
   const formattedCompact =
     days > 0
-      ? `${days}j ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`
-      : `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+      ? `${days}${dUnit} ${pad(hours)}${hUnit} ${pad(minutes)}${mUnit} ${pad(seconds)}${sUnit}`
+      : `${pad(hours)}${hUnit} ${pad(minutes)}${mUnit} ${pad(seconds)}${sUnit}`;
 
   return {
     totalMs,

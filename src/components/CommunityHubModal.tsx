@@ -66,6 +66,39 @@ interface CommunityHubModalProps {
   onDeleteChatMessage: (messageId: string) => Promise<void>;
 }
 
+const CHAT_ROOM_LOCALES: Record<ChatRoomId, { label: { fr: string; en: string; ar: string }; subtitle: { fr: string; en: string; ar: string } }> = {
+  general: {
+    label: { fr: 'Général Gabon', en: 'Gabon General', ar: 'عام الغابون' },
+    subtitle: { fr: 'Tous les explorateurs et clubs', en: 'All explorers and clubs', ar: 'جميع المستكشفين والأندية' },
+  },
+  mondah: {
+    label: { fr: 'Mondah', en: 'Mondah', ar: 'موندا' },
+    subtitle: { fr: 'Cap Estérias & Raponda Walker', en: 'Cap Estérias & Raponda Walker', ar: 'كاب إستيرياس ورابوندا ووكر' },
+  },
+  ivindo: {
+    label: { fr: 'Ivindo', en: 'Ivindo', ar: 'إيفيندو' },
+    subtitle: { fr: 'Makokou & Chutes de Djidji', en: 'Makokou & Djidji Falls', ar: 'ماكوكو وشلالات دجيدجي' },
+  },
+  pongara: {
+    label: { fr: 'Pongara', en: 'Pongara', ar: 'بونغارا' },
+    subtitle: { fr: 'Nyonié, Point Denis & Tortues', en: 'Nyonié, Pointe Denis & Turtles', ar: 'نيونييه وبوانت دوني والسلاحف' },
+  },
+  cristal: {
+    label: { fr: 'Monts de Cristal', en: 'Crystal Mountains', ar: 'جبال الكريستال' },
+    subtitle: { fr: 'Kinguélé & Tchimbélé', en: 'Kinguélé & Tchimbélé', ar: 'كينغيلي وتشيمبيلي' },
+  },
+};
+
+const PARK_TRANSLATIONS: Record<string, { en: string; ar: string }> = {
+  'Parc National de la Mondah': { en: 'Mondah National Park', ar: 'منتزه موندا الوطني' },
+  "Parc National de l'Ivindo": { en: 'Ivindo National Park', ar: 'منتزه إيفيندو الوطني' },
+  'Parc National de Pongara': { en: 'Pongara National Park', ar: 'منتزه بونغارا الوطني' },
+  'Parc National des Monts de Cristal': { en: 'Crystal Mountains National Park', ar: 'منتزه جبال الكريستال الوطني' },
+  'Réserve de Wonga-Wongué': { en: 'Wonga-Wongué Reserve', ar: 'محمية وونغا وونغي' },
+  'Parc National de Loango': { en: 'Loango National Park', ar: 'منتزه لوانغو الوطني' },
+  'Cap Estérias & Raponda Walker': { en: 'Cap Estérias & Raponda Walker', ar: 'كاب إستيرياس ورابوندا ووكر' },
+};
+
 const GABON_PARKS = [
   'Parc National de la Mondah',
   "Parc National de l'Ivindo",
@@ -123,7 +156,7 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
   onDeleteActivity,
   onSignInGoogle,
 }) => {
-  const { t } = useLanguage();
+  const { locale, t, tr } = useLanguage();
   const [comments, setComments] = useState<CommunityActivityComment[]>([]);
   const [likeUserIds, setLikeUserIds] = useState<string[]>([]);
   const [commentsExpanded, setCommentsExpanded] = useState(false);
@@ -177,7 +210,9 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
     try {
       await toggleActivityLike(authUser.uid, activity.id, hasLiked);
     } catch (err) {
-      setCardError(err instanceof Error ? err.message : 'Erreur lors du vote.');
+      setCardError(
+        err instanceof Error ? err.message : tr('Erreur lors du vote.', 'Error toggling like.', 'خطأ أثناء التصويت.')
+      );
     } finally {
       setIsTogglingLike(false);
     }
@@ -191,7 +226,13 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
     }
     const clean = commentText.trim();
     if (clean.length < 2) {
-      setCardError('Écrivez au moins 2 caractères pour commenter.');
+      setCardError(
+        tr(
+          'Écrivez au moins 2 caractères pour commenter.',
+          'Write at least 2 characters to comment.',
+          'اكتب حرفين على الأقل للتعليق.'
+        )
+      );
       return;
     }
 
@@ -199,14 +240,15 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
     setIsSendingComment(true);
     try {
       const commentId = `com-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-      const createdAtLabel = new Date().toLocaleTimeString('fr-FR', {
+      const createdAtLabel = new Date().toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
       });
       await addActivityComment(authUser.uid, {
         id: commentId,
         activityId: activity.id,
-        authorName: authUser.displayName || 'Explorateur MANGOREMA',
+        authorName:
+          authUser.displayName || tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA'),
         authorAvatar: authUser.photoURL || undefined,
         text: clean,
         createdAtLabel,
@@ -214,7 +256,11 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
       setCommentText('');
       setCommentsExpanded(true);
     } catch (err) {
-      setCardError(err instanceof Error ? err.message : 'Impossible d’ajouter le commentaire.');
+      setCardError(
+        err instanceof Error
+          ? err.message
+          : tr('Impossible d’ajouter le commentaire.', 'Unable to add comment.', 'تعذر إضافة التعليق.')
+      );
     } finally {
       setIsSendingComment(false);
     }
@@ -226,7 +272,11 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
     try {
       await onDeleteActivity(activity.id);
     } catch (err) {
-      setCardError(err instanceof Error ? err.message : 'Suppression impossible.');
+      setCardError(
+        err instanceof Error
+          ? err.message
+          : tr('Suppression impossible.', 'Unable to delete.', 'تعذر الحذف.')
+      );
       setIsDeleting(false);
     }
   };
@@ -254,7 +304,9 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
               <span>·</span>
               <span className="flex items-center gap-0.5 text-amber-700 dark:text-amber-400 font-semibold truncate">
                 <MapPin className="w-2.5 h-2.5 shrink-0" />
-                {activity.parkName}
+                {PARK_TRANSLATIONS[activity.parkName]
+                  ? tr(activity.parkName, PARK_TRANSLATIONS[activity.parkName].en, PARK_TRANSLATIONS[activity.parkName].ar)
+                  : activity.parkName}
               </span>
             </div>
           </div>
@@ -272,7 +324,7 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
               type="button"
               onClick={handleDeleteOwnActivity}
               disabled={isDeleting}
-              title="Supprimer mon activité"
+              title={tr('Supprimer mon activité', 'Delete my activity', 'حذف نشاطي')}
               className="w-7 h-7 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 flex items-center justify-center transition"
             >
               {isDeleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
@@ -358,7 +410,7 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
               {t.community.noComments}
             </p>
           ) : (
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-48 overflow-y-auto pe-1">
               {comments.map((c) => {
                 const isCommentOwner = Boolean(authUser?.uid && authUser.uid === c.userId);
                 return (
@@ -377,7 +429,7 @@ const ActivityCard: React.FC<ActivityCardProps> = ({
                       <button
                         type="button"
                         onClick={() => deleteActivityComment(activity.id, c.id)}
-                        title="Supprimer ce commentaire"
+                        title={tr('Supprimer ce commentaire', 'Delete this comment', 'حذف هذا التعليق')}
                         className="text-slate-400 hover:text-red-500 p-1 shrink-0 transition"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -436,7 +488,7 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
   onSendChatMessage,
   onDeleteChatMessage,
 }) => {
-  const { t } = useLanguage();
+  const { t, tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<'activities' | 'chat'>(initialTab);
   const [selectedRoom, setSelectedRoom] = useState<ChatRoomId>('general');
   const [showPublishForm, setShowPublishForm] = useState(false);
@@ -613,14 +665,26 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
       return;
     }
     if (title.trim().length < 3 || description.trim().length < 3) {
-      setPublishError('Renseignez un titre et une description (au moins 3 caractères chacun).');
+      setPublishError(
+        tr(
+          'Renseignez un titre et une description (au moins 3 caractères chacun).',
+          'Enter a title and description (at least 3 characters each).',
+          'أدخل عنواناً ووصفاً (3 أحرف على الأقل لكل منهما).'
+        )
+      );
       return;
     }
 
     const rawPhoto = photoUrl.trim();
     const safePhotoUrl = rawPhoto ? sanitizeStoredMediaUrl(rawPhoto) : undefined;
     if (rawPhoto && !safePhotoUrl) {
-      setPublishError("L'adresse de l'image doit être un lien https:// valide.");
+      setPublishError(
+        tr(
+          "L'adresse de l'image doit être un lien https:// valide.",
+          'The image URL must be a valid https:// link.',
+          'يجب أن يكون رابط الصورة رابط https:// صالحاً.'
+        )
+      );
       return;
     }
 
@@ -653,7 +717,11 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
       setPhotoUrl('');
       setShowPublishForm(false);
     } catch (err) {
-      setPublishError(err instanceof Error ? err.message : 'Erreur lors de la publication.');
+      setPublishError(
+        err instanceof Error
+          ? err.message
+          : tr('Erreur lors de la publication.', 'Error publishing activity.', 'حدث خطأ أثناء النشر.')
+      );
     } finally {
       setIsPublishing(false);
     }
@@ -682,13 +750,24 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
         );
       }
     } catch (err) {
-      setChatError(err instanceof Error ? err.message : "Échec de l'envoi du message.");
+      setChatError(
+        err instanceof Error
+          ? err.message
+          : tr("Échec de l'envoi du message.", 'Failed to send message.', 'فشل إرسال الرسالة.')
+      );
     } finally {
       setIsSendingChat(false);
     }
   };
 
   const activeRoomMeta = CHAT_ROOMS.find((r) => r.id === selectedRoom) || CHAT_ROOMS[0];
+  const activeRoomLocale = CHAT_ROOM_LOCALES[activeRoomMeta.id];
+  const activeRoomLabel = activeRoomLocale
+    ? tr(activeRoomLocale.label.fr, activeRoomLocale.label.en, activeRoomLocale.label.ar)
+    : activeRoomMeta.label;
+  const activeRoomSubtitle = activeRoomLocale
+    ? tr(activeRoomLocale.subtitle.fr, activeRoomLocale.subtitle.en, activeRoomLocale.subtitle.ar)
+    : activeRoomMeta.subtitle;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -806,7 +885,7 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
                     >
                       {GABON_PARKS.map((p) => (
                         <option key={p} value={p}>
-                          {p}
+                          {PARK_TRANSLATIONS[p] ? tr(p, PARK_TRANSLATIONS[p].en, PARK_TRANSLATIONS[p].ar) : p}
                         </option>
                       ))}
                     </select>
@@ -950,28 +1029,32 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
           <div className="flex-1 flex flex-col min-h-0">
             {/* Room Pills */}
             <div className="px-4 py-2.5 border-b border-stone-200 dark:border-white/10 flex gap-1.5 overflow-x-auto no-scrollbar shrink-0 bg-white/70 dark:bg-[#0f1411]">
-              {CHAT_ROOMS.map((room) => (
-                <button
-                  key={room.id}
-                  type="button"
-                  onClick={() => setSelectedRoom(room.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${
-                    selectedRoom === room.id
-                      ? 'bg-emerald-600 text-white shadow'
-                      : 'bg-stone-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  {room.label}
-                </button>
-              ))}
+              {CHAT_ROOMS.map((room) => {
+                const roomLoc = CHAT_ROOM_LOCALES[room.id];
+                const roomLabel = roomLoc ? tr(roomLoc.label.fr, roomLoc.label.en, roomLoc.label.ar) : room.label;
+                return (
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => setSelectedRoom(room.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                      selectedRoom === room.id
+                        ? 'bg-emerald-600 text-white shadow'
+                        : 'bg-stone-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {roomLabel}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Room Banner */}
             <div className="px-4 py-2 bg-stone-100/80 dark:bg-slate-900/60 border-b border-stone-200 dark:border-white/5 flex items-center justify-between gap-2 text-[11px] shrink-0">
               <div className="min-w-0">
-                <strong className="text-slate-900 dark:text-white">{activeRoomMeta.label}</strong>
+                <strong className="text-slate-900 dark:text-white">{activeRoomLabel}</strong>
                 <span className="text-slate-500 dark:text-slate-400 ms-1.5 hidden sm:inline">
-                  · {activeRoomMeta.subtitle}
+                  · {activeRoomSubtitle}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
@@ -989,7 +1072,7 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
                 <div className="h-full flex flex-col items-center justify-center text-center px-4 py-8 space-y-2">
                   <MessageCircle className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    « {activeRoomMeta.label} » · {t.community.roomReadySuffix}
+                    « {activeRoomLabel} » · {t.community.roomReadySuffix}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs">
                     {t.community.roomReadyDesc}
@@ -1003,8 +1086,8 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
                       <div
                         className={`max-w-[85%] rounded-2xl px-3 py-2 text-xs shadow-sm space-y-1 ${
                           isMine
-                            ? 'bg-emerald-600 text-white rounded-br-sm'
-                            : 'bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-800 dark:text-slate-100 rounded-bl-sm'
+                            ? 'bg-emerald-600 text-white rounded-be-sm'
+                            : 'bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-800 dark:text-slate-100 rounded-bs-sm'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-3 text-[10px]">
@@ -1023,7 +1106,7 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onDeleteChatMessage(msg.id)}
-                                title="Supprimer ce message"
+                                title={tr('Supprimer ce message', 'Delete this message', 'حذف هذه الرسالة')}
                                 className="text-emerald-100/80 hover:text-white transition"
                               >
                                 <Trash2 className="w-3 h-3" />
@@ -1059,7 +1142,7 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     maxLength={500}
-                    placeholder={`${t.community.chatPlaceholderPrefix} ${activeRoomMeta.label}...`}
+                    placeholder={`${t.community.chatPlaceholderPrefix} ${activeRoomLabel}...`}
                     className="flex-1 min-w-0 bg-stone-100 dark:bg-slate-950 border border-stone-300 dark:border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
                   />
                   <button

@@ -24,6 +24,13 @@ import {
 } from '../types';
 import { ALL_VIRTUAL_ECO_BADGES } from '../data/ecoChallenges';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
+import { useLanguage } from '../contexts/LanguageContext';
+import {
+  localizeEvent,
+  localizePhoto,
+  localizeUserBadge,
+  localizeVirtualBadge,
+} from '../i18n/catalogTranslations';
 
 export interface LogbookBadgeItem {
   id: string;
@@ -149,6 +156,7 @@ const PhotoThumb: React.FC<{
   photo: ExpeditionPhoto;
   onClick: () => void;
 }> = ({ photo, onClick }) => {
+  const { tr } = useLanguage();
   const [hasError, setHasError] = useState(false);
   const safePhotoUrl = sanitizeImageUrl(photo.url, { allowDataImage: true });
 
@@ -156,8 +164,8 @@ const PhotoThumb: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className="group relative rounded-xl overflow-hidden aspect-[4/3] w-full border border-stone-200 dark:border-white/10 hover:border-amber-500/60 bg-stone-100 dark:bg-slate-950 text-left transition active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-amber-500/50"
-      aria-label={`Voir la photo : ${photo.title}`}
+      className="group relative rounded-xl overflow-hidden aspect-[4/3] w-full border border-stone-200 dark:border-white/10 hover:border-amber-500/60 bg-stone-100 dark:bg-slate-950 text-start transition active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+      aria-label={tr(`Voir la photo : ${photo.title}`, `View photo: ${photo.title}`, `عرض الصورة: ${photo.title}`)}
     >
       {!hasError && safePhotoUrl ? (
         <img
@@ -177,10 +185,10 @@ const PhotoThumb: React.FC<{
         </div>
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent pointer-events-none" />
-      <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/55 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 transition pointer-events-none">
+      <span className="absolute top-1.5 end-1.5 w-6 h-6 rounded-full bg-black/55 text-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 transition pointer-events-none">
         <Eye className="w-3 h-3" />
       </span>
-      <div className="absolute bottom-1.5 left-1.5 right-1.5 pointer-events-none">
+      <div className="absolute bottom-1.5 start-1.5 end-1.5 pointer-events-none">
         <span className="text-[10px] font-semibold text-white line-clamp-1 drop-shadow">
           {photo.title}
         </span>
@@ -199,6 +207,7 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
   onSelectPhoto,
   onSelectBadge,
 }) => {
+  const { lang, locale, tr } = useLanguage();
   const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
   const [filterMode, setFilterMode] = useState<'all' | 'badges' | 'photos'>('all');
   const [showAll, setShowAll] = useState(false);
@@ -210,11 +219,13 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
     ]);
 
     const allBadgesMap = new Map<string, LogbookBadgeItem>();
-    for (const b of user.badges) {
+    for (const rawB of user.badges) {
+      const b = localizeUserBadge(rawB, lang);
       allBadgesMap.set(b.id, { ...b, source: 'profile' });
     }
-    for (const vb of ALL_VIRTUAL_ECO_BADGES) {
-      if (unlockedIds.has(vb.id) && !allBadgesMap.has(vb.id)) {
+    for (const rawVb of ALL_VIRTUAL_ECO_BADGES) {
+      if (unlockedIds.has(rawVb.id) && !allBadgesMap.has(rawVb.id)) {
+        const vb = localizeVirtualBadge(rawVb, lang);
         allBadgesMap.set(vb.id, {
           id: vb.id,
           name: vb.name,
@@ -303,25 +314,41 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
 
     const grouped = new Map<string, LogbookEntry>();
 
+    const formatDisplayDate = (rawLabel: string, tsMs: number) => {
+      if (lang === 'fr' || !tsMs) return rawLabel;
+      return new Date(tsMs).toLocaleDateString(locale, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    };
+
     // 1. Historical completed expeditions derived from expedition photos
-    for (const photo of photos) {
+    for (const rawPhoto of photos) {
+      const photo = localizePhoto(rawPhoto, lang);
       const activityTitle = photo.expeditionName || photo.title;
-      const key = `${normalizeToken(activityTitle)}::${normalizeToken(photo.date)}`;
-      const matchedEv = matchEvent(activityTitle, photo.parkName);
+      const rawKeyTitle = rawPhoto.expeditionName || rawPhoto.title;
+      const key = `${normalizeToken(rawKeyTitle)}::${normalizeToken(rawPhoto.date)}`;
+      const rawMatchedEv = matchEvent(rawKeyTitle, rawPhoto.parkName);
+      const matchedEv = rawMatchedEv ? localizeEvent(rawMatchedEv, lang) : undefined;
+      const tsMs = parseFrenchDateMs(rawPhoto.date);
 
       if (!grouped.has(key)) {
         grouped.set(key, {
           id: `log-${key}`,
           title: activityTitle,
-          parkName: photo.parkName,
-          dateLabel: photo.date,
-          timestampMs: parseFrenchDateMs(photo.date),
+          parkName: matchedEv?.parkName || photo.parkName,
+          dateLabel: formatDisplayDate(photo.date, tsMs),
+          timestampMs: tsMs,
           distance: matchedEv?.distance,
           elevation: matchedEv?.elevation,
           duration: matchedEv?.duration,
-          summary: photo.caption || matchedEv?.description || 'Expédition réalisée au Gabon.',
-          statusLabel: 'Activité réalisée',
-          badges: matchBadgesForEntry(activityTitle, photo.parkName, matchedEv?.id),
+          summary:
+            photo.caption ||
+            matchedEv?.description ||
+            tr('Expédition réalisée au Gabon.', 'Expedition completed in Gabon.', 'رحلة منجزة في الغابون.'),
+          statusLabel: tr('Activité réalisée', 'Completed activity', 'نشاط منجز'),
+          badges: matchBadgesForEntry(rawKeyTitle, rawPhoto.parkName, rawMatchedEv?.id),
           photos: [photo],
         });
       } else {
@@ -334,15 +361,29 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
 
     // 2. Eco-challenge completions (attach proof photos & badges or add entry)
     for (const comp of ecoChallenges) {
+      const ecoBadge: LogbookBadgeItem = allBadgesMap.get(comp.badgeId) || {
+        id: comp.badgeId,
+        name: comp.badgeName,
+        icon: comp.badgeIcon,
+        desc: `${comp.parkName} · ${comp.completedAtLabel}`,
+        source: 'eco',
+      };
+
       const proofPhoto: ExpeditionPhoto | null = comp.proofPhotoUrl
         ? {
             id: `eco-proof-${comp.id}`,
-            title: `Preuve Défi : ${comp.badgeName}`,
+            title: tr(`Preuve Défi : ${ecoBadge.name}`, `Challenge Proof: ${ecoBadge.name}`, `إثبات التحدي: ${ecoBadge.name}`),
             expeditionName: comp.eventTitle,
             parkName: comp.parkName,
             url: comp.proofPhotoUrl,
             date: comp.completedAtLabel,
-            caption: comp.wasteNote || 'Validation écologique Zéro Déchet certifiée avec photo terrain.',
+            caption:
+              comp.wasteNote ||
+              tr(
+                'Validation écologique Zéro Déchet certifiée avec photo terrain.',
+                'Zero-Waste eco validation certified with field photo.',
+                'توثيق بيئي صفر نفايات معتمد بصورة ميدانية.'
+              ),
             isFavorite: false,
           }
         : null;
@@ -353,14 +394,6 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
           getParkKeyword(entry.parkName) === getParkKeyword(comp.parkName)
       );
 
-      const ecoBadge: LogbookBadgeItem = allBadgesMap.get(comp.badgeId) || {
-        id: comp.badgeId,
-        name: comp.badgeName,
-        icon: comp.badgeIcon,
-        desc: `${comp.parkName} · ${comp.completedAtLabel}`,
-        source: 'eco',
-      };
-
       if (existingMatch) {
         if (!existingMatch.badges.some((b) => b.id === ecoBadge.id)) {
           existingMatch.badges.push(ecoBadge);
@@ -368,21 +401,33 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
         if (proofPhoto && !existingMatch.photos.some((p) => p.id === proofPhoto.id)) {
           existingMatch.photos.unshift(proofPhoto);
         }
-        existingMatch.statusLabel = 'Réalisée & Certifiée Zéro Déchet';
+        existingMatch.statusLabel = tr(
+          'Réalisée & Certifiée Zéro Déchet',
+          'Completed & Zero-Waste Certified',
+          'منجزة ومعتمدة صفر نفايات'
+        );
       } else {
-        const matchedEv = matchEvent(comp.eventTitle, comp.parkName);
+        const rawMatchedEv = matchEvent(comp.eventTitle, comp.parkName);
+        const matchedEv = rawMatchedEv ? localizeEvent(rawMatchedEv, lang) : undefined;
         const key = `eco-${comp.id}`;
+        const tsMs = comp.createdAtMs || parseFrenchDateMs(comp.completedAtLabel) || Date.now();
         grouped.set(key, {
           id: key,
-          title: comp.eventTitle,
-          parkName: comp.parkName,
-          dateLabel: comp.completedAtLabel,
-          timestampMs: comp.createdAtMs || parseFrenchDateMs(comp.completedAtLabel) || Date.now(),
+          title: matchedEv?.title || comp.eventTitle,
+          parkName: matchedEv?.parkName || comp.parkName,
+          dateLabel: formatDisplayDate(comp.completedAtLabel, tsMs),
+          timestampMs: tsMs,
           distance: matchedEv?.distance,
           elevation: matchedEv?.elevation,
           duration: matchedEv?.duration,
-          summary: comp.wasteNote || 'Défi écologique Zéro Déchet validé sur le terrain.',
-          statusLabel: 'Certifiée Zéro Déchet',
+          summary:
+            comp.wasteNote ||
+            tr(
+              'Défi écologique Zéro Déchet validé sur le terrain.',
+              'Zero-Waste eco-challenge validated in the field.',
+              'تم توثيق التحدي البيئي صفر نفايات في الميدان.'
+            ),
+          statusLabel: tr('Certifiée Zéro Déchet', 'Zero-Waste Certified', 'معتمدة صفر نفايات'),
           badges: [ecoBadge],
           photos: proofPhoto ? [proofPhoto] : [],
         });
@@ -392,27 +437,36 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
     // 3. Used bookings (realized passes) or confirmed bookings tied to completed trips
     for (const bk of bookings) {
       if (bk.status !== 'USED') continue;
-      const matchedEv = bk.eventId ? events.find((e) => e.id === bk.eventId) : matchEvent(bk.eventTitle, bk.location);
+      const rawMatchedEv = bk.eventId ? events.find((e) => e.id === bk.eventId) : matchEvent(bk.eventTitle, bk.location);
+      const matchedEv = rawMatchedEv ? localizeEvent(rawMatchedEv, lang) : undefined;
       const parkName = matchedEv?.parkName || bk.location;
+      const rawParkName = rawMatchedEv?.parkName || bk.location;
       const key = `bk-${bk.id}`;
-      const relatedPhotos = photos.filter(
-        (p) =>
-          normalizeToken(p.expeditionName || '') === normalizeToken(bk.eventTitle) ||
-          getParkKeyword(p.parkName) === getParkKeyword(parkName)
-      );
+      const relatedPhotos = photos
+        .filter(
+          (p) =>
+            normalizeToken(p.expeditionName || '') === normalizeToken(bk.eventTitle) ||
+            getParkKeyword(p.parkName) === getParkKeyword(rawParkName)
+        )
+        .map((p) => localizePhoto(p, lang));
+      const tsMs = parseFrenchDateMs(bk.eventDate) || Date.parse(bk.timestamp) || Date.now();
 
       grouped.set(key, {
         id: key,
-        title: bk.eventTitle,
+        title: matchedEv?.title || bk.eventTitle,
         parkName,
-        dateLabel: bk.eventDate,
-        timestampMs: parseFrenchDateMs(bk.eventDate) || Date.parse(bk.timestamp) || Date.now(),
+        dateLabel: formatDisplayDate(bk.eventDate, tsMs),
+        timestampMs: tsMs,
         distance: matchedEv?.distance,
         elevation: matchedEv?.elevation,
         duration: matchedEv?.duration,
-        summary: `Pass ${bk.refNumber} validé à ${bk.location}.`,
-        statusLabel: 'Pass validé sur site',
-        badges: matchBadgesForEntry(bk.eventTitle, parkName, matchedEv?.id),
+        summary: tr(
+          `Pass ${bk.refNumber} validé à ${bk.location}.`,
+          `Pass ${bk.refNumber} validated at ${bk.location}.`,
+          `تم تفعيل التصريح ${bk.refNumber} في ${bk.location}.`
+        ),
+        statusLabel: tr('Pass validé sur site', 'Pass validated on site', 'تصريح موثق في الموقع'),
+        badges: matchBadgesForEntry(bk.eventTitle, rawParkName, rawMatchedEv?.id),
         photos: relatedPhotos.slice(0, 3),
       });
     }
@@ -422,33 +476,41 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
       if (ord.fulfillmentStatus !== 'COMPLETED') continue;
       for (const item of ord.items) {
         if (item.kind !== 'activity') continue;
-        const matchedEv = events.find((e) => e.id === item.refId) || matchEvent(item.title, item.meta?.parkName || '');
-        const parkName = item.meta?.parkName || matchedEv?.parkName || 'Gabon Outdoor';
+        const rawMatchedEv = events.find((e) => e.id === item.refId) || matchEvent(item.title, item.meta?.parkName || '');
+        const matchedEv = rawMatchedEv ? localizeEvent(rawMatchedEv, lang) : undefined;
+        const rawParkName = item.meta?.parkName || rawMatchedEv?.parkName || 'Gabon Outdoor';
+        const parkName = matchedEv?.parkName || rawParkName;
         const dateLabel = item.meta?.eventDate || ord.timestamp;
         const key = `ord-${ord.id}-${item.cartItemId}`;
         if (grouped.has(key)) continue;
+        const tsMs = ord.createdAtMs || parseFrenchDateMs(dateLabel) || Date.now();
 
         grouped.set(key, {
           id: key,
-          title: item.title,
+          title: matchedEv?.title || item.title,
           parkName,
-          dateLabel,
-          timestampMs: ord.createdAtMs || parseFrenchDateMs(dateLabel) || Date.now(),
+          dateLabel: formatDisplayDate(dateLabel, tsMs),
+          timestampMs: tsMs,
           distance: matchedEv?.distance,
           elevation: matchedEv?.elevation,
           duration: matchedEv?.duration,
-          summary: `Commande ${ord.refNumber} finalisée (${item.subtitle}).`,
-          statusLabel: 'Activité réalisée',
-          badges: matchBadgesForEntry(item.title, parkName, matchedEv?.id),
+          summary: tr(
+            `Commande ${ord.refNumber} finalisée (${item.subtitle}).`,
+            `Order ${ord.refNumber} completed (${item.subtitle}).`,
+            `اكتمل الطلب ${ord.refNumber} (${item.subtitle}).`
+          ),
+          statusLabel: tr('Activité réalisée', 'Completed activity', 'نشاط منجز'),
+          badges: matchBadgesForEntry(item.title, rawParkName, rawMatchedEv?.id),
           photos: photos
-            .filter((p) => getParkKeyword(p.parkName) === getParkKeyword(parkName))
-            .slice(0, 2),
+            .filter((p) => getParkKeyword(p.parkName) === getParkKeyword(rawParkName))
+            .slice(0, 2)
+            .map((p) => localizePhoto(p, lang)),
         });
       }
     }
 
     return Array.from(grouped.values());
-  }, [user.badges, user.unlockedBadgeIds, photos, ecoChallenges, bookings, events, marketplaceOrders]);
+  }, [user.badges, user.unlockedBadgeIds, photos, ecoChallenges, bookings, events, marketplaceOrders, lang, locale, tr]);
 
   const filteredAndSorted = useMemo(() => {
     const filtered = entries.filter((entry) => {
@@ -497,10 +559,14 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
               id="adventure-logbook-heading"
               className="font-serif-display font-bold text-base text-slate-900 dark:text-white tracking-tight"
             >
-              Mon Carnet d&apos;Aventures
+              {tr("Mon Carnet d'Aventures", 'My Adventure Logbook', 'سجل مغامراتي')}
             </h3>
             <p className="text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
-              {entries.length} activités réalisées · {uniqueBadgeCount} badges gagnés · {totalPhotoCount} photos
+              {tr(
+                `${entries.length} activités réalisées · ${uniqueBadgeCount} badges gagnés · ${totalPhotoCount} photos`,
+                `${entries.length} completed activities · ${uniqueBadgeCount} badges earned · ${totalPhotoCount} photos`,
+                `${entries.length} أنشطة منجزة · ${uniqueBadgeCount} شارات مكتسبة · ${totalPhotoCount} صور`
+              )}
             </p>
           </div>
         </div>
@@ -509,17 +575,17 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
           type="button"
           onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
           className="min-h-[44px] px-3 py-2 bg-stone-100 dark:bg-slate-950 hover:bg-stone-200 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 transition shrink-0"
-          title="Inverser l'ordre chronologique"
+          title={tr("Inverser l'ordre chronologique", 'Reverse chronological order', 'عكس الترتيب الزمني')}
         >
           {sortOrder === 'desc' ? (
             <>
               <SortDesc className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Plus récentes</span>
+              <span>{tr('Plus récentes', 'Newest first', 'الأحدث')}</span>
             </>
           ) : (
             <>
               <SortAsc className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Plus anciennes</span>
+              <span>{tr('Plus anciennes', 'Oldest first', 'الأقدم')}</span>
             </>
           )}
         </button>
@@ -528,14 +594,28 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
       {/* Filter Segmented Control */}
       <div
         role="tablist"
-        aria-label="Filtrer le carnet d'aventures"
+        aria-label={tr("Filtrer le carnet d'aventures", 'Filter adventure logbook', 'تصفية سجل المغامرات')}
         className="grid grid-cols-3 gap-1.5 p-1 bg-stone-100 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 rounded-2xl text-xs"
       >
         {(
           [
-            { id: 'all', label: `Toutes (${entries.length})` },
-            { id: 'badges', label: `Badges (${entries.filter((e) => e.badges.length > 0).length})` },
-            { id: 'photos', label: `Photos (${entries.filter((e) => e.photos.length > 0).length})` },
+            { id: 'all', label: tr(`Toutes (${entries.length})`, `All (${entries.length})`, `الكل (${entries.length})`) },
+            {
+              id: 'badges',
+              label: tr(
+                `Badges (${entries.filter((e) => e.badges.length > 0).length})`,
+                `Badges (${entries.filter((e) => e.badges.length > 0).length})`,
+                `الشارات (${entries.filter((e) => e.badges.length > 0).length})`
+              ),
+            },
+            {
+              id: 'photos',
+              label: tr(
+                `Photos (${entries.filter((e) => e.photos.length > 0).length})`,
+                `Photos (${entries.filter((e) => e.photos.length > 0).length})`,
+                `الصور (${entries.filter((e) => e.photos.length > 0).length})`
+              ),
+            },
           ] as const
         ).map((tab) => {
           const isSelected = filterMode === tab.id;
@@ -566,10 +646,14 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
         <div className="rounded-2xl border border-dashed border-stone-300 dark:border-white/15 bg-stone-50 dark:bg-slate-950/40 p-6 text-center space-y-2">
           <Compass className="w-7 h-7 text-amber-600 dark:text-amber-400 mx-auto" />
           <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-            Aucune entrée pour ce filtre
+            {tr('Aucune entrée pour ce filtre', 'No entries for this filter', 'لا توجد مدخلات لهذا الفلتر')}
           </p>
           <p className="text-[11px] text-slate-600 dark:text-slate-400">
-            Participez à une expédition ou validez un défi écologique pour enrichir votre carnet.
+            {tr(
+              'Participez à une expédition ou validez un défi écologique pour enrichir votre carnet.',
+              'Join an expedition or validate an eco-challenge to grow your logbook.',
+              'شارك في رحلة أو وثّق تحديًا بيئيًا لإثراء سجلك.'
+            )}
           </p>
         </div>
       ) : (
@@ -642,7 +726,7 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
                   <div className="space-y-1.5 pt-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
                       <Award className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span>Badges gagnés ({entry.badges.length})</span>
+                      <span>{tr(`Badges gagnés (${entry.badges.length})`, `Badges earned (${entry.badges.length})`, `الشارات المكتسبة (${entry.badges.length})`)}</span>
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {entry.badges.map((badge) => (
@@ -650,7 +734,7 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
                           key={badge.id}
                           type="button"
                           onClick={() => onSelectBadge(badge.id)}
-                          className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-500/35 hover:border-amber-500 text-left flex items-center gap-2 transition active:scale-95 shadow-xs"
+                          className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-500/35 hover:border-amber-500 text-start flex items-center gap-2 transition active:scale-95 shadow-xs"
                         >
                           <span className="text-base leading-none shrink-0">{badge.icon}</span>
                           <div className="min-w-0">
@@ -658,7 +742,9 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
                               {badge.name}
                             </span>
                             <span className="text-[9px] text-amber-700 dark:text-amber-400 block leading-tight">
-                              {badge.source === 'eco' ? 'Défi Éco' : 'Accomplissement'}
+                              {badge.source === 'eco'
+                                ? tr('Défi Éco', 'Eco Challenge', 'تحدي بيئي')
+                                : tr('Accomplissement', 'Achievement', 'إنجاز')}
                             </span>
                           </div>
                         </button>
@@ -672,7 +758,7 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
                   <div className="space-y-1.5 pt-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1">
                       <Camera className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span>Photos associées ({entry.photos.length})</span>
+                      <span>{tr(`Photos associées (${entry.photos.length})`, `Related photos (${entry.photos.length})`, `الصور المرتبطة (${entry.photos.length})`)}</span>
                     </span>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {entry.photos.map((photo) => (
@@ -701,12 +787,12 @@ export const AdventureLogbookSection: React.FC<AdventureLogbookSectionProps> = (
           {showAll ? (
             <>
               <ChevronUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              <span>Réduire l&apos;historique</span>
+              <span>{tr("Réduire l'historique", 'Collapse history', 'طي السجل')}</span>
             </>
           ) : (
             <>
               <ChevronDown className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              <span>Voir tout le carnet ({filteredAndSorted.length} activités)</span>
+              <span>{tr(`Voir tout le carnet (${filteredAndSorted.length} activités)`, `View full logbook (${filteredAndSorted.length} activities)`, `عرض السجل بالكامل (${filteredAndSorted.length} نشاط)`)}</span>
             </>
           )}
         </button>

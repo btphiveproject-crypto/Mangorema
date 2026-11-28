@@ -33,6 +33,7 @@ import {
   formatCoordsPair,
   formatDistanceKm,
 } from '../utils/activityLocation';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ActivityDetailModalProps {
   event: ExpeditionEvent | null;
@@ -70,6 +71,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
   onAddToUnifiedCart,
   onQuickCheckout,
 }) => {
+  const { locale, tr } = useLanguage();
   const [participants, setParticipants] = useState(1);
   const [shuttleIncluded, setShuttleIncluded] = useState(true);
   const [tentIncluded, setTentIncluded] = useState(false);
@@ -120,7 +122,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleFavorite(event.id)}
-                  aria-label="Ajouter aux favoris"
+                  aria-label={tr('Ajouter aux favoris', 'Add to favorites', 'إضافة إلى المفضلة')}
                   className={`min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center border transition ${
                     isFavorite
                       ? 'bg-rose-600 border-rose-400 text-white'
@@ -133,7 +135,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Fermer la fiche"
+                aria-label={tr('Fermer la fiche', 'Close details', 'إغلاق البطاقة')}
                 className="min-w-[40px] min-h-[40px] rounded-full bg-black/60 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center transition"
               >
                 <X className="w-4 h-4" />
@@ -150,11 +152,13 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 {event.title}
               </h2>
             </div>
-            <div className="bg-slate-950/90 border border-amber-500/40 px-3 py-1.5 rounded-xl text-right shrink-0">
+            <div className="bg-slate-950/90 border border-amber-500/40 px-3 py-1.5 rounded-xl text-end shrink-0">
               <span className="text-sm font-black text-amber-400 font-mono tabular-nums block">
-                {event.basePrice === 0 ? 'Gratuit' : `${event.basePrice.toLocaleString('fr-FR')} F`}
+                {event.basePrice === 0
+                  ? tr('Gratuit', 'Free', 'مجاني')
+                  : `${event.basePrice.toLocaleString(locale)} F`}
               </span>
-              <span className="text-[9px] text-slate-300">/ participant</span>
+              <span className="text-[9px] text-slate-300">{tr('/ participant', '/ participant', '/ مشارك')}</span>
             </div>
           </div>
         </div>
@@ -166,7 +170,9 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
             <div className="flex items-center gap-2 min-w-0">
               <BadgeCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Prestataire vérifié ANPN</span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                  {tr('Prestataire vérifié ANPN', 'ANPN Verified Provider', 'مقدم خدمة معتمد من ANPN')}
+                </span>
                 <strong className="text-slate-900 dark:text-white truncate block">{event.organizer}</strong>
               </div>
             </div>
@@ -176,7 +182,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 {avgRating}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400">
-                ({eventReviews.length || event.reviewsCount || 12} avis)
+                ({eventReviews.length || event.reviewsCount || 12} {tr('avis', 'reviews', 'تقييم')})
               </span>
             </div>
           </div>
@@ -186,14 +192,14 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
             <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-white/5 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[9px] text-slate-500 block">Date</span>
+                <span className="text-[9px] text-slate-500 block">{tr('Date', 'Date', 'التاريخ')}</span>
                 <strong className="text-slate-900 dark:text-white truncate block">{event.date}</strong>
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-white/5 flex items-center gap-2">
               <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[9px] text-slate-500 block">Durée & Effort</span>
+                <span className="text-[9px] text-slate-500 block">{tr('Durée & Effort', 'Duration & Distance', 'المدة والمسافة')}</span>
                 <strong className="text-slate-900 dark:text-white truncate block">
                   {event.duration} · {event.distance}
                 </strong>
@@ -202,16 +208,16 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
             <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-white/5 flex items-center gap-2">
               <MapPin className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[9px] text-slate-500 block">Zone / Rassemblement</span>
+                <span className="text-[9px] text-slate-500 block">{tr('Zone / Rassemblement', 'Zone / Meeting point', 'المنطقة / التجمع')}</span>
                 <strong className="text-slate-900 dark:text-white truncate block">{event.location}</strong>
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-white/5 flex items-center gap-2">
               <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
               <div className="min-w-0">
-                <span className="text-[9px] text-slate-500 block">Disponibilités</span>
+                <span className="text-[9px] text-slate-500 block">{tr('Disponibilités', 'Availability', 'التوفر')}</span>
                 <strong className="text-emerald-700 dark:text-emerald-400 truncate block">
-                  {event.spotsLeft ?? 6} places libres / {event.maxParticipants ?? 16}
+                  {event.spotsLeft ?? 6} {tr('places libres', 'spots left', 'أماكن متاحة')} / {event.maxParticipants ?? 16}
                 </strong>
               </div>
             </div>
@@ -223,7 +229,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
               <div className="min-w-0">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span>Localisation GPS &amp; Point de rendez-vous</span>
+                  <span>{tr('Localisation GPS & Point de rendez-vous', 'GPS Location & Meeting Point', 'موقع GPS ونقطة التجمع')}</span>
                 </span>
                 {event.locationEnabled !== false ? (
                   <>
@@ -232,13 +238,21 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                     </strong>
                     {userGpsCoords && (
                       <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 block mt-0.5 tabular-nums">
-                        À {formatDistanceKm(calculateDistanceKm(userGpsCoords, event.coords))} de votre position GPS
+                        {tr(
+                          `À ${formatDistanceKm(calculateDistanceKm(userGpsCoords, event.coords))} de votre position GPS`,
+                          `${formatDistanceKm(calculateDistanceKm(userGpsCoords, event.coords))} from your GPS location`,
+                          `على بُعد ${formatDistanceKm(calculateDistanceKm(userGpsCoords, event.coords))} من موقعك`
+                        )}
                       </span>
                     )}
                   </>
                 ) : (
                   <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                    Localisation GPS restreinte par l’organisateur. Coordonnées envoyées après validation.
+                    {tr(
+                      'Localisation GPS restreinte par l’organisateur. Coordonnées envoyées après validation.',
+                      'GPS location restricted by organizer. Coordinates sent after confirmation.',
+                      'تم تقييد موقع GPS من قبل المنظم. سيتم إرسال الإحداثيات بعد التأكيد.'
+                    )}
                   </p>
                 )}
               </div>
@@ -251,7 +265,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                   className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] flex items-center gap-1 shrink-0 transition active:scale-95"
                 >
                   <Locate className={`w-3.5 h-3.5 ${isLocatingUser ? 'animate-spin' : ''}`} />
-                  <span>{isLocatingUser ? 'GPS...' : 'Distance'}</span>
+                  <span>{isLocatingUser ? tr('GPS...', 'GPS...', 'GPS...') : tr('Distance', 'Distance', 'المسافة')}</span>
                 </button>
               )}
             </div>
@@ -265,7 +279,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                     className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition active:scale-95"
                   >
                     <Navigation className="w-3.5 h-3.5" />
-                    <span>Voir sur la carte</span>
+                    <span>{tr('Voir sur la carte', 'View on map', 'عرض على الخريطة')}</span>
                   </button>
                 )}
                 <a
@@ -277,7 +291,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                   }`}
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>Itinéraire GPS</span>
+                  <span>{tr('Itinéraire GPS', 'GPS Directions', 'اتجاهات GPS')}</span>
                 </a>
               </div>
             )}
@@ -294,7 +308,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-500/30 space-y-1.5">
                   <h4 className="text-xs font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                     <Backpack className="w-3.5 h-3.5" />
-                    <span>Équipement nécessaire</span>
+                    <span>{tr('Équipement nécessaire', 'Required gear', 'المعدات اللازمة')}</span>
                   </h4>
                   <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
                     {event.requiredGear.map((g, i) => (
@@ -311,7 +325,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 <div className="p-3 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-500/30 space-y-1.5">
                   <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Consignes de sécurité & Conditions</span>
+                    <span>{tr('Consignes de sécurité & Conditions', 'Safety Rules & Conditions', 'إرشادات السلامة والشروط')}</span>
                   </h4>
                   <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300">
                     {event.safetyRules.map((rule, i) => (
@@ -323,7 +337,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                   </ul>
                   {event.participationConditions && (
                     <p className="text-[10px] text-slate-600 dark:text-slate-400 pt-1 border-t border-emerald-500/20">
-                      Conditions : {event.participationConditions}
+                      {tr('Conditions :', 'Conditions:', 'الشروط:')} {event.participationConditions}
                     </p>
                   )}
                 </div>
@@ -335,8 +349,8 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
           <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-900/70 border border-stone-200 dark:border-white/10 flex items-start gap-2 text-[11px] text-slate-600 dark:text-slate-400">
             <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <span>
-              <strong className="text-slate-800 dark:text-slate-200">Annulation :</strong>{' '}
-              {event.cancellationPolicy || 'Annulation gratuite jusqu’à 48h avant le départ.'}
+              <strong className="text-slate-800 dark:text-slate-200">{tr('Annulation :', 'Cancellation:', 'الإلغاء:')}</strong>{' '}
+              {event.cancellationPolicy || tr('Annulation gratuite jusqu’à 48h avant le départ.', 'Free cancellation up to 48h before departure.', 'إلغاء مجاني حتى 48 ساعة قبل الانطلاق.')}
             </span>
           </div>
 
@@ -344,7 +358,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
           <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 dark:text-white">
-                Nombre de participants
+                {tr('Nombre de participants', 'Number of participants', 'عدد المشاركين')}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -371,50 +385,50 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShuttleIncluded((v) => !v)}
-                className={`p-2 rounded-xl border text-left flex items-center gap-1.5 transition ${
+                className={`p-2 rounded-xl border text-start flex items-center gap-1.5 transition ${
                   shuttleIncluded
                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-900 dark:text-amber-200 font-bold'
                     : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <Bus className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Navette (+5 000 F)</span>
+                <span className="truncate">{tr('Navette', 'Shuttle', 'حافلة')} (+{(5000).toLocaleString(locale)} F)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTentIncluded((v) => !v)}
-                className={`p-2 rounded-xl border text-left flex items-center gap-1.5 transition ${
+                className={`p-2 rounded-xl border text-start flex items-center gap-1.5 transition ${
                   tentIncluded
                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-900 dark:text-amber-200 font-bold'
                     : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <Tent className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Tente (+3 000 F)</span>
+                <span className="truncate">{tr('Tente', 'Tent', 'خيمة')} (+{(3000).toLocaleString(locale)} F)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setGuideIncluded((v) => !v)}
-                className={`p-2 rounded-xl border text-left flex items-center gap-1.5 transition ${
+                className={`p-2 rounded-xl border text-start flex items-center gap-1.5 transition ${
                   guideIncluded
                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-900 dark:text-amber-200 font-bold'
                     : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Guide (+2 500 F)</span>
+                <span className="truncate">{tr('Guide', 'Guide', 'مرشد')} (+{(2500).toLocaleString(locale)} F)</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMealPackIncluded((v) => !v)}
-                className={`p-2 rounded-xl border text-left flex items-center gap-1.5 transition ${
+                className={`p-2 rounded-xl border text-start flex items-center gap-1.5 transition ${
                   mealPackIncluded
                     ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 text-amber-900 dark:text-amber-200 font-bold'
                     : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <Utensils className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Vivres (+4 000 F)</span>
+                <span className="truncate">{tr('Vivres', 'Meals', 'وجبات')} (+{(4000).toLocaleString(locale)} F)</span>
               </button>
             </div>
           </div>
@@ -423,7 +437,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
           {eventReviews.length > 0 && (
             <div className="space-y-1.5">
               <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                Dernier avis vérifié
+                {tr('Dernier avis vérifié', 'Latest verified review', 'أحدث تقييم موثق')}
               </span>
               <div className="p-3 rounded-2xl bg-stone-50 dark:bg-slate-900/60 border border-stone-200 dark:border-white/5 text-xs">
                 <div className="flex items-center justify-between mb-1">
@@ -456,7 +470,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
               className="min-h-[46px] px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>Panier ({estimatedTotal.toLocaleString('fr-FR')} F)</span>
+              <span>{tr('Panier', 'Cart', 'السلة')} ({estimatedTotal.toLocaleString(locale)} F)</span>
             </button>
 
             <button
@@ -467,7 +481,7 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
               }}
               className="min-h-[46px] px-3.5 py-2.5 copper-gradient text-slate-950 font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition"
             >
-              <span>Réserver direct</span>
+              <span>{tr('Réserver direct', 'Book now', 'احجز الآن')}</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           </div>

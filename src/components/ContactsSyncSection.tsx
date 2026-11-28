@@ -18,6 +18,8 @@ import {
 } from '../firebase';
 import { sendGmailMessage } from '../utils/gmailService';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
+import { useLanguage } from '../contexts/LanguageContext';
+import { localizeEvent } from '../i18n/catalogTranslations';
 import {
   Users,
   RefreshCw,
@@ -62,6 +64,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
   onUpdateContact,
   onDeleteContact,
 }) => {
+  const { lang, tr } = useLanguage();
   const [googleCandidates, setGoogleCandidates] = useState<GoogleContactCandidate[]>([]);
   const [isLoadingContacts, setIsLoadingContacts] = useState(false);
   const [contactsLoadedOnce, setContactsLoadedOnce] = useState(false);
@@ -107,8 +110,16 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
       showFeedback(
         'success',
         list.length > 0
-          ? `${list.length} contact(s) Google chargé(s) en mémoire. Sélectionnez vos proches à synchroniser.`
-          : 'Connexion Google Contacts réussie, mais aucun contact trouvé dans votre carnet.'
+          ? tr(
+              `${list.length} contact(s) Google chargé(s) en mémoire. Sélectionnez vos proches à synchroniser.`,
+              `${list.length} Google contact(s) loaded in memory. Select trusted contacts to sync.`,
+              `تم تحميل ${list.length} جهة اتصال من Google في الذاكرة. اختر المقربين للمزامنة.`
+            )
+          : tr(
+              'Connexion Google Contacts réussie, mais aucun contact trouvé dans votre carnet.',
+              'Google Contacts connected, but no contacts were found in your address book.',
+              'تم الاتصال بجهات اتصال Google بنجاح، ولكن لم يتم العثور على جهات اتصال في دفترك.'
+            )
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -116,10 +127,22 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
         setNeedsReauth(true);
         showFeedback(
           'warn',
-          "L'autorisation Google Contacts a expiré. Cliquez à nouveau pour renouveler le consentement OAuth."
+          tr(
+            "L'autorisation Google Contacts a expiré. Cliquez à nouveau pour renouveler le consentement OAuth.",
+            'Google Contacts authorization expired. Click again to renew OAuth consent.',
+            'انتهت صلاحية إذن جهات اتصال Google. انقر مجدداً لتجديد الموافقة.'
+          )
         );
       } else {
-        showFeedback('warn', msg || 'Impossible de charger Google Contacts.');
+        showFeedback(
+          'warn',
+          msg ||
+            tr(
+              'Impossible de charger Google Contacts.',
+              'Unable to load Google Contacts.',
+              'تعذر تحميل جهات اتصال Google.'
+            )
+        );
       }
     } finally {
       setIsLoadingContacts(false);
@@ -152,15 +175,28 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
         phoneNumber: candidate.phoneNumber,
         email: candidate.email,
         photoUrl: candidate.photoUrl,
-        relationTag: candidate.organization || 'Proche confiance',
+        relationTag: candidate.organization || tr('Proche confiance', 'Trusted contact', 'جهة اتصال موثوقة'),
         shareSafetyAlerts: true,
         shareExpeditionPlans: true,
       });
-      showFeedback('success', `${candidate.displayName} ajouté aux proches synchronisés sur Firestore.`);
+      showFeedback(
+        'success',
+        tr(
+          `${candidate.displayName} ajouté aux proches synchronisés sur Firestore.`,
+          `${candidate.displayName} added to synced trusted contacts on Firestore.`,
+          `تمت إضافة ${candidate.displayName} إلى المقربين المتزامنين على Firestore.`
+        )
+      );
     } catch (err: unknown) {
       showFeedback(
         'warn',
-        err instanceof Error ? err.message : 'Erreur lors de la synchronisation du contact.'
+        err instanceof Error
+          ? err.message
+          : tr(
+              'Erreur lors de la synchronisation du contact.',
+              'Error syncing contact.',
+              'حدث خطأ أثناء مزامنة جهة الاتصال.'
+            )
       );
     } finally {
       setSavingResourceName(null);
@@ -168,34 +204,67 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
   };
 
   const buildSelectedExpeditionSummary = (): { subject: string; body: string } => {
-    const traveler = authUser?.displayName || 'Un explorateur MANGOREMA';
+    const traveler =
+      authUser?.displayName ||
+      tr('Un explorateur MANGOREMA', 'A MANGOREMA explorer', 'مستكشف MANGOREMA');
     if (selectedPlanKey.startsWith('booking:')) {
       const bkId = selectedPlanKey.replace('booking:', '');
       const bk = bookings.find((b) => b.id === bkId);
       if (bk) {
+        const matchedEvt = events.find((e) => e.id === bk.eventId);
+        const evtTitle = matchedEvt ? localizeEvent(matchedEvt, lang).title : bk.eventTitle;
+        const shuttleText = bk.shuttleIncluded
+          ? bk.shuttleDetail || tr('Navette incluse', 'Shuttle included', 'النقل مشمول')
+          : tr('Accès autonome', 'Self-access', 'وصول مستقل');
+        const guideText = bk.guideIncluded
+          ? tr(' · Écoguide ANPN inclus', ' · ANPN Eco-guide included', ' · مرشد ANPN البيئي مشمول')
+          : '';
         return {
-          subject: `Plan d'expédition MANGOREMA : ${bk.eventTitle}`,
-          body: `Bonjour, je partage mon plan d'expédition MANGOREMA avec vous :\n• Sortie : ${bk.eventTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Logistique : ${
-            bk.shuttleIncluded ? bk.shuttleDetail || 'Navette incluse' : 'Accès autonome'
-          }${bk.guideIncluded ? ' · Écoguide ANPN inclus' : ''}\n— ${traveler}`,
+          subject: tr(
+            `Plan d'expédition MANGOREMA : ${evtTitle}`,
+            `MANGOREMA Expedition Plan: ${evtTitle}`,
+            `خطة رحلة MANGOREMA: ${evtTitle}`
+          ),
+          body: tr(
+            `Bonjour, je partage mon plan d'expédition MANGOREMA avec vous :\n• Sortie : ${evtTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Logistique : ${shuttleText}${guideText}\n— ${traveler}`,
+            `Hello, I am sharing my MANGOREMA expedition plan with you:\n• Outing: ${evtTitle}\n• Date: ${bk.eventDate}\n• Location: ${bk.location}\n• Pass Reference: ${bk.refNumber}\n• Logistics: ${shuttleText}${guideText}\n— ${traveler}`,
+            `مرحباً، أشارك معك خطة رحلتي مع MANGOREMA:\n• الرحلة: ${evtTitle}\n• التاريخ: ${bk.eventDate}\n• الموقع: ${bk.location}\n• مرجع التذكرة: ${bk.refNumber}\n• اللوجستيات: ${shuttleText}${guideText}\n— ${traveler}`
+          ),
         };
       }
     }
 
     if (selectedPlanKey.startsWith('event:')) {
       const evtId = selectedPlanKey.replace('event:', '');
-      const evt = events.find((e) => e.id === evtId);
-      if (evt) {
+      const rawEvt = events.find((e) => e.id === evtId);
+      if (rawEvt) {
+        const evt = localizeEvent(rawEvt, lang);
         return {
-          subject: `Plan d'expédition MANGOREMA : ${evt.title}`,
-          body: `Bonjour, voici le programme de ma prochaine sortie MANGOREMA au Gabon :\n• Expédition : ${evt.title}\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n— ${traveler}`,
+          subject: tr(
+            `Plan d'expédition MANGOREMA : ${evt.title}`,
+            `MANGOREMA Expedition Plan: ${evt.title}`,
+            `خطة رحلة MANGOREMA: ${evt.title}`
+          ),
+          body: tr(
+            `Bonjour, voici le programme de ma prochaine sortie MANGOREMA au Gabon :\n• Expédition : ${evt.title}\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n— ${traveler}`,
+            `Hello, here is the itinerary for my upcoming MANGOREMA outing in Gabon:\n• Expedition: ${evt.title}\n• Park: ${evt.parkName} (${evt.location})\n• Date: ${evt.date} · Duration: ${evt.duration}\n• Difficulty: ${evt.difficulty} (${evt.distance})\n— ${traveler}`,
+            `مرحباً، إليك برنامج رحلتي القادمة مع MANGOREMA في الغابون:\n• الرحلة: ${evt.title}\n• المنتزه: ${evt.parkName} (${evt.location})\n• التاريخ: ${evt.date} · المدة: ${evt.duration}\n• الصعوبة: ${evt.difficulty} (${evt.distance})\n— ${traveler}`
+          ),
         };
       }
     }
 
     return {
-      subject: "Plan d'expédition MANGOREMA Gabon",
-      body: `Bonjour, je pars en expédition nature avec MANGOREMA Gabon. Je vous tiendrai informé(e) à mon retour. — ${traveler}`,
+      subject: tr(
+        "Plan d'expédition MANGOREMA Gabon",
+        'MANGOREMA Gabon Expedition Plan',
+        'خطة رحلة MANGOREMA الغابون'
+      ),
+      body: tr(
+        `Bonjour, je pars en expédition nature avec MANGOREMA Gabon. Je vous tiendrai informé(e) à mon retour. — ${traveler}`,
+        `Hello, I am heading out on a nature expedition with MANGOREMA Gabon. I will keep you updated upon my return. — ${traveler}`,
+        `مرحباً، أنا في طريقي لرحلة استكشافية في الطبيعة مع MANGOREMA الغابون. سأطلعك عند عودتي. — ${traveler}`
+      ),
     };
   };
 
@@ -205,6 +274,11 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
     body: string,
     mode: 'PLAN' | 'SAFETY'
   ) => {
+    const modeLabel =
+      mode === 'SAFETY'
+        ? tr('Alerte sécurité', 'Safety alert', 'تنبيه السلامة')
+        : tr('Plan d’expédition', 'Expedition plan', 'خطة الرحلة');
+
     if (navigator.share) {
       try {
         await navigator.share({
@@ -213,7 +287,11 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
         });
         showFeedback(
           'success',
-          `${mode === 'SAFETY' ? 'Alerte sécurité' : 'Plan d’expédition'} partagé avec ${contact.displayName}.`
+          tr(
+            `${modeLabel} partagé avec ${contact.displayName}.`,
+            `${modeLabel} shared with ${contact.displayName}.`,
+            `تمت مشاركة ${modeLabel} مع ${contact.displayName}.`
+          )
         );
         return;
       } catch {
@@ -232,7 +310,11 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
       window.location.href = `sms:${cleanTel}?body=${encodeURIComponent(body)}`;
       showFeedback(
         'success',
-        `Message préparé pour ${contact.displayName} (SMS + copié dans le presse-papier).`
+        tr(
+          `Message préparé pour ${contact.displayName} (SMS + copié dans le presse-papier).`,
+          `Message prepared for ${contact.displayName} (SMS + copied to clipboard).`,
+          `تم تجهيز الرسالة لـ ${contact.displayName} (رسالة نصية + تم النسخ للحافظة).`
+        )
       );
       return;
     }
@@ -243,14 +325,22 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
       )}&body=${encodeURIComponent(body)}`;
       showFeedback(
         'success',
-        `E-mail préparé pour ${contact.displayName} (et texte copié dans le presse-papier).`
+        tr(
+          `E-mail préparé pour ${contact.displayName} (et texte copié dans le presse-papier).`,
+          `Email prepared for ${contact.displayName} (and text copied to clipboard).`,
+          `تم تجهيز البريد الإلكتروني لـ ${contact.displayName} (وتم نسخ النص للحافظة).`
+        )
       );
       return;
     }
 
     showFeedback(
       'success',
-      `Message copié dans le presse-papier pour ${contact.displayName}.`
+      tr(
+        `Message copié dans le presse-papier pour ${contact.displayName}.`,
+        `Message copied to clipboard for ${contact.displayName}.`,
+        `تم نسخ الرسالة إلى الحافظة لـ ${contact.displayName}.`
+      )
     );
   };
 
@@ -260,12 +350,27 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
   };
 
   const handleShareSafetyAlert = async (contact: TrustedContact) => {
-    const traveler = authUser?.displayName || 'Explorateur MANGOREMA';
+    const traveler =
+      authUser?.displayName ||
+      tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA');
     const sendWithCoords = async (lat: number, lng: number, gpsAccurate: boolean) => {
-      const subject = `ALERTE SÉCURITÉ MANGOREMA — Position de ${traveler}`;
-      const body = `ALERTE SÉCURITÉ MANGOREMA GABON\nDe : ${traveler}\nPosition GPS${
-        gpsAccurate ? ' (capteur actif)' : ' (dernière zone connue Libreville/Gabon)'
-      } : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nCarte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nUrgence écogardes ANPN : 1404.`;
+      const subject = tr(
+        `ALERTE SÉCURITÉ MANGOREMA — Position de ${traveler}`,
+        `MANGOREMA SAFETY ALERT — Location of ${traveler}`,
+        `تنبيه سلامة MANGOREMA — موقع ${traveler}`
+      );
+      const gpsQual = gpsAccurate
+        ? tr(' (capteur actif)', ' (active sensor)', ' (مستشعر نشط)')
+        : tr(
+            ' (dernière zone connue Libreville/Gabon)',
+            ' (last known Libreville/Gabon area)',
+            ' (آخر منطقة معروفة ليبرفيل/الغابون)'
+          );
+      const body = tr(
+        `ALERTE SÉCURITÉ MANGOREMA GABON\nDe : ${traveler}\nPosition GPS${gpsQual} : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nCarte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nUrgence écogardes ANPN : 1404.`,
+        `MANGOREMA GABON SAFETY ALERT\nFrom: ${traveler}\nGPS Coordinates${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nMap: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nANPN Eco-guard Emergency: 1404.`,
+        `تنبيه سلامة MANGOREMA الغابون\nمن: ${traveler}\nإحداثيات GPS${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nالخريطة: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nطوارئ حراس البيئة ANPN: 1404.`
+      );
       await deliverMessageToContact(contact, subject, body, 'SAFETY');
     };
 
@@ -293,12 +398,27 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
       return;
     }
 
-    const traveler = authUser?.displayName || 'Explorateur MANGOREMA';
+    const traveler =
+      authUser?.displayName ||
+      tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA');
     const openSafetyConfirm = (lat: number, lng: number, gpsAccurate: boolean) => {
-      const subject = `ALERTE SÉCURITÉ MANGOREMA — Position de ${traveler}`;
-      const body = `ALERTE SÉCURITÉ MANGOREMA GABON\nDe : ${traveler}\nPosition GPS${
-        gpsAccurate ? ' (capteur actif)' : ' (zone estimée Libreville/Gabon)'
-      } : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nCarte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nUrgence écogardes ANPN : 1404.`;
+      const subject = tr(
+        `ALERTE SÉCURITÉ MANGOREMA — Position de ${traveler}`,
+        `MANGOREMA SAFETY ALERT — Location of ${traveler}`,
+        `تنبيه سلامة MANGOREMA — موقع ${traveler}`
+      );
+      const gpsQual = gpsAccurate
+        ? tr(' (capteur actif)', ' (active sensor)', ' (مستشعر نشط)')
+        : tr(
+            ' (zone estimée Libreville/Gabon)',
+            ' (estimated Libreville/Gabon area)',
+            ' (منطقة تقديرية ليبرفيل/الغابون)'
+          );
+      const body = tr(
+        `ALERTE SÉCURITÉ MANGOREMA GABON\nDe : ${traveler}\nPosition GPS${gpsQual} : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nCarte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nUrgence écogardes ANPN : 1404.`,
+        `MANGOREMA GABON SAFETY ALERT\nFrom: ${traveler}\nGPS Coordinates${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nMap: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nANPN Eco-guard Emergency: 1404.`,
+        `تنبيه سلامة MANGOREMA الغابون\nمن: ${traveler}\nإحداثيات GPS${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nالخريطة: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\nطوارئ حراس البيئة ANPN: 1404.`
+      );
       setPendingGmailShare({ contact, subject, body, mode: 'SAFETY' });
     };
 
@@ -327,18 +447,36 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
         subject: pendingGmailShare.subject,
         body: pendingGmailShare.body,
       });
+      const modeLabel =
+        pendingGmailShare.mode === 'SAFETY'
+          ? tr('Alerte sécurité', 'Safety alert', 'تنبيه السلامة')
+          : tr('Plan d’expédition', 'Expedition plan', 'خطة الرحلة');
       showFeedback(
         'success',
-        `${pendingGmailShare.mode === 'SAFETY' ? 'Alerte sécurité' : 'Plan d’expédition'} envoyé par Gmail à ${pendingGmailShare.contact.displayName}.`
+        tr(
+          `${modeLabel} envoyé par Gmail à ${pendingGmailShare.contact.displayName}.`,
+          `${modeLabel} sent via Gmail to ${pendingGmailShare.contact.displayName}.`,
+          `تم إرسال ${modeLabel} عبر Gmail إلى ${pendingGmailShare.contact.displayName}.`
+        )
       );
       setPendingGmailShare(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg === 'TOKEN_EXPIRED_OR_DENIED') {
         setNeedsReauth(true);
-        showFeedback('warn', 'Session Google expirée. Réessayez pour autoriser l’envoi via Gmail.');
+        showFeedback(
+          'warn',
+          tr(
+            'Session Google expirée. Réessayez pour autoriser l’envoi via Gmail.',
+            'Google session expired. Try again to authorize Gmail sending.',
+            'انتهت صلاحية جلسة Google. أعد المحاولة للسماح بالإرسال عبر Gmail.'
+          )
+        );
       } else {
-        showFeedback('warn', msg || 'Échec de l’envoi Gmail.');
+        showFeedback(
+          'warn',
+          msg || tr('Échec de l’envoi Gmail.', 'Failed to send via Gmail.', 'فشل الإرسال عبر Gmail.')
+        );
       }
     } finally {
       setIsSendingGmail(false);
@@ -356,11 +494,15 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-                Contacts Google &amp; Proches ({trustedContacts.length})
+                {tr('Contacts Google & Proches', 'Google Contacts & Trusted Circle', 'جهات اتصال Google والمقربون')} ({trustedContacts.length})
               </h3>
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400">
-              Importez vos contacts Google pour partager plans d&apos;expédition et alertes sécurité
+              {tr(
+                "Importez vos contacts Google pour partager plans d'expédition et alertes sécurité",
+                'Import your Google contacts to share expedition plans and safety alerts',
+                'استورد جهات اتصال Google لمشاركة خطط الرحلات وتنبيهات السلامة'
+              )}
             </p>
           </div>
         </div>
@@ -386,7 +528,11 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
       {!authUser ? (
         <div className="bg-stone-50 dark:bg-slate-950/75 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 flex items-center justify-between gap-3">
           <p className="text-[11px] text-slate-600 dark:text-slate-400">
-            Connectez votre compte Google pour importer vos contacts et sauvegarder vos proches sur Firestore.
+            {tr(
+              'Connectez votre compte Google pour importer vos contacts et sauvegarder vos proches sur Firestore.',
+              'Connect your Google account to import contacts and save your trusted circle to Firestore.',
+              'اربط حسابك في Google لاستيراد جهات الاتصال وحفظ المقربين في Firestore.'
+            )}
           </p>
           {onSignInGoogle && (
             <button
@@ -396,7 +542,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
               className="min-h-[44px] px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow shrink-0 active:scale-95 transition disabled:opacity-60"
             >
               {isAuthLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
-              <span>Connexion Google</span>
+              <span>{tr('Connexion Google', 'Google Sign-In', 'تسجيل الدخول عبر Google')}</span>
             </button>
           )}
         </div>
@@ -406,12 +552,20 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
           <div className="bg-stone-50 dark:bg-slate-950/75 border border-stone-200 dark:border-white/10 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
               <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                Synchronisation API Google Contacts
+                {tr('Synchronisation API Google Contacts', 'Google Contacts API Sync', 'مزامنة واجهة جهات اتصال Google')}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
                 {needsReauth
-                  ? 'Autorisez l’accès lecture seule/contacts en mémoire pour importer vos proches.'
-                  : 'Accès Google People API prêt pour importer vos contacts.'}
+                  ? tr(
+                      'Autorisez l’accès lecture seule/contacts en mémoire pour importer vos proches.',
+                      'Authorize read-only contacts access in memory to import your trusted contacts.',
+                      'اسمح بالوصول للقراءة فقط لجهات الاتصال في الذاكرة لاستيراد المقربين.'
+                    )
+                  : tr(
+                      'Accès Google People API prêt pour importer vos contacts.',
+                      'Google People API access ready to import your contacts.',
+                      'وصول Google People API جاهز لاستيراد جهات اتصالك.'
+                    )}
               </span>
             </div>
 
@@ -428,8 +582,8 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
               )}
               <span>
                 {contactsLoadedOnce
-                  ? 'Actualiser mes Contacts Google'
-                  : 'Importer depuis Google Contacts'}
+                  ? tr('Actualiser mes Contacts Google', 'Refresh Google Contacts', 'تحديث جهات اتصال Google')
+                  : tr('Importer depuis Google Contacts', 'Import from Google Contacts', 'استيراد من جهات اتصال Google')}
               </span>
             </button>
           </div>
@@ -439,32 +593,40 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
             <div className="bg-stone-50 dark:bg-slate-950/80 border border-amber-500/30 rounded-2xl p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-slate-900 dark:text-white">
-                  Carnet Google ({filteredCandidates.length})
+                  {tr('Carnet Google', 'Google Address Book', 'دفتر عناوين Google')} ({filteredCandidates.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setContactsLoadedOnce(false)}
                   className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white"
                 >
-                  Masquer
+                  {tr('Masquer', 'Hide', 'إخفاء')}
                 </button>
               </div>
 
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filtrer par nom, téléphone ou e-mail..."
-                  className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  placeholder={tr(
+                    'Filtrer par nom, téléphone ou e-mail...',
+                    'Filter by name, phone, or email...',
+                    'تصفية حسب الاسم أو الهاتف أو البريد...'
+                  )}
+                  className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl ps-8 pe-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                 />
               </div>
 
-              <div className="max-h-56 overflow-y-auto no-scrollbar space-y-1.5 pr-0.5">
+              <div className="max-h-56 overflow-y-auto no-scrollbar space-y-1.5 pe-0.5">
                 {filteredCandidates.length === 0 ? (
                   <p className="text-[11px] text-slate-500 text-center py-3">
-                    Aucun contact Google correspondant.
+                    {tr(
+                      'Aucun contact Google correspondant.',
+                      'No matching Google contact.',
+                      'لا توجد جهة اتصال مطابقة في Google.'
+                    )}
                   </p>
                 ) : (
                   filteredCandidates.map((cand) => {
@@ -494,7 +656,8 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                               {cand.displayName}
                             </span>
                             <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
-                              {[cand.phoneNumber, cand.email].filter(Boolean).join(' · ') || 'Contact Google'}
+                              {[cand.phoneNumber, cand.email].filter(Boolean).join(' · ') ||
+                                tr('Contact Google', 'Google Contact', 'جهة اتصال Google')}
                             </span>
                           </div>
                         </div>
@@ -514,12 +677,12 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                           ) : alreadySynced ? (
                             <>
                               <Check className="w-3.5 h-3.5" />
-                              <span>Synchronisé</span>
+                              <span>{tr('Synchronisé', 'Synced', 'تمت المزامنة')}</span>
                             </>
                           ) : (
                             <>
                               <Plus className="w-3.5 h-3.5" />
-                              <span>Ajouter</span>
+                              <span>{tr('Ajouter', 'Add', 'إضافة')}</span>
                             </>
                           )}
                         </button>
@@ -536,23 +699,36 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
             <div className="bg-stone-50 dark:bg-slate-950/65 border border-stone-200 dark:border-white/10 rounded-2xl p-3 space-y-1.5">
               <label className="text-[10px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <Share2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Plan d&apos;expédition prêt à partager avec vos proches :</span>
+                <span>
+                  {tr(
+                    "Plan d'expédition prêt à partager avec vos proches :",
+                    'Expedition plan ready to share with your trusted contacts:',
+                    'خطة رحلة جاهزة للمشاركة مع المقربين:'
+                  )}
+                </span>
               </label>
               <select
                 value={selectedPlanKey}
                 onChange={(e) => setSelectedPlanKey(e.target.value)}
                 className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-stone-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
               >
-                {bookings.map((b) => (
-                  <option key={b.id} value={`booking:${b.id}`}>
-                    🎫 Billet : {b.eventTitle} ({b.eventDate})
-                  </option>
-                ))}
-                {events.map((evt) => (
-                  <option key={evt.id} value={`event:${evt.id}`}>
-                    🧭 Itinéraire : {evt.title} ({evt.date})
-                  </option>
-                ))}
+                {bookings.map((b) => {
+                  const matchedEvt = events.find((e) => e.id === b.eventId);
+                  const displayTitle = matchedEvt ? localizeEvent(matchedEvt, lang).title : b.eventTitle;
+                  return (
+                    <option key={b.id} value={`booking:${b.id}`}>
+                      🎫 {tr('Billet', 'Pass', 'تذكرة')} : {displayTitle} ({b.eventDate})
+                    </option>
+                  );
+                })}
+                {events.map((rawEvt) => {
+                  const evt = localizeEvent(rawEvt, lang);
+                  return (
+                    <option key={evt.id} value={`event:${evt.id}`}>
+                      🧭 {tr('Itinéraire', 'Itinerary', 'مسار')} : {evt.title} ({evt.date})
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}
@@ -562,10 +738,18 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
             <div className="bg-stone-50 dark:bg-slate-950/60 border border-dashed border-stone-300 dark:border-white/15 rounded-2xl p-4 text-center space-y-1.5">
               <Users className="w-6 h-6 text-amber-600/70 dark:text-amber-400/70 mx-auto" />
               <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Aucun proche synchronisé pour le moment
+                {tr(
+                  'Aucun proche synchronisé pour le moment',
+                  'No synced trusted contacts yet',
+                  'لا يوجد مقربون متزامنون حالياً'
+                )}
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-xs mx-auto">
-                Importez vos contacts Google ci-dessus pour envoyer en un geste votre itinéraire ou votre position GPS SOS.
+                {tr(
+                  'Importez vos contacts Google ci-dessus pour envoyer en un geste votre itinéraire ou votre position GPS SOS.',
+                  'Import your Google contacts above to send your itinerary or SOS GPS location in one tap.',
+                  'استورد جهات اتصال Google أعلاه لإرسال مسارك أو موقع الطوارئ GPS بنقرة واحدة.'
+                )}
               </p>
             </div>
           ) : (
@@ -619,7 +803,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                           setConfirmDeleteId(isConfirmingDelete ? null : contact.id)
                         }
                         className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-500 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition shrink-0"
-                        title="Retirer ce proche"
+                        title={tr('Retirer ce proche', 'Remove contact', 'إزالة جهة الاتصال')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -642,7 +826,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                         }`}
                       >
                         <Compass className="w-3 h-3" />
-                        <span>Plans expédition</span>
+                        <span>{tr('Plans expédition', 'Expedition plans', 'خطط الرحلات')}</span>
                       </button>
 
                       <button
@@ -660,7 +844,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                         }`}
                       >
                         <ShieldAlert className="w-3 h-3" />
-                        <span>Alertes sécurité</span>
+                        <span>{tr('Alertes sécurité', 'Safety alerts', 'تنبيهات السلامة')}</span>
                       </button>
                     </div>
 
@@ -672,7 +856,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                         className="min-h-[44px] px-3 py-1.5 copper-gradient text-slate-950 font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Partager le plan</span>
+                        <span>{tr('Partager le plan', 'Share plan', 'مشاركة الخطة')}</span>
                       </button>
 
                       <button
@@ -681,7 +865,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                         className="min-h-[44px] px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition"
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
-                        <span>Alerte GPS SOS</span>
+                        <span>{tr('Alerte GPS SOS', 'SOS GPS Alert', 'تنبيه طوارئ GPS')}</span>
                       </button>
                     </div>
 
@@ -693,7 +877,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                           className="min-h-[40px] px-2.5 py-1.5 bg-white dark:bg-slate-900 hover:bg-stone-100 dark:hover:bg-slate-800 border border-amber-500/35 text-amber-800 dark:text-amber-300 font-bold text-[10px] rounded-xl flex items-center justify-center gap-1.5 transition"
                         >
                           <Mail className="w-3 h-3 shrink-0" />
-                          <span>Plan par Gmail</span>
+                          <span>{tr('Plan par Gmail', 'Plan via Gmail', 'الخطة عبر Gmail')}</span>
                         </button>
                         <button
                           type="button"
@@ -701,7 +885,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                           className="min-h-[40px] px-2.5 py-1.5 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 border border-red-400/50 text-red-700 dark:text-red-300 font-bold text-[10px] rounded-xl flex items-center justify-center gap-1.5 transition"
                         >
                           <Mail className="w-3 h-3 shrink-0" />
-                          <span>SOS par Gmail</span>
+                          <span>{tr('SOS par Gmail', 'SOS via Gmail', 'طوارئ عبر Gmail')}</span>
                         </button>
                       </div>
                     )}
@@ -709,7 +893,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                     {isConfirmingDelete && (
                       <div className="pt-2 border-t border-red-300 dark:border-red-900/50 flex items-center justify-between gap-2 text-xs">
                         <span className="text-[11px] font-semibold text-red-700 dark:text-red-300">
-                          Retirer {contact.displayName} ?
+                          {tr(`Retirer ${contact.displayName} ?`, `Remove ${contact.displayName}?`, `إزالة ${contact.displayName}؟`)}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -717,7 +901,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                             onClick={() => setConfirmDeleteId(null)}
                             className="min-h-[44px] px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-stone-300 dark:border-white/10 text-slate-700 dark:text-slate-300 text-[11px] font-semibold"
                           >
-                            Annuler
+                            {tr('Annuler', 'Cancel', 'إلغاء')}
                           </button>
                           <button
                             type="button"
@@ -727,7 +911,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                             }}
                             className="min-h-[44px] px-3 py-1 rounded-xl bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold"
                           >
-                            Confirmer
+                            {tr('Confirmer', 'Confirm', 'تأكيد')}
                           </button>
                         </div>
                       </div>
@@ -760,17 +944,21 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
               </div>
               <div>
                 <h4 className="font-serif-display font-bold text-base text-slate-900 dark:text-white">
-                  Confirmer l’envoi via Gmail ?
+                  {tr('Confirmer l’envoi via Gmail ?', 'Confirm sending via Gmail?', 'تأكيد الإرسال عبر Gmail؟')}
                 </h4>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
-                  Cet e-mail sera envoyé depuis votre boîte Gmail à {pendingGmailShare.contact.displayName}.
+                  {tr(
+                    `Cet e-mail sera envoyé depuis votre boîte Gmail à ${pendingGmailShare.contact.displayName}.`,
+                    `This email will be sent from your Gmail inbox to ${pendingGmailShare.contact.displayName}.`,
+                    `سيتم إرسال هذا البريد من حساب Gmail الخاص بك إلى ${pendingGmailShare.contact.displayName}.`
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="bg-stone-50 dark:bg-slate-950/90 border border-stone-200 dark:border-white/10 rounded-2xl p-3 space-y-1.5 text-xs">
               <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400 block truncate">
-                À : {pendingGmailShare.contact.email}
+                {tr('À :', 'To:', 'إلى:')} {pendingGmailShare.contact.email}
               </span>
               <p className="font-bold text-slate-900 dark:text-white truncate">
                 {pendingGmailShare.subject}
@@ -787,7 +975,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                 onClick={() => setPendingGmailShare(null)}
                 className="min-h-[44px] px-3 py-2 bg-stone-100 dark:bg-slate-900 border border-stone-300 dark:border-white/10 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl"
               >
-                Annuler
+                {tr('Annuler', 'Cancel', 'إلغاء')}
               </button>
               <button
                 type="button"
@@ -804,7 +992,7 @@ export const ContactsSyncSection: React.FC<ContactsSyncSectionProps> = ({
                 ) : (
                   <Send className="w-4 h-4" />
                 )}
-                <span>Envoyer par Gmail</span>
+                <span>{tr('Envoyer par Gmail', 'Send via Gmail', 'إرسال عبر Gmail')}</span>
               </button>
             </div>
           </div>

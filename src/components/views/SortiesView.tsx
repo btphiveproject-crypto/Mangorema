@@ -24,6 +24,11 @@ import { CategoryIcon } from '../CategoryIcon';
 import { getEcoChallengeByEventId } from '../../data/ecoChallenges';
 import { ACTIVITY_COLLECTIONS, enrichEvent } from '../../data/marketplaceData';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  localizeCollection,
+  localizeEcoChallenge,
+  localizeEvent,
+} from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import {
@@ -57,20 +62,11 @@ interface SortiesViewProps {
   onNavigateTab?: (tab: TabType) => void;
 }
 
-const DISCIPLINES: Array<{ id: 'ALL' | ActivityDiscipline; label: string }> = [
-  { id: 'ALL', label: 'Toutes' },
-  { id: 'RANDONNEE', label: 'Randonnée' },
-  { id: 'CAMPING', label: 'Camping' },
-  { id: 'PLAGES', label: 'Plages' },
-  { id: 'ECOTOURISME', label: 'Écotourisme' },
-  { id: 'AVENTURE', label: 'Aventure' },
-];
-
-const BUDGET_OPTIONS = [
-  { id: 'ALL', label: 'Tout budget', max: Infinity },
-  { id: '15K', label: '≤ 15 000 F', max: 15000 },
-  { id: '25K', label: '≤ 25 000 F', max: 25000 },
-  { id: '40K', label: '≤ 40 000 F', max: 40000 },
+const BUDGET_OPTIONS: Array<{ id: string; max: number }> = [
+  { id: 'ALL', max: Infinity },
+  { id: '15K', max: 15000 },
+  { id: '25K', max: 25000 },
+  { id: '40K', max: 40000 },
 ];
 
 export const SortiesView: React.FC<SortiesViewProps> = ({
@@ -97,7 +93,21 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
   onUpgradeAdFree,
   onNavigateTab,
 }) => {
-  const { t } = useLanguage();
+  const { lang, locale, t, tr } = useLanguage();
+  const disciplines: Array<{ id: 'ALL' | ActivityDiscipline; label: string }> = [
+    { id: 'ALL', label: tr('Toutes', 'All', 'الكل') },
+    { id: 'RANDONNEE', label: tr('Randonnée', 'Hiking', 'مشي') },
+    { id: 'CAMPING', label: tr('Camping', 'Camping', 'تخييم') },
+    { id: 'PLAGES', label: tr('Plages', 'Beaches', 'شواطئ') },
+    { id: 'ECOTOURISME', label: tr('Écotourisme', 'Ecotourism', 'سياحة بيئية') },
+    { id: 'AVENTURE', label: tr('Aventure', 'Adventure', 'مغامرة') },
+  ];
+  const budgetOptions = [
+    { id: 'ALL', label: tr('Tout budget', 'Any budget', 'كل الميزانيات'), max: Infinity },
+    { id: '15K', label: '≤ 15 000 F', max: 15000 },
+    { id: '25K', label: '≤ 25 000 F', max: 25000 },
+    { id: '40K', label: '≤ 40 000 F', max: 40000 },
+  ];
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedDiscipline, setSelectedDiscipline] = useState<'ALL' | ActivityDiscipline>('ALL');
   const [selectedCollection, setSelectedCollection] = useState<string>('ALL');
@@ -113,7 +123,10 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
     (maxBudgetId !== 'ALL' ? 1 : 0) +
     (sortByProximity && userGpsCoords ? 1 : 0);
 
-  const enrichedEvents = useMemo(() => events.map(enrichEvent), [events]);
+  const enrichedEvents = useMemo(
+    () => events.map((evt) => localizeEvent(enrichEvent(evt), lang)),
+    [events, lang]
+  );
 
   const localizedCount = useMemo(
     () => enrichedEvents.filter((e) => e.locationEnabled !== false).length,
@@ -188,7 +201,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
             <button
               type="button"
               onClick={onNavigateShuttles}
-              title="Navettes mutualisées"
+              title={tr('Navettes mutualisées', 'Shared shuttles', 'النقل الجماعي')}
               className="min-h-[40px] sm:min-h-[44px] px-3 py-1.5 sm:py-2 rounded-xl glass-card border border-white/60 dark:border-white/12 text-amber-700 dark:text-amber-400 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition whitespace-nowrap"
             >
               <Bus className="w-4 h-4 shrink-0" />
@@ -211,13 +224,13 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
       {/* Search & Favorites Row */}
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute left-3.5 top-3.5" />
+          <Search className="w-4 h-4 text-slate-500 dark:text-slate-400 absolute start-3.5 top-3.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Parc, randonnée, bivouac, guide..."
-            className="w-full min-h-[42px] sm:min-h-[44px] glass-card border border-white/60 dark:border-white/12 rounded-2xl py-2 sm:py-2.5 pl-10 pr-4 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
+            placeholder={tr('Parc, randonnée, bivouac, guide...', 'Park, hike, bivouac, guide...', 'محمية، مسار مشي، تخييم، مرشد...')}
+            className="w-full min-h-[42px] sm:min-h-[44px] glass-card border border-white/60 dark:border-white/12 rounded-2xl py-2 sm:py-2.5 ps-10 pe-4 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
           />
         </div>
         {onToggleFavorite && (
@@ -260,13 +273,21 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
             <div className="min-w-0">
               <strong className="text-xs text-slate-900 dark:text-white block truncate">
                 {showActivityLocations
-                  ? `Localisations des activités activées (${localizedCount})`
-                  : 'Localisations des activités désactivées'}
+                  ? tr(
+                      `Localisations des activités activées (${localizedCount})`,
+                      `Activity locations enabled (${localizedCount})`,
+                      `مواقع الأنشطة مفعّلة (${localizedCount})`
+                    )
+                  : tr('Localisations des activités désactivées', 'Activity locations disabled', 'مواقع الأنشطة معطّلة')}
               </strong>
               <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate">
                 {userGpsCoords
-                  ? `GPS actif · ${formatCoordsPair(userGpsCoords)}`
-                  : 'Activez le GPS pour calculer les distances et trier autour de vous.'}
+                  ? `${tr('GPS actif', 'GPS active', 'GPS نشط')} · ${formatCoordsPair(userGpsCoords)}`
+                  : tr(
+                      'Activez le GPS pour calculer les distances et trier autour de vous.',
+                      'Enable GPS to calculate distances and sort nearby.',
+                      'فعّل GPS لحساب المسافات والترتيب بالقرب منك.'
+                    )}
               </span>
             </div>
           </div>
@@ -285,7 +306,11 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                 }`}
               >
                 <MapPin className="w-3.5 h-3.5" />
-                <span>{showActivityLocations ? 'Localisations ON' : 'Activer localisations'}</span>
+                <span>
+                  {showActivityLocations
+                    ? tr('Localisations ON', 'Locations ON', 'المواقع مفعّلة')
+                    : tr('Activer localisations', 'Enable locations', 'تفعيل المواقع')}
+                </span>
               </button>
             )}
 
@@ -310,12 +335,12 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                 <Locate className={`w-3.5 h-3.5 ${isLocatingUser ? 'animate-spin' : ''}`} />
                 <span>
                   {isLocatingUser
-                    ? 'Localisation...'
+                    ? tr('Localisation...', 'Locating...', 'جارٍ تحديد الموقع...')
                     : userGpsCoords
                     ? sortByProximity
-                      ? 'Tri : Autour de moi'
-                      : 'Trier autour de moi'
-                    : 'Activer mon GPS'}
+                      ? tr('Tri : Autour de moi', 'Sort: Near me', 'الترتيب: بالقرب مني')
+                      : tr('Trier autour de moi', 'Sort near me', 'الترتيب بالقرب مني')
+                    : tr('Activer mon GPS', 'Enable my GPS', 'تفعيل GPS الخاص بي')}
                 </span>
               </button>
             )}
@@ -325,14 +350,15 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
 
       {/* Thematic Collections (Horizontal snap rail on mobile, 3-col grid on sm+) */}
       <div className="flex sm:grid sm:grid-cols-3 gap-2.5 overflow-x-auto sm:overflow-visible snap-x snap-mandatory sm:snap-none no-scrollbar pb-0.5 sm:pb-0">
-        {ACTIVITY_COLLECTIONS.map((col) => {
+        {ACTIVITY_COLLECTIONS.map((rawCol) => {
+          const col = localizeCollection(rawCol, lang);
           const active = selectedCollection === col.id;
           return (
             <button
               key={col.id}
               type="button"
               onClick={() => setSelectedCollection(active ? 'ALL' : col.id)}
-              className={`min-w-[210px] sm:min-w-0 shrink-0 snap-start min-h-[44px] text-left p-3 sm:p-3.5 rounded-2xl border transition ${
+              className={`min-w-[210px] sm:min-w-0 shrink-0 snap-start min-h-[44px] text-start p-3 sm:p-3.5 rounded-2xl border transition ${
                 active
                   ? 'glass-card border-amber-500/75 ring-1 ring-amber-500/35'
                   : 'glass-card border-white/60 dark:border-white/12 hover:border-amber-500/45'
@@ -366,7 +392,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Filtres & GPS</span>
+            <span>{tr('Filtres & GPS', 'Filters & GPS', 'التصفية و GPS')}</span>
             {activeExtraFiltersCount > 0 && (
               <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-black/20">
                 {activeExtraFiltersCount}
@@ -398,7 +424,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
             showMobileFilters ? 'flex' : 'hidden sm:flex'
           } gap-1.5 overflow-x-auto no-scrollbar py-0.5`}
         >
-          {DISCIPLINES.map((d) => (
+          {disciplines.map((d) => (
             <button
               key={d.id}
               type="button"
@@ -412,7 +438,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
               {d.label}
             </button>
           ))}
-          {BUDGET_OPTIONS.map((b) => (
+          {budgetOptions.map((b) => (
             <button
               key={b.id}
               type="button"
@@ -433,7 +459,11 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
       {filteredEvents.length === 0 ? (
         <div className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-8 text-center space-y-3">
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-            Aucune activité ne correspond à ces critères.
+            {tr(
+              'Aucune activité ne correspond à ces critères.',
+              'No activities match these filters.',
+              'لا توجد أنشطة تطابق هذه المعايير.'
+            )}
           </p>
           <button
             type="button"
@@ -447,7 +477,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
             }}
             className="min-h-[44px] px-4 py-2 copper-gradient text-slate-950 font-bold text-xs rounded-xl whitespace-nowrap"
           >
-            Réinitialiser les filtres
+            {tr('Réinitialiser les filtres', 'Reset filters', 'إعادة ضبط التصفيات')}
           </button>
         </div>
       ) : (
@@ -494,8 +524,8 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                         e.stopPropagation();
                         onToggleFavorite(evt.id);
                       }}
-                      aria-label="Ajouter aux favoris"
-                      className={`absolute top-3 right-3 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition ${
+                      aria-label={tr('Ajouter aux favoris', 'Add to favorites', 'إضافة إلى المفضلة')}
+                      className={`absolute top-3 end-3 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md border transition ${
                         isFav
                           ? 'bg-red-600 text-white border-red-400'
                           : 'bg-black/45 text-white border-white/25 hover:bg-black/65'
@@ -516,8 +546,8 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                     </div>
                     <span className="font-mono font-extrabold text-sm text-amber-300 shrink-0 tabular-nums">
                       {evt.basePrice === 0
-                        ? 'Gratuit'
-                        : `${evt.basePrice.toLocaleString('fr-FR')} F`}
+                        ? t.common.free
+                        : `${evt.basePrice.toLocaleString(locale)} F`}
                     </span>
                   </div>
                 </div>
@@ -586,7 +616,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                               <span className="truncate">{evt.location}</span>
                               {userGpsCoords && (
                                 <strong className="font-mono tabular-nums text-slate-900 dark:text-white shrink-0">
-                                  · À {formatDistanceKm(calculateDistanceKm(userGpsCoords, evt.coords))}
+                                  · {tr('À', 'At', 'على بُعد')} {formatDistanceKm(calculateDistanceKm(userGpsCoords, evt.coords))}
                                 </strong>
                               )}
                             </span>
@@ -597,13 +627,17 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                                 className="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold flex items-center gap-1 shrink-0 transition"
                               >
                                 <Navigation className="w-3 h-3" />
-                                <span>Carte</span>
+                                <span>{tr('Carte', 'Map', 'الخريطة')}</span>
                               </button>
                             )}
                           </>
                         ) : (
                           <span className="text-slate-500 dark:text-slate-400 italic">
-                            Localisation GPS communiquée après réservation
+                            {tr(
+                              'Localisation GPS communiquée après réservation',
+                              'GPS location shared after booking',
+                              'يتم إرسال موقع GPS بعد الحجز'
+                            )}
                           </span>
                         )}
                       </div>
@@ -619,7 +653,7 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                         className="col-span-2 min-h-[44px] py-2 px-2 bg-stone-100 dark:bg-slate-900 border border-stone-200 dark:border-white/10 hover:border-amber-500/40 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap"
                       >
                         <Eye className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                        <span>Détails</span>
+                        <span>{tr('Détails', 'Details', 'التفاصيل')}</span>
                       </button>
 
                       <button
@@ -633,18 +667,23 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                         <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                         <span>
                           {typeof spotsRemaining === 'number' && spotsRemaining <= 0
-                            ? 'Complet'
+                            ? tr('Complet', 'Full', 'مكتمل')
                             : typeof spotsRemaining === 'number' && spotsRemaining <= 5
-                            ? `Panier (${spotsRemaining} pl.)`
-                            : 'Ajouter Panier'}
+                            ? tr(
+                                `Panier (${spotsRemaining} pl.)`,
+                                `Cart (${spotsRemaining} left)`,
+                                `السلة (${spotsRemaining} متبقية)`
+                              )
+                            : tr('Ajouter Panier', 'Add to Cart', 'أضف للسلة')}
                         </span>
-                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                        <ArrowUpRight className="w-3.5 h-3.5 shrink-0 rtl:-scale-x-100" />
                       </button>
                     </div>
 
                     {(() => {
-                      const ecoChallenge = getEcoChallengeByEventId(evt.id);
-                      if (!ecoChallenge || !onOpenEcoChallenge) return null;
+                      const rawChallenge = getEcoChallengeByEventId(evt.id);
+                      if (!rawChallenge || !onOpenEcoChallenge) return null;
+                      const ecoChallenge = localizeEcoChallenge(rawChallenge, lang);
                       const isDone = ecoChallenges.some((c) => c.eventId === evt.id);
 
                       return (
@@ -661,20 +700,20 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                             <span className="text-sm shrink-0">{ecoChallenge.badge.icon}</span>
                             <span className="truncate">
                               {isDone
-                                ? `Badge : ${ecoChallenge.badge.name}`
-                                : `Défi Zéro Déchet · ${ecoChallenge.badge.name}`}
+                                ? `${tr('Badge :', 'Badge:', 'الشارة:')} ${ecoChallenge.badge.name}`
+                                : `${tr('Défi Zéro Déchet ·', 'Zero-Waste Challenge ·', 'تحدي صفر نفايات ·')} ${ecoChallenge.badge.name}`}
                             </span>
                           </span>
                           <span className="flex items-center gap-1 text-[11px] font-mono shrink-0 tabular-nums font-bold">
                             {isDone ? (
                               <>
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>Validé</span>
+                                <span>{tr('Validé', 'Verified', 'معتمد')}</span>
                               </>
                             ) : (
                               <>
                                 <Leaf className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>+{ecoChallenge.ecoPoints} pts</span>
+                                <span>+{ecoChallenge.ecoPoints} {tr('pts', 'pts', 'نقطة')}</span>
                               </>
                             )}
                           </span>

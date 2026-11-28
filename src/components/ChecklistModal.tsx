@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, CheckSquare, Square, Plus, ShieldCheck, Backpack } from 'lucide-react';
+import { X, CheckSquare, Square, Plus, Backpack } from 'lucide-react';
 import { BIVOUAC_CHECKLIST_ITEMS } from '../data/mockData';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ChecklistModalProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface ChecklistModalProps {
 }
 
 export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose }) => {
+  const { tr } = useLanguage();
   const [items, setItems] = useState<Array<{ id: string; title: string; category: string; essential: boolean; checked: boolean }>>(
     BIVOUAC_CHECKLIST_ITEMS.map((item, index) => ({
       ...item,
@@ -18,6 +20,22 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
   const [filter, setFilter] = useState<string>('all');
 
   if (!isOpen) return null;
+
+  const localizeCategory = (cat: string) => {
+    const map: Record<string, [string, string, string]> = {
+      Couchage: ['Couchage', 'Sleeping', 'النوم'],
+      Hydratation: ['Hydratation', 'Hydration', 'الترطيب'],
+      Sécurité: ['Sécurité', 'Safety', 'السلامة'],
+      Orientation: ['Orientation', 'Navigation', 'الملاحة'],
+      Éclairage: ['Éclairage', 'Lighting', 'الإضاءة'],
+      Vêtements: ['Vêtements', 'Clothing', 'الملابس'],
+      Santé: ['Santé', 'Health', 'الصحة'],
+      Bivouac: ['Bivouac', 'Bivouac', 'التخييم'],
+      Personnel: ['Personnel', 'Personal', 'شخصي'],
+    };
+    const found = map[cat];
+    return found ? tr(found[0], found[1], found[2]) : cat;
+  };
 
   const toggleCheck = (id: string) => {
     setItems((prev) =>
@@ -62,13 +80,16 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
             </div>
             <div>
               <span className="text-[10px] text-amber-600 dark:text-amber-500 font-bold uppercase tracking-wider block">
-                PRÉPARATION FORÊT GABON
+                {tr('PRÉPARATION FORÊT GABON', 'GABON FOREST PREP', 'تجهيزات غابات الغابون')}
               </span>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">Checklist Bivouac Équatorial</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                {tr('Checklist Bivouac Équatorial', 'Equatorial Bivouac Checklist', 'قائمة معدات التخييم الاستوائي')}
+              </h3>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-8 h-8 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -78,9 +99,11 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
         {/* Progress Card */}
         <div className="bg-stone-50 dark:bg-slate-900/80 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-2">
           <div className="flex justify-between items-center text-xs">
-            <span className="text-slate-700 dark:text-slate-300 font-semibold">État de préparation de votre sac :</span>
+            <span className="text-slate-700 dark:text-slate-300 font-semibold">
+              {tr('État de préparation de votre sac :', 'Pack readiness:', 'جاهزية حقيبتك:')}
+            </span>
             <span className="font-extrabold text-amber-700 dark:text-amber-400">
-              {checkedCount} / {items.length} équipés ({progressPercent}%)
+              {checkedCount} / {items.length} {tr('équipés', 'packed', 'جاهز')} ({progressPercent}%)
             </span>
           </div>
           <div className="w-full h-2 bg-stone-200 dark:bg-slate-950 rounded-full overflow-hidden">
@@ -99,7 +122,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
               filter === 'all' ? 'bg-white dark:bg-white/10 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Tous ({items.length})
+            {tr('Tous', 'All', 'الكل')} ({items.length})
           </button>
           <button
             onClick={() => setFilter('essential')}
@@ -107,7 +130,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
               filter === 'essential' ? 'bg-amber-100 dark:bg-amber-600/30 text-amber-800 dark:text-amber-300' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Vitaux
+            {tr('Vitaux', 'Essential', 'أساسي')}
           </button>
           <button
             onClick={() => setFilter('completed')}
@@ -115,7 +138,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
               filter === 'completed' ? 'bg-emerald-100 dark:bg-emerald-600/30 text-emerald-800 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            Prêts ({checkedCount})
+            {tr('Prêts', 'Ready', 'جاهز')} ({checkedCount})
           </button>
         </div>
 
@@ -142,7 +165,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
                 </span>
               </div>
               <span className="text-[9px] px-2 py-0.5 rounded bg-stone-200/70 dark:bg-white/5 text-slate-600 dark:text-slate-400 flex-shrink-0">
-                {item.category}
+                {localizeCategory(item.category)}
               </span>
             </div>
           ))}
@@ -152,7 +175,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
         <form onSubmit={handleAddItem} className="flex gap-2">
           <input
             type="text"
-            placeholder="Ajouter un équipement personnel..."
+            placeholder={tr('Ajouter un équipement personnel...', 'Add personal gear item...', 'أضف غرضاً شخصياً...')}
             value={newItemText}
             onChange={(e) => setNewItemText(e.target.value)}
             className="flex-1 bg-stone-50 dark:bg-slate-950 border border-stone-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
@@ -161,7 +184,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
             type="submit"
             className="px-3 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 rounded-xl text-xs font-bold transition flex items-center gap-1"
           >
-            <Plus className="w-3.5 h-3.5" /> Ajouter
+            <Plus className="w-3.5 h-3.5" /> {tr('Ajouter', 'Add', 'إضافة')}
           </button>
         </form>
 
@@ -169,7 +192,7 @@ export const ChecklistModal: React.FC<ChecklistModalProps> = ({ isOpen, onClose 
           onClick={onClose}
           className="w-full py-2.5 bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 border border-stone-200 dark:border-transparent text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs transition"
         >
-          Valider ma checklist
+          {tr('Valider ma checklist', 'Confirm checklist', 'تأكيد القائمة')}
         </button>
 
       </div>

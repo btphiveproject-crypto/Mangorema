@@ -101,9 +101,54 @@ export interface ExpeditionPhoto {
   isFavorite: boolean;
 }
 
+export type AccountType = 'PARTICULIER' | 'COMMERCE' | 'PROFESSION_GUIDE';
+
+export type VerificationStatus =
+  | 'UNVERIFIED'
+  | 'PHONE_VERIFIED'
+  | 'PENDING_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED';
+
+export type IdentityDocumentType =
+  | 'CNI_GABON'
+  | 'PASSEPORT'
+  | 'PERMIS_CONDUIRE'
+  | 'CARTE_SEJOUR'
+  | 'BADGE_ANPN';
+
+export interface IdentityVerification {
+  id: string;
+  userId: string;
+  applicantName: string;
+  applicantEmail?: string;
+  documentType: IdentityDocumentType;
+  documentNumber: string;
+  fullNameOnId: string;
+  birthDate: string;
+  nationality: string;
+  phoneNumber: string;
+  phoneVerified: boolean;
+  phoneVerifiedAtLabel?: string;
+  frontPhotoUrl?: string;
+  frontStoragePath?: string;
+  backPhotoUrl?: string;
+  backStoragePath?: string;
+  selfiePhotoUrl?: string;
+  selfieStoragePath?: string;
+  status: 'PENDING_REVIEW' | 'VERIFIED' | 'REJECTED';
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAtLabel?: string;
+  submittedAtLabel: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
 export interface UserProfile {
   name: string;
   role: string;
+  accountType?: AccountType;
   phone: string;
   avatar: string;
   totalKm: number;
@@ -121,6 +166,9 @@ export interface UserProfile {
   homeCity?: string;
   favoritePark?: string;
   publicDiscoverable?: boolean;
+  phoneVerified?: boolean;
+  identityVerified?: boolean;
+  verificationStatus?: VerificationStatus;
 }
 
 export interface ExpertGuide {
@@ -175,6 +223,9 @@ export interface RentalItem {
   image: string;
   specs: string[];
   conditionChecklist: string[];
+  storeId?: string;
+  storeOwnerId?: string;
+  likesCount?: number;
 }
 
 export interface RentalBooking {
@@ -447,11 +498,15 @@ export interface StoreProduct {
   deliveryOptions: ('RETRAIT' | 'LIVRAISON')[];
   pickupLocation: string;
   weightOrSize: string;
+  image?: string;
   isOfficialMerch?: boolean;
   badgeText?: string;
   gradientTheme: string;
   iconName: string;
   rating: number;
+  storeId?: string;
+  storeOwnerId?: string;
+  likesCount?: number;
 }
 
 export type CartItemKind = 'activity' | 'rental' | 'product' | 'shuttle';
@@ -477,6 +532,9 @@ export interface UnifiedCartItem {
     tentIncluded?: boolean;
     guideIncluded?: boolean;
     mealPackIncluded?: boolean;
+    offerId?: string;
+    originalUnitPrice?: number;
+    offerDiscountPercent?: number;
   };
 }
 
@@ -565,6 +623,7 @@ export interface MarketplaceOrder {
 }
 
 export type VendorListingKind = 'activity' | 'product' | 'rental';
+export type VendorListingModerationStatus = 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
 
 export interface VendorListing {
   id: string;
@@ -588,7 +647,15 @@ export interface VendorListing {
   depositAmount?: number;
   stockOrCapacity: number;
   description: string;
+  specs?: string[];
+  imageUrl?: string;
+  imageStoragePath?: string;
   status: 'ACTIVE' | 'PAUSED';
+  moderationStatus?: VendorListingModerationStatus;
+  moderationReason?: string;
+  moderatedBy?: string;
+  moderatedAtLabel?: string;
+  likesCount?: number;
   createdAtLabel: string;
   createdAtMs?: number;
 }
@@ -670,6 +737,7 @@ export interface BusinessSettlementSettings {
 export interface PublicExplorerProfile {
   uid: string;
   displayName: string;
+  accountType?: AccountType;
   role?: string;
   bio?: string;
   homeCity?: string;
@@ -678,6 +746,8 @@ export interface PublicExplorerProfile {
   ecoPoints: number;
   contributionsCount: number;
   isDiscoverable: boolean;
+  identityVerified?: boolean;
+  verificationStatus?: VerificationStatus;
   createdAtMs?: number;
   updatedAtMs?: number;
 }
@@ -761,3 +831,67 @@ export interface DirectChatMessage {
   createdAtLabel: string;
   createdAtMs?: number;
 }
+
+export type StoreVisitSource = 'STOREFRONT' | 'PRODUCT' | 'RENTAL';
+
+export interface StoreVisit {
+  id: string;
+  storeId: string;
+  storeName: string;
+  storeOwnerId: string;
+  visitorUid: string;
+  visitorName: string;
+  visitorAvatar?: string;
+  dayKey: string;
+  visitCount: number;
+  lastSource: StoreVisitSource;
+  lastItemTitle?: string;
+  visitedAtLabel: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface ListingLike {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  listingKind: VendorListingKind;
+  listingPrice: number;
+  listingImageUrl?: string;
+  storeId?: string;
+  storeName?: string;
+  storeOwnerId: string;
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+  likedAtLabel: string;
+  createdAtMs?: number;
+}
+
+export type StoreOfferStatus = 'ACTIVE' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+
+export interface StoreOffer {
+  id: string;
+  storeId?: string;
+  storeName: string;
+  storeOwnerId: string;
+  recipientUserId: string;
+  recipientName: string;
+  recipientAvatar?: string;
+  listingId: string;
+  listingTitle: string;
+  listingKind: 'product' | 'rental';
+  listingImageUrl?: string;
+  originalPrice: number;
+  offerPrice: number;
+  discountPercent: number;
+  message: string;
+  status: StoreOfferStatus;
+  validDays: number;
+  expiresAtMs: number;
+  expiresAtLabel: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+

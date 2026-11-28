@@ -5,8 +5,9 @@
 
 import React, { useState } from 'react';
 import { ExpertGuide, Booking } from '../types';
-import { X, Calendar, UserCheck, ShieldCheck, Star, MapPin, Check, Phone, MessageSquare, AlertCircle } from 'lucide-react';
+import { X, Star, Check, AlertCircle } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ExpertBookingModalProps {
   expert: ExpertGuide | null;
@@ -21,6 +22,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
   onClose,
   onBookingConfirmed,
 }) => {
+  const { locale, tr } = useLanguage();
   const [selectedDate, setSelectedDate] = useState('2026-11-21');
   const [durationDays, setDurationDays] = useState(1);
   const [selectedPark, setSelectedPark] = useState(expert?.parks[0] || 'Parc National de la Mondah');
@@ -42,7 +44,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
     const newBooking: Booking = {
       id: `bk-guide-${Date.now()}`,
       refNumber: ref,
-      eventTitle: `Guide Privé : ${expert.name} (${expert.title})`,
+      eventTitle: `${tr('Guide Privé', 'Private Guide', 'مرشد خاص')} : ${expert.name} (${expert.title})`,
       eventDate: selectedDate,
       location: selectedPark,
       shuttleIncluded: false,
@@ -51,7 +53,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
       totalAmount,
       paymentMethod,
       payerPhone: phone,
-      timestamp: new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toLocaleDateString(locale, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
       status: 'CONFIRMED',
       qrCodeSeed: `MANGOREMA-EXPERT:${ref}:${expert.id}:${totalAmount}`,
     };
@@ -76,13 +78,16 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             <CategoryIcon category="guides" size="sm" />
             <div>
               <span className="text-[10px] text-amber-700 dark:text-amber-500 font-bold uppercase tracking-wider block">
-                ANNUAIRE DES EXPERTS CERTIFIÉS ANPN
+                {tr('ANNUAIRE DES EXPERTS CERTIFIÉS ANPN', 'ANPN CERTIFIED EXPERTS DIRECTORY', 'دليل الخبراء المعتمدين من ANPN')}
               </span>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">Réserver un Guide Professionnel</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                {tr('Réserver un Guide Professionnel', 'Book a Professional Guide', 'حجز مرشد محترف')}
+              </h3>
             </div>
           </div>
           <button
             onClick={handleClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-8 h-8 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -95,28 +100,38 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
               ✓
             </div>
             <div>
-              <span className="text-xs text-amber-700 dark:text-amber-400 font-mono font-bold block">RÉFÉRENCE : {confirmedRef}</span>
-              <h4 className="font-serif-display text-xl text-slate-900 dark:text-white font-bold mt-1">Réservation Transmise avec Succès !</h4>
+              <span className="text-xs text-amber-700 dark:text-amber-400 font-mono font-bold block">
+                {tr('RÉFÉRENCE', 'REFERENCE', 'المرجع')} : {confirmedRef}
+              </span>
+              <h4 className="font-serif-display text-xl text-slate-900 dark:text-white font-bold mt-1">
+                {tr('Réservation Transmise avec Succès !', 'Booking Submitted Successfully!', 'تم إرسال الحجز بنجاح!')}
+              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 max-w-sm mx-auto leading-relaxed">
-                Votre demande avec <strong>{expert.name}</strong> a été enregistrée. Le guide et le PC Sécurité ANPN ont reçu votre fiche d'expédition.
+                {tr(
+                  <>Votre demande avec <strong>{expert.name}</strong> a été enregistrée. Le guide et le PC Sécurité ANPN ont reçu votre fiche d'expédition.</>,
+                  <>Your request with <strong>{expert.name}</strong> has been registered. The guide and ANPN Safety Control have received your expedition sheet.</>,
+                  <>تم تسجيل طلبك مع <strong>{expert.name}</strong>. تلقى المرشد ومركز السلامة ANPN بطاقة رحلتك.</>
+                )}
               </p>
             </div>
 
-            <div className="bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 max-w-sm mx-auto text-left text-xs space-y-1.5">
+            <div className="bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 max-w-sm mx-auto text-start text-xs space-y-1.5">
               <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>Date & Lieu :</span>
+                <span>{tr('Date & Lieu :', 'Date & Location:', 'التاريخ والمكان:')}</span>
                 <strong className="text-slate-900 dark:text-white">{selectedDate} ({selectedPark})</strong>
               </div>
               <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>Durée & Groupe :</span>
-                <strong className="text-slate-900 dark:text-white">{durationDays} jour(s) · {groupSize} randonneur(s)</strong>
+                <span>{tr('Durée & Groupe :', 'Duration & Group:', 'المدة والمجموعة:')}</span>
+                <strong className="text-slate-900 dark:text-white">
+                  {durationDays} {tr('jour(s)', durationDays > 1 ? 'days' : 'day', 'يوم/أيام')} · {groupSize} {tr('randonneur(s)', groupSize > 1 ? 'hikers' : 'hiker', 'متجول(ين)')}
+                </strong>
               </div>
               <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>Total convenu :</span>
-                <strong className="text-amber-700 dark:text-amber-400 font-mono">{totalAmount.toLocaleString('fr-FR')} FCFA</strong>
+                <span>{tr('Total convenu :', 'Agreed total:', 'المجموع المتفق عليه:')}</span>
+                <strong className="text-amber-700 dark:text-amber-400 font-mono">{totalAmount.toLocaleString(locale)} FCFA</strong>
               </div>
               <div className="flex justify-between text-slate-600 dark:text-slate-300 pt-1 border-t border-stone-200 dark:border-white/5">
-                <span>Agrément officiel :</span>
+                <span>{tr('Agrément officiel :', 'Official license:', 'الاعتماد الرسمي:')}</span>
                 <strong className="text-emerald-700 dark:text-emerald-400">{expert.anpnLicense}</strong>
               </div>
             </div>
@@ -125,7 +140,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
               onClick={handleClose}
               className="px-6 py-2.5 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow-lg transition active:scale-95"
             >
-              Fermer & Voir dans mes billets
+              {tr('Fermer & Voir dans mes billets', 'Close & View in my passes', 'إغلاق وعرض في تذاكري')}
             </button>
           </div>
         ) : (
@@ -140,7 +155,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{expert.name}</h4>
-                  <span className="w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] flex items-center justify-center font-bold" title="Vérifié ANPN">
+                  <span className="w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] flex items-center justify-center font-bold" title={tr('Vérifié ANPN', 'ANPN Verified', 'معتمد من ANPN')}>
                     ✓
                   </span>
                 </div>
@@ -153,11 +168,11 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                   <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">{expert.anpnLicense}</span>
                 </div>
               </div>
-              <div className="text-right shrink-0">
+              <div className="text-end shrink-0">
                 <span className="text-sm font-black text-amber-700 dark:text-amber-400 block font-mono">
-                  {expert.dayRate.toLocaleString('fr-FR')} F
+                  {expert.dayRate.toLocaleString(locale)} F
                 </span>
-                <span className="text-[9px] text-slate-500 dark:text-slate-400 block">/ jour</span>
+                <span className="text-[9px] text-slate-500 dark:text-slate-400 block">{tr('/ jour', '/ day', '/ يوم')}</span>
               </div>
             </div>
 
@@ -171,7 +186,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Date de départ :
+                  {tr('Date de départ :', 'Departure date:', 'تاريخ الانطلاق:')}
                 </label>
                 <input
                   type="date"
@@ -184,23 +199,23 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
 
               <div>
                 <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Durée de l'expédition :
+                  {tr("Durée de l'expédition :", 'Expedition duration:', 'مدة الرحلة:')}
                 </label>
                 <select
                   value={durationDays}
                   onChange={(e) => setDurationDays(Number(e.target.value))}
                   className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                 >
-                  <option value={1}>1 Journée (Randonnée)</option>
-                  <option value={2}>2 Jours / 1 Nuit (Bivouac)</option>
-                  <option value={3}>3 Jours (Immersion Forêt)</option>
-                  <option value={5}>5 Jours (Grande Expédition)</option>
+                  <option value={1}>{tr('1 Journée (Randonnée)', '1 Day (Hike)', 'يوم واحد (مشي)')}</option>
+                  <option value={2}>{tr('2 Jours / 1 Nuit (Bivouac)', '2 Days / 1 Night (Bivouac)', 'يومان / ليلة واحدة (تخييم)')}</option>
+                  <option value={3}>{tr('3 Jours (Immersion Forêt)', '3 Days (Forest Immersion)', '3 أيام (انغماس في الغابة)')}</option>
+                  <option value={5}>{tr('5 Jours (Grande Expédition)', '5 Days (Grand Expedition)', '5 أيام (رحلة كبرى)')}</option>
                 </select>
               </div>
 
               <div>
                 <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Parc National visé :
+                  {tr('Parc National visé :', 'Target National Park:', 'المنتزه الوطني المستهدف:')}
                 </label>
                 <select
                   value={selectedPark}
@@ -215,7 +230,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
 
               <div>
                 <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                  Taille du groupe :
+                  {tr('Taille du groupe :', 'Group size:', 'حجم المجموعة:')}
                 </label>
                 <input
                   type="number"
@@ -231,7 +246,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
 
             <div>
               <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                Numéro de contact (WhatsApp / SMS) :
+                {tr('Numéro de contact (WhatsApp / SMS) :', 'Contact number (WhatsApp / SMS):', 'رقم التواصل (واتساب / SMS):')}
               </label>
               <input
                 type="tel"
@@ -245,13 +260,17 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
 
             <div>
               <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1">
-                Besoins spécifiques & Thématiques (Optionnel) :
+                {tr('Besoins spécifiques & Thématiques (Optionnel) :', 'Specific needs & Themes (Optional):', 'احتياجات خاصة ومواضيع (اختياري):')}
               </label>
               <textarea
                 value={specialNotes}
                 onChange={(e) => setSpecialNotes(e.target.value)}
                 rows={2}
-                placeholder="Ex: Passionnés d'orchidées, matériel photo lourd à transporter, enfants dans le groupe..."
+                placeholder={tr(
+                  "Ex: Passionnés d'orchidées, matériel photo lourd à transporter, enfants dans le groupe...",
+                  'E.g.: Orchid enthusiasts, heavy camera gear to carry, children in the group...',
+                  'مثال: شغوفون بالأوركيد، معدات تصوير ثقيلة، أطفال في المجموعة...'
+                )}
                 className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl p-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 leading-relaxed"
               />
             </div>
@@ -259,7 +278,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             {/* Payment method */}
             <div>
               <label className="text-[11px] text-slate-700 dark:text-slate-300 font-semibold block mb-1.5">
-                Règlement des honoraires du guide :
+                {tr('Règlement des honoraires du guide :', 'Guide fee payment:', 'دفع أتعاب المرشد:')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
@@ -298,7 +317,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
               </div>
               {paymentMethod === 'GHETTOPAY' && (
                 <p className="text-[10px] text-emerald-700 dark:text-emerald-300 mt-1.5">
-                  Wallet FCFA via{' '}
+                  {tr('Wallet FCFA via', 'FCFA Wallet via', 'محفظة FCFA عبر')}{' '}
                   <a
                     href="https://www.ghettopay.com/"
                     target="_blank"
@@ -307,7 +326,7 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                   >
                     ghettopay.com
                   </a>{' '}
-                  · Règlement direct in-app.
+                  · {tr('Règlement direct in-app.', 'Direct in-app payment.', 'دفع مباشر داخل التطبيق.')}
                 </p>
               )}
             </div>
@@ -315,13 +334,19 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             {/* Summary & Price */}
             <div className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-2xl p-3 flex items-center justify-between">
               <div>
-                <span className="text-[10px] text-slate-600 dark:text-slate-400 block">Total Honoraires ({durationDays} jour{durationDays > 1 ? 's' : ''}) :</span>
+                <span className="text-[10px] text-slate-600 dark:text-slate-400 block">
+                  {tr(
+                    `Total Honoraires (${durationDays} jour${durationDays > 1 ? 's' : ''}) :`,
+                    `Total Fees (${durationDays} day${durationDays > 1 ? 's' : ''}):`,
+                    `إجمالي الأتعاب (${durationDays} يوم):`
+                  )}
+                </span>
                 <strong className="text-base text-amber-700 dark:text-amber-400 font-mono">
-                  {totalAmount.toLocaleString('fr-FR')} FCFA
+                  {totalAmount.toLocaleString(locale)} FCFA
                 </strong>
               </div>
               <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 rounded-full">
-                ✓ Barème Officiel ANPN
+                ✓ {tr('Barème Officiel ANPN', 'Official ANPN Rate', 'التعريفة الرسمية ANPN')}
               </span>
             </div>
 
@@ -332,14 +357,14 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                 onClick={handleClose}
                 className="flex-1 py-3 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 font-bold rounded-xl text-xs transition"
               >
-                Annuler
+                {tr('Annuler', 'Cancel', 'إلغاء')}
               </button>
               <button
                 type="submit"
                 className="flex-1 py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-1.5 active:scale-95 transition"
               >
                 <Check className="w-4 h-4" />
-                <span>Confirmer la Réservation</span>
+                <span>{tr('Confirmer la Réservation', 'Confirm Booking', 'تأكيد الحجز')}</span>
               </button>
             </div>
           </form>

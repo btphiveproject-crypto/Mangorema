@@ -44,6 +44,12 @@ import { ChatRecipientTarget } from '../PrivateChatSection';
 import { MediaCaptureBox } from '../MediaCaptureBox';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { useLanguage } from '../../contexts/LanguageContext';
+import {
+  localizeGabonLandscape,
+  localizeGabonSite,
+  localizePhoto,
+  localizeReview,
+} from '../../i18n/catalogTranslations';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 
 type GalleryCollectionFilter = 'all' | 'landscapes' | 'expeditions' | 'community' | 'favorites';
@@ -118,8 +124,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
   onUpgradeAdFree,
   onNavigateTab,
 }) => {
-  const { lang, isRTL, t } = useLanguage();
-  const numberLocale = lang === 'en' ? 'en-US' : lang === 'ar' ? 'ar-EG' : 'fr-FR';
+  const { lang, isRTL, locale, t, tr } = useLanguage();
 
   const [collection, setCollection] = useState<GalleryCollectionFilter>('all');
   const [selectedSiteId, setSelectedSiteId] = useState<string>('all');
@@ -150,7 +155,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
     for (const c of siteContributions) {
       const safeUrl = sanitizeImageUrl(c.photoUrl, { allowDataImage: true });
       if (!safeUrl) continue;
-      const site = resolveGabonSiteByParkNameOrId(c.parkId || c.parkName);
+      const site = localizeGabonSite(resolveGabonSiteByParkNameOrId(c.parkId || c.parkName), lang);
       items.push({
         id: `contrib-${c.id}`,
         source: 'community',
@@ -158,9 +163,9 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         title: c.title,
         caption: c.description,
         parkId: site.id,
-        parkName: c.parkName || site.shortName,
+        parkName: site.shortName || c.parkName,
         date: c.createdAtMs
-          ? new Date(c.createdAtMs).toLocaleDateString(numberLocale, {
+          ? new Date(c.createdAtMs).toLocaleDateString(locale, {
               day: '2-digit',
               month: 'short',
               year: 'numeric',
@@ -173,10 +178,11 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
     }
 
     // 2. Expedition Photos (local + added)
-    for (const p of photos) {
+    for (const rawPhoto of photos) {
+      const p = localizePhoto(rawPhoto, lang);
       const safeUrl = sanitizeImageUrl(p.url, { allowDataImage: true });
       if (!safeUrl) continue;
-      const site = resolveGabonSiteByParkNameOrId(p.parkName);
+      const site = localizeGabonSite(resolveGabonSiteByParkNameOrId(rawPhoto.parkName), lang);
       items.push({
         id: `exp-${p.id}`,
         source: 'expedition',
@@ -184,7 +190,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         title: p.title,
         caption: p.caption,
         parkId: site.id,
-        parkName: p.parkName || site.shortName,
+        parkName: site.shortName || p.parkName,
         date: p.date,
         authorName: p.expeditionName || userProfile.name,
         expeditionPhotoId: p.id,
@@ -193,10 +199,11 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
     }
 
     // 3. Official Gabon Landscapes
-    for (const l of GABON_LANDSCAPES) {
+    for (const rawLandscape of GABON_LANDSCAPES) {
+      const l = localizeGabonLandscape(rawLandscape, lang);
       const safeUrl = sanitizeImageUrl(l.image, { allowDataImage: true });
       if (!safeUrl) continue;
-      const site = resolveGabonSiteByParkNameOrId(l.id);
+      const site = localizeGabonSite(resolveGabonSiteByParkNameOrId(l.id), lang);
       items.push({
         id: `landscape-${l.id}`,
         source: 'landscape',
@@ -205,16 +212,17 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         caption: l.alt,
         parkId: site.id,
         parkName: l.province,
-        date: 'Gabon · ANPN',
+        date: tr('Gabon · ANPN', 'Gabon · ANPN', 'الغابون · ANPN'),
         landscapeId: l.id,
       });
     }
 
     // 4. Reviews containing photos
-    for (const r of reviews) {
+    for (const rawReview of reviews) {
+      const r = localizeReview(rawReview, lang);
       const safeUrl = sanitizeImageUrl(r.photoUrl, { allowDataImage: true });
       if (!safeUrl) continue;
-      const site = resolveGabonSiteByParkNameOrId(r.eventId);
+      const site = localizeGabonSite(resolveGabonSiteByParkNameOrId(r.eventId), lang);
       items.push({
         id: `review-${r.id}`,
         source: 'review',
@@ -224,7 +232,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         parkId: site.id,
         parkName: site.shortName,
         date: r.createdAtMs
-          ? new Date(r.createdAtMs).toLocaleDateString(numberLocale, {
+          ? new Date(r.createdAtMs).toLocaleDateString(locale, {
               day: '2-digit',
               month: 'short',
               year: 'numeric',
@@ -237,7 +245,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
     }
 
     return items;
-  }, [siteContributions, photos, reviews, favoritePhotoIds, userProfile.name, numberLocale]);
+  }, [siteContributions, photos, reviews, favoritePhotoIds, userProfile.name, locale, lang, tr]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -336,7 +344,8 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
       return;
     }
 
-    const site = resolveGabonSiteByParkNameOrId(draftSiteId);
+    const rawSite = resolveGabonSiteByParkNameOrId(draftSiteId);
+    const localizedSite = localizeGabonSite(rawSite, lang);
 
     if (uploadDestination === 'site') {
       if (!authUser || !onPublishSiteContribution) {
@@ -347,11 +356,11 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
       setUploadProgress(5);
       try {
         await onPublishSiteContribution({
-          parkId: site.id,
-          parkName: site.name,
+          parkId: rawSite.id,
+          parkName: rawSite.name,
           contributionType: 'PHOTO',
           title: draftTitle.trim(),
-          description: draftCaption.trim() || site.highlights,
+          description: draftCaption.trim() || localizedSite.highlights,
           photoBlob: draftBlob,
           onUploadProgress: (pct) => setUploadProgress(pct),
         });
@@ -382,15 +391,15 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
       const newPhoto: ExpeditionPhoto = {
         id: `photo-gallery-${Date.now()}`,
         title: draftTitle.trim().slice(0, 120),
-        parkName: site.name,
+        parkName: rawSite.name,
         expeditionName: userProfile.name,
         url: safeDataUrl,
-        date: new Date().toLocaleDateString(numberLocale, {
+        date: new Date().toLocaleDateString(locale, {
           day: '2-digit',
           month: 'short',
           year: 'numeric',
         }),
-        caption: draftCaption.trim() || site.highlights,
+        caption: draftCaption.trim() || localizedSite.highlights,
         isFavorite: true,
       };
       onAddPersonalPhoto(newPhoto);
@@ -465,7 +474,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
             <div className="flex items-center gap-5 text-start">
               <div>
                 <span className="font-mono font-bold text-lg text-slate-900 dark:text-white block tabular-nums">
-                  {stats.total.toLocaleString(numberLocale)}
+                  {stats.total.toLocaleString(locale)}
                 </span>
                 <span className="text-[11px] text-slate-600 dark:text-slate-400">
                   {t.gallery.totalPhotosLabel}
@@ -587,7 +596,8 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
             >
               {t.gallery.allSitesOption}
             </button>
-            {GABON_SITES_CATALOG.map((site) => {
+            {GABON_SITES_CATALOG.map((rawSite) => {
+              const site = localizeGabonSite(rawSite, lang);
               const isSelected = selectedSiteId === site.id;
               return (
                 <button
@@ -869,7 +879,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
                                 e.stopPropagation();
                                 onStartPrivateChat({
                                   uid: item.authorId!,
-                                  displayName: item.authorName || 'Explorateur',
+                                  displayName: item.authorName || tr('Explorateur', 'Explorer', 'مستكشف'),
                                   avatarUrl: item.authorAvatar,
                                   subtitle: item.parkName,
                                 });
@@ -1046,7 +1056,7 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
                       setLightboxIndex(null);
                       onStartPrivateChat({
                         uid: activeLightboxItem.authorId!,
-                        displayName: activeLightboxItem.authorName || 'Explorateur',
+                        displayName: activeLightboxItem.authorName || tr('Explorateur', 'Explorer', 'مستكشف'),
                         avatarUrl: activeLightboxItem.authorAvatar,
                         subtitle: activeLightboxItem.parkName,
                       });
@@ -1178,11 +1188,14 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
                     onChange={(e) => setDraftSiteId(e.target.value)}
                     className="w-full min-h-[40px] px-3 py-2 glass-surface border border-white/60 dark:border-white/15 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 text-start"
                   >
-                    {GABON_SITES_CATALOG.map((site) => (
-                      <option key={site.id} value={site.id}>
-                        {site.name}
-                      </option>
-                    ))}
+                    {GABON_SITES_CATALOG.map((rawSite) => {
+                      const site = localizeGabonSite(rawSite, lang);
+                      return (
+                        <option key={site.id} value={site.id}>
+                          {site.name}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
               </div>

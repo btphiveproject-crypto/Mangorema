@@ -29,7 +29,7 @@ import {
 import { useLanguage } from '../contexts/LanguageContext';
 
 export const WeatherWidget: React.FC = () => {
-  const { lang, t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   const [selectedZone, setSelectedZone] = useState<WeatherZone>(KEY_WEATHER_ZONES[0]);
   const [weatherByZone, setWeatherByZone] = useState<Record<string, ZoneWeatherData>>(() =>
     getAllCachedParksWeather()
@@ -277,7 +277,7 @@ export const WeatherWidget: React.FC = () => {
                 onClick={() => setShowMobileForecast((v) => !v)}
                 className="sm:hidden shrink-0 px-2.5 py-1 rounded-lg glass-surface text-[10.5px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1"
               >
-                <span>4j</span>
+                <span>{tr('4j', '4d', '4 أيام')}</span>
                 <ChevronDown
                   className={`w-3 h-3 transition-transform ${showMobileForecast ? 'rotate-180' : ''}`}
                 />

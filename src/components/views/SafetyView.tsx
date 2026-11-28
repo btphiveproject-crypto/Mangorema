@@ -5,6 +5,7 @@ import { SearchGroundingPanel } from '../GroundingPanels';
 import { WildlifeAlertsPanel } from '../WildlifeAlertsPanel';
 import { ShieldAlert, AlertTriangle, PhoneCall, Radio, CheckCircle, Info } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { localizeIncident } from '../../i18n/catalogTranslations';
 
 interface SafetyViewProps {
   incidents: SafetyIncident[];
@@ -21,7 +22,7 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
   onNotifyBanner,
   onSyncNotificationsCount,
 }) => {
-  const { t } = useLanguage();
+  const { lang, t, tr } = useLanguage();
   return (
     <div className="space-y-4 sm:space-y-6 px-3.5 py-4 sm:p-6 pb-24 lg:pb-12">
       {/* Title */}
@@ -50,51 +51,60 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
             </h3>
 
             <div className="space-y-3">
-              {incidents.map((inc) => (
-                <div
-                  key={inc.id}
-                  className={`glass-card rounded-2xl p-4 border transition ${
-                    inc.severity === 'high'
-                      ? 'border-red-500/50'
-                      : inc.severity === 'medium'
-                      ? 'border-amber-500/45'
-                      : 'border-white/60 dark:border-white/12'
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`text-[10px] font-black uppercase tracking-wider shrink-0 ${
-                          inc.severity === 'high'
-                            ? 'text-red-600 dark:text-red-400'
-                            : inc.severity === 'medium'
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-emerald-700 dark:text-emerald-400'
-                        }`}
-                      >
-                        ● {inc.severity}
-                      </span>
-                      <span className="text-sm font-bold text-slate-900 dark:text-white truncate">{inc.title}</span>
+              {incidents.map((rawInc) => {
+                const inc = localizeIncident(rawInc, lang);
+                const severityLabel =
+                  inc.severity === 'high'
+                    ? tr('Élevé', 'High', 'عالي')
+                    : inc.severity === 'medium'
+                    ? tr('Moyen', 'Medium', 'متوسط')
+                    : tr('Faible', 'Low', 'منخفض');
+                return (
+                  <div
+                    key={inc.id}
+                    className={`glass-card rounded-2xl p-4 border transition ${
+                      inc.severity === 'high'
+                        ? 'border-red-500/50'
+                        : inc.severity === 'medium'
+                        ? 'border-amber-500/45'
+                        : 'border-white/60 dark:border-white/12'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                            inc.severity === 'high'
+                              ? 'text-red-600 dark:text-red-400'
+                              : inc.severity === 'medium'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          ● {severityLabel}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900 dark:text-white truncate">{inc.title}</span>
+                      </div>
+                      {inc.verifiedByANPN ? (
+                        <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1 shrink-0">
+                          <CheckCircle className="w-3.5 h-3.5" /> {t.safety.verifiedAnpn}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400 shrink-0">{t.safety.userReport}</span>
+                      )}
                     </div>
-                    {inc.verifiedByANPN ? (
-                      <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1 shrink-0">
-                        <CheckCircle className="w-3.5 h-3.5" /> {t.safety.verifiedAnpn}
+
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{inc.description}</p>
+
+                    <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400 pt-2.5 border-t border-stone-200 dark:border-white/5 mt-2.5">
+                      <span>{t.safety.reportedAt} {inc.reportedAt}</span>
+                      <span className="font-mono tabular-nums text-amber-700 dark:text-amber-500">
+                        [{inc.coords[0].toFixed(4)}, {inc.coords[1].toFixed(4)}]
                       </span>
-                    ) : (
-                      <span className="text-[11px] text-slate-600 dark:text-slate-400 shrink-0">{t.safety.userReport}</span>
-                    )}
+                    </div>
                   </div>
-
-                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">{inc.description}</p>
-
-                  <div className="flex justify-between items-center text-[11px] text-slate-500 dark:text-slate-400 pt-2.5 border-t border-stone-200 dark:border-white/5 mt-2.5">
-                    <span>{t.safety.reportedAt} {inc.reportedAt}</span>
-                    <span className="font-mono tabular-nums text-amber-700 dark:text-amber-500">
-                      [{inc.coords[0].toFixed(4)}, {inc.coords[1].toFixed(4)}]
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -128,7 +138,7 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
           <div className="space-y-2.5">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-200 flex items-center gap-2">
               <PhoneCall className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              Numéros d'Urgence Gabon (Gratuits)
+              {tr("Numéros d'Urgence Gabon (Gratuits)", 'Gabon Emergency Numbers (Free)', 'أرقام الطوارئ في الغابون (مجانية)')}
             </h3>
 
             <div className="grid grid-cols-2 gap-3 text-xs">
@@ -137,10 +147,14 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
                 className="min-h-[84px] p-3.5 rounded-2xl glass-card border border-white/60 dark:border-white/12 hover:border-red-500/55 flex flex-col justify-between transition"
               >
                 <div>
-                  <span className="text-[10px] text-red-600 dark:text-red-400 font-bold uppercase tracking-wider block">Écogardes</span>
+                  <span className="text-[10px] text-red-600 dark:text-red-400 font-bold uppercase tracking-wider block">
+                    {tr('Écogardes', 'Eco-Rangers', 'حراس البيئة')}
+                  </span>
                   <strong className="text-slate-900 dark:text-white text-xl font-mono tabular-nums">1404</strong>
                 </div>
-                <span className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">Ligne de garde ANPN</span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                  {tr('Ligne de garde ANPN', 'ANPN Duty Hotline', 'خط طوارئ ANPN')}
+                </span>
               </a>
 
               <a
@@ -148,10 +162,14 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
                 className="min-h-[84px] p-3.5 rounded-2xl glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 flex flex-col justify-between transition"
               >
                 <div>
-                  <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider block">SAMU Gabon</span>
+                  <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider block">
+                    {tr('SAMU Gabon', 'Gabon EMS', 'الإسعاف الغابوني')}
+                  </span>
                   <strong className="text-slate-900 dark:text-white text-xl font-mono tabular-nums">1300</strong>
                 </div>
-                <span className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">Urgences Médicales</span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
+                  {tr('Urgences Médicales', 'Medical Emergencies', 'الطوارئ الطبية')}
+                </span>
               </a>
             </div>
           </div>

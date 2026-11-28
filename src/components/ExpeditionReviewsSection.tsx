@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { sanitizeImageUrl, sanitizeStoredMediaUrl } from '../utils/urlSecurity';
+import { useLanguage } from '../contexts/LanguageContext';
+import { localizeEvent, localizePhoto, localizeReview } from '../i18n/catalogTranslations';
 
 interface ExpeditionReviewsSectionProps {
   events: ExpeditionEvent[];
@@ -75,6 +77,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
   onAddReview,
   onDeleteReview,
 }) => {
+  const { lang, tr } = useLanguage();
   const visibleEvents = useMemo(
     () => events.filter((e) => matchesPark(e, selectedPark)),
     [events, selectedPark]
@@ -100,7 +103,14 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
     if (comment.length < 3) {
       setFeedbackByEvent((prev) => ({
         ...prev,
-        [eventId]: { type: 'err', text: 'Veuillez saisir au moins 3 caractères pour votre avis.' },
+        [eventId]: {
+          type: 'err',
+          text: tr(
+            'Veuillez saisir au moins 3 caractères pour votre avis.',
+            'Please enter at least 3 characters for your review.',
+            'يرجى كتابة 3 أحرف على الأقل لتقييمك.'
+          ),
+        },
       }));
       return;
     }
@@ -110,7 +120,14 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
       if (photoUrl.length > 500) {
         setFeedbackByEvent((prev) => ({
           ...prev,
-          [eventId]: { type: 'err', text: 'Le lien photo ne doit pas dépasser 500 caractères.' },
+          [eventId]: {
+            type: 'err',
+            text: tr(
+              'Le lien photo ne doit pas dépasser 500 caractères.',
+              'The photo link must not exceed 500 characters.',
+              'يجب ألا يتجاوز رابط الصورة 500 حرف.'
+            ),
+          },
         }));
         return;
       }
@@ -118,7 +135,14 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
       if (!safePhotoUrl) {
         setFeedbackByEvent((prev) => ({
           ...prev,
-          [eventId]: { type: 'err', text: 'Veuillez saisir un lien image https:// valide.' },
+          [eventId]: {
+            type: 'err',
+            text: tr(
+              'Veuillez saisir un lien image https:// valide.',
+              'Please enter a valid https:// image link.',
+              'يرجى إدخال رابط صورة https:// صالح.'
+            ),
+          },
         }));
         return;
       }
@@ -144,10 +168,24 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
       setShowPhotoInputByEvent((prev) => ({ ...prev, [eventId]: false }));
       setFeedbackByEvent((prev) => ({
         ...prev,
-        [eventId]: { type: 'ok', text: 'Merci ! Votre avis a été synchronisé avec Firestore.' },
+        [eventId]: {
+          type: 'ok',
+          text: tr(
+            'Merci ! Votre avis a été synchronisé avec Firestore.',
+            'Thank you! Your review has been synced.',
+            'شكرًا لك! تمت مزامنة تقييمك بنجاح.'
+          ),
+        },
       }));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Impossible d’enregistrer votre avis.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tr(
+              'Impossible d’enregistrer votre avis.',
+              'Unable to save your review.',
+              'تعذر حفظ تقييمك.'
+            );
       setFeedbackByEvent((prev) => ({
         ...prev,
         [eventId]: { type: 'err', text: msg },
@@ -163,10 +201,16 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
       await onDeleteReview(reviewId);
       setFeedbackByEvent((prev) => ({
         ...prev,
-        [eventId]: { type: 'ok', text: 'Avis supprimé de Firestore.' },
+        [eventId]: {
+          type: 'ok',
+          text: tr('Avis supprimé de Firestore.', 'Review deleted.', 'تم حذف التقييم.'),
+        },
       }));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erreur lors de la suppression.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tr('Erreur lors de la suppression.', 'Error while deleting.', 'خطأ أثناء الحذف.');
       setFeedbackByEvent((prev) => ({
         ...prev,
         [eventId]: { type: 'err', text: msg },
@@ -177,17 +221,24 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
   };
 
   return (
-    <section aria-label="Avis et Photos des expéditions" className="space-y-3 pt-2">
+    <section
+      aria-label={tr('Avis et Photos des expéditions', 'Expedition reviews and photos', 'تقييمات وصور الرحلات')}
+      className="space-y-3 pt-2"
+    >
       {/* Section Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <CategoryIcon category="expeditions" size="md" />
           <div className="min-w-0">
             <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
-              Avis &amp; Photos par Expédition
+              {tr('Avis & Photos par Expédition', 'Reviews & Photos by Expedition', 'التقييمات والصور حسب الرحلة')}
             </h3>
             <p className="text-[10px] text-slate-600 dark:text-slate-400">
-              Notes 1–5 étoiles et retours de terrain synchronisés avec Firestore
+              {tr(
+                'Notes 1–5 étoiles et retours de terrain synchronisés avec Firestore',
+                '1–5 star ratings and field reports synced to the cloud',
+                'تقييمات من 1 إلى 5 نجوم وتقارير ميدانية متزامنة سحابيًا'
+              )}
             </p>
           </div>
         </div>
@@ -200,14 +251,17 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
           }`}
         >
           <Cloud className="w-3 h-3" />
-          <span>{authUser ? 'Firestore Actif' : 'Lecture'}</span>
+          <span>{authUser ? tr('Firestore Actif', 'Cloud Active', 'مزامنة نشطة') : tr('Lecture', 'Read-only', 'للقراءة')}</span>
         </span>
       </div>
 
       {/* Expedition Cards with Photos & Reviews */}
       <div className="space-y-3">
-        {visibleEvents.map((evt) => {
-          const evtReviews = reviews.filter((r) => r.eventId === evt.id);
+        {visibleEvents.map((rawEvt) => {
+          const evt = localizeEvent(rawEvt, lang);
+          const evtReviews = reviews
+            .filter((r) => r.eventId === evt.id)
+            .map((r) => localizeReview(r, lang));
           const avgRating =
             evtReviews.length > 0
               ? (evtReviews.reduce((acc, r) => acc + r.rating, 0) / evtReviews.length).toFixed(1)
@@ -219,8 +273,9 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
           ];
           const seenUrls = new Set<string>([evt.image]);
 
-          for (const p of photos) {
-            if (photoBelongsToEvent(p, evt) && !seenUrls.has(p.url)) {
+          for (const rawP of photos) {
+            if (photoBelongsToEvent(rawP, rawEvt) && !seenUrls.has(rawP.url)) {
+              const p = localizePhoto(rawP, lang);
               seenUrls.add(p.url);
               galleryItems.push({ url: p.url, title: p.title, subtitle: p.caption });
             }
@@ -230,7 +285,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
               seenUrls.add(r.photoUrl);
               galleryItems.push({
                 url: r.photoUrl,
-                title: `Photo par ${r.authorName}`,
+                title: tr(`Photo par ${r.authorName}`, `Photo by ${r.authorName}`, `صورة من ${r.authorName}`),
                 subtitle: r.comment,
               });
             }
@@ -253,7 +308,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
               <button
                 type="button"
                 onClick={() => setExpandedEventId(isExpanded ? '' : evt.id)}
-                className="w-full p-3.5 flex items-center justify-between gap-3 text-left"
+                className="w-full p-3.5 flex items-center justify-between gap-3 text-start"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-12 h-12 rounded-xl overflow-hidden border border-amber-500/35 bg-stone-100 dark:bg-slate-950 shrink-0">
@@ -278,7 +333,10 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {evtReviews.length} {evtReviews.length > 1 ? 'avis' : 'avis'}
+                        {evtReviews.length}{' '}
+                        {evtReviews.length > 1
+                          ? tr('avis', 'reviews', 'تقييمات')
+                          : tr('avis', 'review', 'تقييم')}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span className="flex items-center gap-1">
@@ -301,7 +359,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                   <div className="space-y-1.5">
                     <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
                       <Camera className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      Galerie Photos ({galleryItems.length})
+                      {tr(`Galerie Photos (${galleryItems.length})`, `Photo Gallery (${galleryItems.length})`, `معرض الصور (${galleryItems.length})`)}
                     </span>
                     <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
                       {galleryItems.map((item, idx) => {
@@ -321,7 +379,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                            <span className="absolute bottom-1 left-1.5 right-1.5 text-[9px] text-white font-semibold truncate text-left">
+                            <span className="absolute bottom-1 start-1.5 end-1.5 text-[9px] text-white font-semibold truncate text-start">
                               {item.title}
                             </span>
                           </button>
@@ -334,15 +392,15 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                   <div className="space-y-2">
                     <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
                       <MessageSquare className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      Retours des Explorateurs ({evtReviews.length})
+                      {tr(`Retours des Explorateurs (${evtReviews.length})`, `Explorer Feedback (${evtReviews.length})`, `آراء المستكشفين (${evtReviews.length})`)}
                     </span>
 
                     {evtReviews.length === 0 ? (
                       <div className="bg-white dark:bg-slate-950/60 border border-stone-200 dark:border-white/5 rounded-xl p-3 text-center text-xs text-slate-600 dark:text-slate-400">
-                        Soyez le premier à noter cette expédition.
+                        {tr('Soyez le premier à noter cette expédition.', 'Be the first to rate this expedition.', 'كن أول من يقيّم هذه الرحلة.')}
                       </div>
                     ) : (
-                      <div className="space-y-2 max-h-60 overflow-y-auto no-scrollbar pr-0.5">
+                      <div className="space-y-2 max-h-60 overflow-y-auto no-scrollbar pe-0.5">
                         {evtReviews.map((rev) => {
                           const isOwn = Boolean(authUser && authUser.uid === rev.userId);
                           return (
@@ -372,7 +430,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                                       {rev.isSynced && (
                                         <span className="text-[9px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-0.5 shrink-0">
                                           <Cloud className="w-2.5 h-2.5" />
-                                          Firestore
+                                          {tr('Firestore', 'Cloud', 'سحابي')}
                                         </span>
                                       )}
                                     </div>
@@ -383,7 +441,10 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                                 </div>
 
                                 <div className="flex items-center gap-2 shrink-0">
-                                  <div className="flex items-center gap-0.5" aria-label={`Note ${rev.rating} sur 5`}>
+                                  <div
+                                    className="flex items-center gap-0.5"
+                                    aria-label={tr(`Note ${rev.rating} sur 5`, `Rating ${rev.rating} out of 5`, `التقييم ${rev.rating} من 5`)}
+                                  >
                                     {[1, 2, 3, 4, 5].map((starVal) => (
                                       <Star
                                         key={starVal}
@@ -401,7 +462,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                                       onClick={() => handleDelete(rev.id, evt.id)}
                                       disabled={deletingReviewId === rev.id}
                                       className="text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 transition p-1"
-                                      title="Supprimer mon avis"
+                                      title={tr('Supprimer mon avis', 'Delete my review', 'حذف تقييمي')}
                                     >
                                       {deletingReviewId === rev.id ? (
                                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -421,7 +482,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                                   onClick={() =>
                                     setLightboxPhoto({
                                       url: sanitizeImageUrl(rev.photoUrl),
-                                      title: `Photo · ${rev.authorName}`,
+                                      title: tr(`Photo · ${rev.authorName}`, `Photo · ${rev.authorName}`, `صورة · ${rev.authorName}`),
                                       subtitle: rev.comment,
                                     })
                                   }
@@ -429,7 +490,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                                 >
                                   <img
                                     src={sanitizeImageUrl(rev.photoUrl)}
-                                    alt={`Souvenir de ${rev.authorName}`}
+                                    alt={tr(`Souvenir de ${rev.authorName}`, `Memory by ${rev.authorName}`, `ذكرى من ${rev.authorName}`)}
                                     referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover"
                                   />
@@ -448,15 +509,25 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                     className="bg-white dark:bg-slate-950/90 border border-amber-500/35 dark:border-amber-500/25 rounded-2xl p-3 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">Laisser une note &amp; un avis</span>
-                      <div className="flex items-center gap-1" role="group" aria-label="Note de 1 à 5 étoiles">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        {tr('Laisser une note & un avis', 'Leave a rating & review', 'اترك تقييمًا ومراجعة')}
+                      </span>
+                      <div
+                        className="flex items-center gap-1"
+                        role="group"
+                        aria-label={tr('Note de 1 à 5 étoiles', 'Rating from 1 to 5 stars', 'تقييم من 1 إلى 5 نجوم')}
+                      >
                         {[1, 2, 3, 4, 5].map((starVal) => (
                           <button
                             key={starVal}
                             type="button"
                             onClick={() => setRatingsByEvent((prev) => ({ ...prev, [evt.id]: starVal }))}
                             className="p-0.5 transition active:scale-90"
-                            aria-label={`${starVal} étoile${starVal > 1 ? 's' : ''}`}
+                            aria-label={tr(
+                              `${starVal} étoile${starVal > 1 ? 's' : ''}`,
+                              `${starVal} star${starVal > 1 ? 's' : ''}`,
+                              `${starVal} نجوم`
+                            )}
                           >
                             <Star
                               className={`w-4 h-4 transition ${
@@ -467,7 +538,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                             />
                           </button>
                         ))}
-                        <span className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400 ml-1 tabular-nums">
+                        <span className="text-[11px] font-mono font-bold text-amber-700 dark:text-amber-400 ms-1 tabular-nums">
                           {activeRating}/5
                         </span>
                       </div>
@@ -480,7 +551,11 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                       onChange={(e) =>
                         setCommentsByEvent((prev) => ({ ...prev, [evt.id]: e.target.value }))
                       }
-                      placeholder="Partagez votre expérience terrain, l'état du sentier ou vos conseils..."
+                      placeholder={tr(
+                        "Partagez votre expérience terrain, l'état du sentier ou vos conseils...",
+                        'Share your field experience, trail conditions, or tips...',
+                        'شارك تجربتك الميدانية، حالة المسار، أو نصائحك...'
+                      )}
                       className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 focus:border-amber-500/60 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none resize-none"
                     />
 
@@ -492,7 +567,11 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                         onChange={(e) =>
                           setPhotoUrlsByEvent((prev) => ({ ...prev, [evt.id]: e.target.value }))
                         }
-                        placeholder="Lien https:// d'une photo de l'expédition (optionnel)"
+                        placeholder={tr(
+                          "Lien https:// d'une photo de l'expédition (optionnel)",
+                          'https:// link to an expedition photo (optional)',
+                          'رابط https:// لصورة من الرحلة (اختياري)'
+                        )}
                         className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 focus:border-amber-500/60 rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none"
                       />
                     )}
@@ -520,7 +599,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                           className="px-2.5 py-1.5 bg-stone-100 dark:bg-slate-900 hover:bg-stone-200 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-[11px] font-semibold flex items-center gap-1 transition"
                         >
                           <ImagePlus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                          <span>Photo</span>
+                          <span>{tr('Photo', 'Photo', 'صورة')}</span>
                         </button>
                         <span className="text-[10px] text-slate-500 font-mono tabular-nums">
                           {activeComment.length}/400
@@ -538,7 +617,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                           ) : (
                             <Send className="w-3.5 h-3.5" />
                           )}
-                          <span>Publier l&apos;avis</span>
+                          <span>{tr("Publier l'avis", 'Post review', 'نشر التقييم')}</span>
                         </button>
                       ) : (
                         <button
@@ -547,7 +626,7 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                           className="px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-[11px] flex items-center gap-1.5 shadow active:scale-95 transition"
                         >
                           <LogIn className="w-3.5 h-3.5" />
-                          <span>Connexion Google &amp; Publier</span>
+                          <span>{tr('Connexion Google & Publier', 'Google Sign-in & Post', 'دخول غوغل والنشر')}</span>
                         </button>
                       )}
                     </div>
@@ -579,8 +658,8 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
               <button
                 type="button"
                 onClick={() => setLightboxPhoto(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/70 text-white border border-white/20 flex items-center justify-center"
-                aria-label="Fermer l'aperçu photo"
+                className="absolute top-3 end-3 w-8 h-8 rounded-full bg-black/70 text-white border border-white/20 flex items-center justify-center"
+                aria-label={tr("Fermer l'aperçu photo", 'Close photo preview', 'إغلاق معاينة الصورة')}
               >
                 <X className="w-4 h-4" />
               </button>

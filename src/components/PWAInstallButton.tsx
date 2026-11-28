@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Share, X, Smartphone } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
@@ -9,10 +10,12 @@ interface PWAInstallButtonProps {
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   compact = false,
-  label = 'Installer',
+  label,
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const { tr } = useLanguage();
+  const resolvedLabel = label || tr('Installer', 'Install', 'تثبيت');
 
   if (isInstalled) {
     return null;
@@ -23,13 +26,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => void install()}
-        title="Installer l’application MANGOREMA hors-ligne"
+        title={tr(
+          'Installer l’application MANGOREMA hors-ligne',
+          'Install MANGOREMA app for offline use',
+          'تثبيت تطبيق MANGOREMA للعمل دون إنترنت'
+        )}
         className={`h-9 ${
           compact ? 'px-2.5' : 'px-3'
         } rounded-xl copper-gradient text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm hover:brightness-110 transition active:scale-95 whitespace-nowrap shrink-0`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>{label}</span>
+        <span>{resolvedLabel}</span>
       </button>
     );
   }
@@ -40,11 +47,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          title="Installer MANGOREMA sur iPhone / iPad"
+          title={tr(
+            'Installer MANGOREMA sur iPhone / iPad',
+            'Install MANGOREMA on iPhone / iPad',
+            'تثبيت MANGOREMA على iPhone / iPad'
+          )}
           className="h-9 px-2.5 rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200 dark:hover:bg-white/10 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap shrink-0"
         >
           <Smartphone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-          <span className="hidden sm:inline">iOS App</span>
+          <span className="hidden sm:inline">{tr('App iOS', 'iOS App', 'تطبيق iOS')}</span>
         </button>
 
         {showIOSGuide && (
@@ -58,18 +69,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white">
-                  Installer MANGOREMA sur iOS
+                  {tr('Installer MANGOREMA sur iOS', 'Install MANGOREMA on iOS', 'تثبيت MANGOREMA على iOS')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
+                  aria-label={tr('Fermer', 'Close', 'إغلاق')}
                   className="w-8 h-8 rounded-full bg-stone-100 dark:bg-white/5 text-slate-500 flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Emportez vos billets QR et cartes des parcs nationaux hors réseau dans le navigateur Safari :
+                {tr(
+                  'Emportez vos billets QR et cartes des parcs nationaux hors réseau dans le navigateur Safari :',
+                  'Keep your QR passes and national park maps available offline in Safari:',
+                  'احتفظ بتذاكر QR وخرائط المحميات الوطنية للعمل دون إنترنت عبر متصفح Safari:'
+                )}
               </p>
               <ol className="text-xs text-slate-700 dark:text-slate-200 space-y-2 bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 rounded-2xl p-3">
                 <li className="flex items-center gap-2">
@@ -77,7 +93,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     1
                   </span>
                   <span>
-                    Appuyez sur <Share className="w-3.5 h-3.5 inline text-amber-600 mx-0.5" /> <strong>Partager</strong> en bas de Safari.
+                    {tr('Appuyez sur', 'Tap', 'اضغط على')}{' '}
+                    <Share className="w-3.5 h-3.5 inline text-amber-600 mx-0.5" />{' '}
+                    <strong>{tr('Partager', 'Share', 'مشاركة')}</strong>{' '}
+                    {tr('en bas de Safari.', 'at the bottom of Safari.', 'في أسفل Safari.')}
                   </span>
                 </li>
                 <li className="flex items-center gap-2">
@@ -85,7 +104,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     2
                   </span>
                   <span>
-                    Faites défiler et touchez <strong>Sur l’écran d’accueil</strong>.
+                    {tr('Faites défiler et touchez', 'Scroll down and tap', 'مرر لأسفل واختر')}{' '}
+                    <strong>{tr('Sur l’écran d’accueil', 'Add to Home Screen', 'إضافة إلى الشاشة الرئيسية')}</strong>.
                   </span>
                 </li>
               </ol>
@@ -94,7 +114,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 onClick={() => setShowIOSGuide(false)}
                 className="w-full min-h-[42px] py-2 copper-gradient text-slate-950 font-black rounded-xl text-xs"
               >
-                Compris
+                {tr('Compris', 'Got it', 'فهمت')}
               </button>
             </div>
           </div>

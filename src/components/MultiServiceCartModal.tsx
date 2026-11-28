@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { ExpeditionEvent, Booking } from '../types';
-import { X, Check, ShieldCheck, Phone, Bus, Tent, UserCheck, Utensils, QrCode, ArrowRight, Download, Sparkles, BellRing, Share2, ExternalLink } from 'lucide-react';
+import { X, Check, ShieldCheck, Phone, Bus, Tent, UserCheck, Utensils, QrCode, ArrowRight, Sparkles, BellRing, Share2, ExternalLink } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { scheduleBookingNotification } from '../utils/notificationService';
 import { CategoryIcon } from './CategoryIcon';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface MultiServiceCartModalProps {
   event: ExpeditionEvent | null;
@@ -18,7 +19,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
   onBookingConfirmed,
   onShareExpedition,
 }) => {
-  if (!event) return null;
+  const { locale, tr } = useLanguage();
 
   // Options
   const [includeShuttle, setIncludeShuttle] = useState(true);
@@ -37,6 +38,8 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  if (!event) return null;
+
   // Price calculations
   const shuttlePrice = includeShuttle ? 5000 : 0;
   const tentPrice = includeTent ? 3000 : 0;
@@ -47,7 +50,13 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
   const handleStartPayment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!phoneNumber.trim()) {
-      setValidationError('Veuillez renseigner votre numéro Mobile Money gabonais.');
+      setValidationError(
+        tr(
+          'Veuillez renseigner votre numéro Mobile Money gabonais.',
+          'Please enter your Gabonese Mobile Money number.',
+          'يرجى إدخال رقم Mobile Money الغابوني الخاص بك.'
+        )
+      );
       return;
     }
     setValidationError(null);
@@ -57,7 +66,13 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
   const handleConfirmPIN = (e: React.FormEvent) => {
     e.preventDefault();
     if (ussdPin.length < 4) {
-      setValidationError('Veuillez saisir votre code PIN à 4 chiffres pour autoriser le débit.');
+      setValidationError(
+        tr(
+          'Veuillez saisir votre code PIN à 4 chiffres pour autoriser le débit.',
+          'Please enter your 4-digit PIN to authorize payment.',
+          'يرجى إدخال رمز PIN المكون من 4 أرقام لتفويض الدفع.'
+        )
+      );
       return;
     }
     setValidationError(null);
@@ -75,13 +90,13 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
         eventDate: event.date,
         location: event.location,
         shuttleIncluded: includeShuttle,
-        shuttleDetail: includeShuttle ? 'Navette A/R Libreville (Charbonnages)' : undefined,
+        shuttleDetail: includeShuttle ? tr('Navette A/R Libreville (Charbonnages)', 'Round-trip Shuttle Libreville (Charbonnages)', 'حافلة ذهاب وإياب ليبرفيل (شاربوناج)') : undefined,
         tentIncluded: includeTent,
         guideIncluded: includeGuide,
         totalAmount: grandTotal,
         paymentMethod: operator,
         payerPhone: phoneNumber,
-        timestamp: new Date().toLocaleDateString('fr-FR', {
+        timestamp: new Date().toLocaleDateString(locale, {
           day: '2-digit',
           month: 'short',
           year: 'numeric',
@@ -115,19 +130,20 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
         
         {/* Top Modal Header */}
         <div className="sticky top-0 bg-white/95 dark:bg-[#121614]/95 backdrop-blur-md border-b border-stone-200 dark:border-white/10 p-4 flex items-center justify-between z-10">
-          <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          <div className="flex items-center gap-2.5 min-w-0 pe-2">
             <CategoryIcon category="expeditions" size="sm" />
             <div className="min-w-0">
               <div className="text-[10px] text-amber-700 dark:text-amber-500 font-bold uppercase tracking-wider">
-                {step === 'cart' && 'Guichet Unique Outdoor'}
-                {step === 'ussd' && 'Passerelle Mobile Money Gabon'}
-                {step === 'success' && 'Billet Électronique Validé'}
+                {step === 'cart' && tr('Guichet Unique Outdoor', 'Outdoor One-Stop Checkout', 'شباك الدفع الموحد للطبيعة')}
+                {step === 'ussd' && tr('Passerelle Mobile Money Gabon', 'Gabon Mobile Money Gateway', 'بوابة Mobile Money الغابون')}
+                {step === 'success' && tr('Billet Électronique Validé', 'Digital Pass Verified', 'تم تأكيد التذكرة الإلكترونية')}
               </div>
               <h3 className="font-bold text-base text-slate-900 dark:text-white truncate">{event.title}</h3>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-8 h-8 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -149,7 +165,10 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                 <p className="text-slate-800 dark:text-slate-300 font-medium truncate">{event.date}</p>
                 <p className="text-slate-600 dark:text-slate-400 text-[11px] truncate">{event.location}</p>
                 <div className="mt-1 font-bold text-amber-700 dark:text-amber-500">
-                  Base expédition: {event.basePrice === 0 ? 'Gratuit (Volontariat)' : `${event.basePrice.toLocaleString('fr-FR')} FCFA`}
+                  {tr('Base expédition:', 'Expedition base:', 'أساس الرحلة:')}{' '}
+                  {event.basePrice === 0
+                    ? tr('Gratuit (Volontariat)', 'Free (Volunteering)', 'مجاني (تطوع)')
+                    : `${event.basePrice.toLocaleString(locale)} FCFA`}
                 </div>
               </div>
             </div>
@@ -158,7 +177,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-                Services & Logistique Complémentaires :
+                {tr('Services & Logistique Complémentaires :', 'Additional Services & Logistics:', 'الخدمات واللوجستيات الإضافية:')}
               </div>
 
               {/* Shuttle option */}
@@ -173,12 +192,14 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   <div>
                     <div className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1">
                       <Bus className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-                      Navette A/R mutualisée Libreville
+                      {tr('Navette A/R mutualisée Libreville', 'Shared Round-Trip Shuttle Libreville', 'حافلة ذهاب وإياب مشتركة ليبرفيل')}
                     </div>
-                    <div className="text-[10px] text-slate-600 dark:text-slate-400">Rond-Point Charbonnages / Okala</div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                      {tr('Rond-Point Charbonnages / Okala', 'Charbonnages Roundabout / Okala', 'دوار شاربوناج / أوكالا')}
+                    </div>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+5 000 F</span>
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+{(5000).toLocaleString(locale)} F</span>
               </label>
 
               {/* Tent option */}
@@ -193,12 +214,14 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   <div>
                     <div className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1">
                       <Tent className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-                      Location Tente Bivouac 2 Places
+                      {tr('Location Tente Bivouac 2 Places', '2-Person Bivouac Tent Rental', 'تأجير خيمة تخييم لشخصين')}
                     </div>
-                    <div className="text-[10px] text-slate-600 dark:text-slate-400">Double-toit tropical imperméable 3000mm</div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                      {tr('Double-toit tropical imperméable 3000mm', 'Tropical waterproof rainfly 3000mm', 'غطاء استوائي مقاوم للماء 3000مم')}
+                    </div>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+3 000 F</span>
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+{(3000).toLocaleString(locale)} F</span>
               </label>
 
               {/* Guide option */}
@@ -213,12 +236,14 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   <div>
                     <div className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1">
                       <UserCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-                      Écoguide Botanique Certifié ANPN
+                      {tr('Écoguide Botanique Certifié ANPN', 'ANPN Certified Botanical Eco-Guide', 'مرشد نباتي بيئي معتمد من ANPN')}
                     </div>
-                    <div className="text-[10px] text-slate-600 dark:text-slate-400">Botanique, faune & sécurité en forêt</div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                      {tr('Botanique, faune & sécurité en forêt', 'Botany, wildlife & forest safety', 'النباتات والحياة البرية والسلامة في الغابة')}
+                    </div>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+2 500 F</span>
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+{(2500).toLocaleString(locale)} F</span>
               </label>
 
               {/* Meal option */}
@@ -233,18 +258,22 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   <div>
                     <div className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1">
                       <Utensils className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-                      Pack Vivres & Dîner au feu de camp
+                      {tr('Pack Vivres & Dîner au feu de camp', 'Food Pack & Campfire Dinner', 'حزمة المؤن وعشاء حول النار')}
                     </div>
-                    <div className="text-[10px] text-slate-600 dark:text-slate-400">Poisson braisé forestier & eau minérale</div>
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                      {tr('Poisson braisé forestier & eau minérale', 'Forest grilled fish & mineral water', 'سمك مشوي غابي ومياه معدنية')}
+                    </div>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+4 000 F</span>
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-400">+{(4000).toLocaleString(locale)} F</span>
               </label>
             </div>
 
             {/* Operator Selection */}
             <div className="pt-2 border-t border-stone-200 dark:border-white/10 space-y-2">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-200">Mode de paiement Mobile Money Gabon :</div>
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {tr('Mode de paiement Mobile Money Gabon :', 'Gabon Mobile Money payment method:', 'طريقة الدفع عبر Mobile Money الغابون:')}
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
@@ -289,7 +318,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
               {operator === 'GHETTOPAY' && (
                 <div className="bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-500/35 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[10px]">
                   <span className="text-emerald-900 dark:text-emerald-200 font-medium">
-                    Portefeuille mobile gabonais FCFA
+                    {tr('Portefeuille mobile gabonais FCFA', 'Gabonese FCFA mobile wallet', 'محفظة الغابون المتنقلة FCFA')}
                   </span>
                   <a
                     href="https://www.ghettopay.com/"
@@ -306,8 +335,8 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
               <div>
                 <label className="text-[11px] text-slate-600 dark:text-slate-400 block mb-1">
                   {operator === 'GHETTOPAY'
-                    ? 'Numéro mobile ou identifiant GhettoPay :'
-                    : `Numéro de débit (${operator === 'AIRTEL' ? '074 / 077' : '065 / 066 / 062'}) :`}
+                    ? tr('Numéro mobile ou identifiant GhettoPay :', 'Mobile number or GhettoPay ID:', 'رقم الهاتف أو معرف GhettoPay:')
+                    : `${tr('Numéro de débit', 'Billing number', 'رقم الخصم')} (${operator === 'AIRTEL' ? '074 / 077' : '065 / 066 / 062'}) :`}
                 </label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -315,7 +344,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                     type="text"
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder={operator === 'GHETTOPAY' ? '074 XX XX XX ou @id' : '074 XX XX XX'}
+                    placeholder={operator === 'GHETTOPAY' ? tr('074 XX XX XX ou @id', '074 XX XX XX or @id', '074 XX XX XX أو @id') : '074 XX XX XX'}
                     className="w-full bg-stone-50 dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl py-2.5 pl-9 pr-3 text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -330,9 +359,11 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
             )}
             <div className="pt-3 border-t border-stone-200 dark:border-white/10 flex items-center justify-between">
               <div>
-                <span className="text-[11px] text-slate-600 dark:text-slate-400 block">Total Panier Unique</span>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 block">
+                  {tr('Total Panier Unique', 'Total Cart', 'إجمالي السلة الموحدة')}
+                </span>
                 <span className="text-xl font-extrabold text-amber-700 dark:text-amber-400">
-                  {grandTotal.toLocaleString('fr-FR')} FCFA
+                  {grandTotal.toLocaleString(locale)} FCFA
                 </span>
               </div>
               <button
@@ -341,7 +372,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                 className="px-6 py-3 copper-gradient hover:opacity-95 text-slate-950 font-extrabold rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 shadow-lg shadow-amber-900/25 dark:shadow-amber-900/40 active:scale-95 transition"
               >
                 <span>
-                  Débiter via {operator === 'AIRTEL' ? 'Airtel' : operator === 'MOOV' ? 'Moov' : 'GhettoPay'}
+                  {tr('Débiter via', 'Pay via', 'الدفع عبر')} {operator === 'AIRTEL' ? 'Airtel' : operator === 'MOOV' ? 'Moov' : 'GhettoPay'}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
@@ -358,21 +389,31 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
 
             <div>
               <h4 className="font-black text-lg text-slate-900 dark:text-white">
-                {operator === 'GHETTOPAY' ? 'Validation GhettoPay en cours' : 'Validation USSD en cours'}
+                {operator === 'GHETTOPAY'
+                  ? tr('Validation GhettoPay en cours', 'GhettoPay validation in progress', 'جارٍ التحقق عبر GhettoPay')
+                  : tr('Validation USSD en cours', 'USSD validation in progress', 'جارٍ التحقق عبر USSD')}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-xs mx-auto">
-                Un push de débit de <strong className="text-amber-700 dark:text-amber-400">{grandTotal.toLocaleString('fr-FR')} FCFA</strong> a été envoyé sur votre compte <strong>{phoneNumber}</strong> ({operator === 'AIRTEL' ? 'Airtel Money Gabon' : operator === 'MOOV' ? 'Moov Money Gabon' : 'GhettoPay · ghettopay.com'}).
+                {tr(
+                  <>Un push de débit de <strong className="text-amber-700 dark:text-amber-400">{grandTotal.toLocaleString(locale)} FCFA</strong> a été envoyé sur votre compte <strong>{phoneNumber}</strong> ({operator === 'AIRTEL' ? 'Airtel Money Gabon' : operator === 'MOOV' ? 'Moov Money Gabon' : 'GhettoPay · ghettopay.com'}).</>,
+                  <>A debit prompt of <strong className="text-amber-700 dark:text-amber-400">{grandTotal.toLocaleString(locale)} FCFA</strong> was sent to your account <strong>{phoneNumber}</strong> ({operator === 'AIRTEL' ? 'Airtel Money Gabon' : operator === 'MOOV' ? 'Moov Money Gabon' : 'GhettoPay · ghettopay.com'}).</>,
+                  <>تم إرسال طلب خصم بقيمة <strong className="text-amber-700 dark:text-amber-400">{grandTotal.toLocaleString(locale)} FCFA</strong> إلى حسابك <strong>{phoneNumber}</strong> ({operator === 'AIRTEL' ? 'Airtel Money الغابون' : operator === 'MOOV' ? 'Moov Money الغابون' : 'GhettoPay · ghettopay.com'}).</>
+                )}
               </p>
             </div>
 
             {/* Simulated USSD Modal Prompt */}
-            <form onSubmit={handleConfirmPIN} className="bg-stone-50 dark:bg-slate-950 border border-amber-500/40 dark:border-amber-600/40 rounded-2xl p-4 text-left space-y-3">
+            <form onSubmit={handleConfirmPIN} className="bg-stone-50 dark:bg-slate-950 border border-amber-500/40 dark:border-amber-600/40 rounded-2xl p-4 text-start space-y-3">
               <div className="flex justify-between items-center text-[11px] text-amber-700 dark:text-amber-400 font-mono">
                 <span>{operator === 'GHETTOPAY' ? 'WALLET GHETTOPAY GABON' : `POP-UP ${operator} GABON`}</span>
                 <span>{operator === 'GHETTOPAY' ? 'ghettopay.com' : '*150# / *555#'}</span>
               </div>
               <p className="text-xs text-slate-700 dark:text-slate-200">
-                Payer {grandTotal.toLocaleString('fr-FR')} FCFA à MANGOREMA EXPEDITIONS ? Saisissez votre code secret Mobile Money :
+                {tr(
+                  `Payer ${grandTotal.toLocaleString(locale)} FCFA à MANGOREMA EXPEDITIONS ? Saisissez votre code secret Mobile Money :`,
+                  `Pay ${grandTotal.toLocaleString(locale)} FCFA to MANGOREMA EXPEDITIONS? Enter your Mobile Money PIN:`,
+                  `دفع ${grandTotal.toLocaleString(locale)} FCFA إلى MANGOREMA EXPEDITIONS؟ أدخل رمز PIN الخاص بـ Mobile Money:`
+                )}
               </p>
               <input
                 type="password"
@@ -394,7 +435,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   onClick={() => setStep('cart')}
                   className="flex-1 py-2.5 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 font-bold rounded-xl text-xs"
                 >
-                  Annuler
+                  {tr('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
@@ -404,7 +445,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   {isProcessing ? (
                     <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
                   ) : (
-                    'Confirmer PIN'
+                    tr('Confirmer PIN', 'Confirm PIN', 'تأكيد PIN')
                   )}
                 </button>
               </div>
@@ -412,7 +453,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
 
             <div className="text-[10px] text-slate-500 flex items-center justify-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-500" />
-              Agrément Écotourisme Gabon · Transaction cryptée SSL 256 bits
+              {tr('Agrément Écotourisme Gabon · Transaction cryptée SSL 256 bits', 'Gabon Ecotourism License · 256-bit SSL encrypted transaction', 'اعتماد السياحة البيئية في الغابون · معاملة مشفرة SSL 256 بت')}
             </div>
           </div>
         )}
@@ -425,58 +466,66 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
             </div>
 
             <div>
-              <h4 className="font-black text-lg text-slate-900 dark:text-white">Réservation Confirmée !</h4>
+              <h4 className="font-black text-lg text-slate-900 dark:text-white">
+                {tr('Réservation Confirmée !', 'Booking Confirmed!', 'تم تأكيد الحجز!')}
+              </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                Votre pass expédition et vos options ont été validés auprès des écogardes.
+                {tr(
+                  'Votre pass expédition et vos options ont été validés auprès des écogardes.',
+                  'Your expedition pass and options have been confirmed with eco-rangers.',
+                  'تم اعتماد بطاقة رحلتك وخياراتك لدى الحراس البيئيين.'
+                )}
               </p>
             </div>
 
             {/* Electronic Boarding Pass Card */}
-            <div className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-2xl p-4 text-left font-mono space-y-2.5 relative overflow-hidden">
+            <div className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-2xl p-4 text-start font-mono space-y-2.5 relative overflow-hidden">
               <div className="absolute right-3 top-3 flex items-center gap-2">
                 <img
                   src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
-                  alt="Sceau MANGOREMA Pangolin"
+                  alt={tr('Sceau MANGOREMA Pangolin', 'MANGOREMA Pangolin Seal', 'ختم البنغولين MANGOREMA')}
                   className="w-10 h-10 rounded-full border border-amber-500/60 p-0.5 bg-[#080B09] shadow object-cover"
                 />
                 <QrCode className="w-8 h-8 text-amber-600 dark:text-amber-500 opacity-60" />
               </div>
 
-              <div className="border-b border-stone-200 dark:border-white/10 pb-2 pr-24">
-                <span className="text-[9px] text-amber-700 dark:text-amber-400 uppercase tracking-widest block font-bold">RÉCÉPISSÉ MANGOREMA GABON</span>
+              <div className="border-b border-stone-200 dark:border-white/10 pb-2 pe-24">
+                <span className="text-[9px] text-amber-700 dark:text-amber-400 uppercase tracking-widest block font-bold">
+                  {tr('RÉCÉPISSÉ MANGOREMA GABON', 'MANGOREMA GABON RECEIPT', 'إيصال MANGOREMA الغابون')}
+                </span>
                 <span className="text-sm font-bold text-slate-900 dark:text-white">{confirmedBooking.refNumber}</span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block">EXPÉDITION</span>
+                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block">{tr('EXPÉDITION', 'EXPEDITION', 'الرحلة')}</span>
                   <span className="text-slate-800 dark:text-slate-200 font-semibold truncate block">{event.title}</span>
                 </div>
                 <div>
-                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block">DATE & LIEU</span>
+                  <span className="text-[9px] text-slate-500 dark:text-slate-400 block">{tr('DATE & LIEU', 'DATE & PLACE', 'التاريخ والمكان')}</span>
                   <span className="text-slate-800 dark:text-slate-200 font-semibold">{event.date}</span>
                 </div>
               </div>
 
               <div className="border-t border-stone-200 dark:border-white/10 pt-2 text-xs space-y-1">
                 <div className="flex justify-between text-slate-700 dark:text-slate-300">
-                  <span>Options :</span>
+                  <span>{tr('Options :', 'Options:', 'الخيارات:')}</span>
                   <span>
                     {[
-                      confirmedBooking.shuttleIncluded ? 'Navette' : '',
-                      confirmedBooking.tentIncluded ? 'Tente' : '',
-                      confirmedBooking.guideIncluded ? 'Guide' : '',
+                      confirmedBooking.shuttleIncluded ? tr('Navette', 'Shuttle', 'حافلة') : '',
+                      confirmedBooking.tentIncluded ? tr('Tente', 'Tent', 'خيمة') : '',
+                      confirmedBooking.guideIncluded ? tr('Guide', 'Guide', 'مرشد') : '',
                     ]
                       .filter(Boolean)
-                      .join(' + ') || 'Pass Seul'}
+                      .join(' + ') || tr('Pass Seul', 'Pass Only', 'تذكرة فقط')}
                   </span>
                 </div>
                 <div className="flex justify-between font-bold text-amber-700 dark:text-amber-400">
-                  <span>Montant Débité :</span>
-                  <span>{confirmedBooking.totalAmount.toLocaleString('fr-FR')} FCFA</span>
+                  <span>{tr('Montant Débité :', 'Amount Charged:', 'المبلغ المخصوم:')}</span>
+                  <span>{confirmedBooking.totalAmount.toLocaleString(locale)} FCFA</span>
                 </div>
                 <div className="flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                  <span>Canal :</span>
+                  <span>{tr('Canal :', 'Channel:', 'القناة:')}</span>
                   <span>{operator === 'GHETTOPAY' ? `GHETTOPAY (${phoneNumber})` : `${operator} MONEY (${phoneNumber})`}</span>
                 </div>
               </div>
@@ -485,7 +534,11 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
               <div className="mt-2.5 pt-2 border-t border-stone-200 dark:border-white/10 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
                 <BellRing className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span className="text-[10px]">
-                  Rappel local H-1 programmé : alerte sonore et notification Web 1h avant le départ.
+                  {tr(
+                    'Rappel local H-1 programmé : alerte sonore et notification Web 1h avant le départ.',
+                    'Local T-1h reminder scheduled: sound alert and web notification 1h before departure.',
+                    'تمت جدولة تذكير محلي قبل ساعة: تنبيه صوتي وإشعار ويب قبل الانطلاق بساعة.'
+                  )}
                 </span>
               </div>
             </div>
@@ -499,7 +552,7 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                   className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-2 active:scale-95 transition"
                 >
                   <Share2 className="w-4 h-4" />
-                  <span>Partager mon expédition</span>
+                  <span>{tr('Partager mon expédition', 'Share my expedition', 'مشاركة رحلتي')}</span>
                 </button>
               )}
               <button
@@ -508,13 +561,13 @@ export const MultiServiceCartModal: React.FC<MultiServiceCartModalProps> = ({
                 }}
                 className="w-full py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow-lg active:scale-95 transition"
               >
-                Accéder à mes Pass & Billet
+                {tr('Accéder à mes Pass & Billet', 'Go to my Passes & Tickets', 'الوصول إلى تذاكري')}
               </button>
               <button
                 onClick={onClose}
                 className="w-full py-2.5 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 font-bold rounded-xl text-xs transition"
               >
-                Fermer
+                {tr('Fermer', 'Close', 'إغلاق')}
               </button>
             </div>
           </div>

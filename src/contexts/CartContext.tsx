@@ -44,11 +44,28 @@ interface CartContextValue {
   addProductToCart: (
     product: StoreProduct,
     quantity?: number,
-    fulfillmentMode?: 'PICKUP' | 'DELIVERY'
+    fulfillmentMode?: 'PICKUP' | 'DELIVERY',
+    offerOverride?: {
+      offerId: string;
+      offerPrice: number;
+      originalPrice: number;
+      discountPercent: number;
+    }
   ) => void;
   addRentalToCart: (
     rental: RentalItem,
-    options: { days: number; quantity: number; startDate: string; fulfillmentMode?: 'PICKUP' | 'DELIVERY' }
+    options: {
+      days: number;
+      quantity: number;
+      startDate: string;
+      fulfillmentMode?: 'PICKUP' | 'DELIVERY';
+      offerOverride?: {
+        offerId: string;
+        offerPrice: number;
+        originalPrice: number;
+        discountPercent: number;
+      };
+    }
   ) => void;
   addShuttleToCart: (shuttle: ShuttleService, seats?: number) => void;
   updateItemQuantity: (cartItemId: string, quantity: number) => void;
@@ -177,17 +194,36 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const addProductToCart = useCallback(
-    (product: StoreProduct, quantity = 1, fulfillmentMode: 'PICKUP' | 'DELIVERY' = 'PICKUP') => {
+    (
+      product: StoreProduct,
+      quantity = 1,
+      fulfillmentMode: 'PICKUP' | 'DELIVERY' = 'PICKUP',
+      offerOverride?: {
+        offerId: string;
+        offerPrice: number;
+        originalPrice: number;
+        discountPercent: number;
+      }
+    ) => {
       addItem({
         cartItemId: `cart-prod-${product.id}-${Date.now()}`,
         kind: 'product',
         refId: product.id,
         title: product.name,
-        subtitle: `${product.brand} · ${product.weightOrSize}`,
-        unitPrice: product.price,
+        subtitle: offerOverride
+          ? `${product.brand} · Offre perso -${offerOverride.discountPercent}%`
+          : `${product.brand} · ${product.weightOrSize}`,
+        unitPrice: offerOverride ? offerOverride.offerPrice : product.price,
         quantity: Math.max(1, Math.min(product.stock || 20, quantity)),
         fulfillmentMode,
         pickupLocation: product.pickupLocation,
+        meta: offerOverride
+          ? {
+              offerId: offerOverride.offerId,
+              originalUnitPrice: offerOverride.originalPrice,
+              offerDiscountPercent: offerOverride.discountPercent,
+            }
+          : undefined,
       });
     },
     [addItem]
@@ -196,7 +232,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addRentalToCart = useCallback(
     (
       rental: RentalItem,
-      options: { days: number; quantity: number; startDate: string; fulfillmentMode?: 'PICKUP' | 'DELIVERY' }
+      options: {
+        days: number;
+        quantity: number;
+        startDate: string;
+        fulfillmentMode?: 'PICKUP' | 'DELIVERY';
+        offerOverride?: {
+          offerId: string;
+          offerPrice: number;
+          originalPrice: number;
+          discountPercent: number;
+        };
+      }
     ) => {
       const days = Math.max(1, Math.min(14, options.days));
       const qty = Math.max(1, Math.min(rental.availableQuantity || 10, options.quantity));
@@ -205,14 +252,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         kind: 'rental',
         refId: rental.id,
         title: `Location : ${rental.name}`,
-        subtitle: `${days} jour(s) dès le ${options.startDate} · ${rental.partnerName}`,
-        unitPrice: rental.pricePerDay,
+        subtitle: options.offerOverride
+          ? `${days} jour(s) · Offre perso -${options.offerOverride.discountPercent}% · ${rental.partnerName}`
+          : `${days} jour(s) dès le ${options.startDate} · ${rental.partnerName}`,
+        unitPrice: options.offerOverride ? options.offerOverride.offerPrice : rental.pricePerDay,
         quantity: qty,
         rentalDays: days,
         startDate: options.startDate,
         depositUnitAmount: rental.depositAmount,
         fulfillmentMode: options.fulfillmentMode || 'PICKUP',
         pickupLocation: rental.pickupLocation,
+        meta: options.offerOverride
+          ? {
+              offerId: options.offerOverride.offerId,
+              originalUnitPrice: options.offerOverride.originalPrice,
+              offerDiscountPercent: options.offerOverride.discountPercent,
+            }
+          : undefined,
       });
     },
     [addItem]

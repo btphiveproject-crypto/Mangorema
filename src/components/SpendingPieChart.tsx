@@ -8,6 +8,7 @@ import * as d3 from 'd3';
 import { Booking } from '../types';
 import { PieChart as PieChartIcon, Wallet } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface SpendingCategory {
   id: 'expeditions' | 'navettes' | 'location' | 'guides';
@@ -23,7 +24,15 @@ interface SpendingPieChartProps {
   bookings: Booking[];
 }
 
-export function computeSpendingBreakdown(bookings: Booking[]): {
+export function computeSpendingBreakdown(
+  bookings: Booking[],
+  labels?: {
+    expeditions: string;
+    navettes: string;
+    location: string;
+    guides: string;
+  }
+): {
   categories: SpendingCategory[];
   totalSpent: number;
 } {
@@ -44,7 +53,7 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
     } else if (seed.startsWith('MANGOREMA-SHUTTLE:') || title.startsWith('Navette')) {
       navettes += amount;
     } else {
-      // Expédition multi-services : ventilation des options incluses + tarif de base expédition
+      // Multi-service expedition: split included options + base expedition rate
       let remaining = amount;
       if (b.shuttleIncluded && remaining > 0) {
         const fee = Math.min(remaining, 5000);
@@ -68,7 +77,7 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
   const categories: SpendingCategory[] = [
     {
       id: 'expeditions',
-      label: 'Expéditions',
+      label: labels?.expeditions || 'Expéditions',
       amount: expeditions,
       color: '#f59e0b',
       dotClass: 'bg-amber-500',
@@ -77,7 +86,7 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
     },
     {
       id: 'navettes',
-      label: 'Navettes',
+      label: labels?.navettes || 'Navettes',
       amount: navettes,
       color: '#10b981',
       dotClass: 'bg-emerald-500',
@@ -86,7 +95,7 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
     },
     {
       id: 'location',
-      label: 'Location',
+      label: labels?.location || 'Location',
       amount: location,
       color: '#38bdf8',
       dotClass: 'bg-sky-400',
@@ -95,7 +104,7 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
     },
     {
       id: 'guides',
-      label: 'Guides',
+      label: labels?.guides || 'Guides',
       amount: guides,
       color: '#ea580c',
       dotClass: 'bg-orange-600',
@@ -109,11 +118,22 @@ export function computeSpendingBreakdown(bookings: Booking[]): {
 }
 
 export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) => {
+  const { locale, tr } = useLanguage();
   const [activeId, setActiveId] = useState<string | null>(null);
 
+  const labels = useMemo(
+    () => ({
+      expeditions: tr('Expéditions', 'Expeditions', 'الرحلات'),
+      navettes: tr('Navettes', 'Shuttles', 'الحافلات'),
+      location: tr('Location', 'Rentals', 'التأجير'),
+      guides: tr('Guides', 'Guides', 'المرشدون'),
+    }),
+    [tr]
+  );
+
   const { categories, totalSpent } = useMemo(
-    () => computeSpendingBreakdown(bookings),
-    [bookings]
+    () => computeSpendingBreakdown(bookings, labels),
+    [bookings, labels]
   );
 
   // Filter non-zero categories for D3 pie arc layout
@@ -149,16 +169,16 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
           </div>
           <div>
             <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-              Répartition des Dépenses (D3.js)
+              {tr('Répartition des Dépenses (D3.js)', 'Spending Breakdown (D3.js)', 'توزيع المصروفات (D3.js)')}
             </h3>
             <p className="text-[10px] text-slate-600 dark:text-slate-400">
-              Navettes, Guides, Location matériel & Expéditions
+              {tr('Navettes, Guides, Location matériel & Expéditions', 'Shuttles, Guides, Gear Rentals & Expeditions', 'الحافلات والمرشدون وتأجير المعدات والرحلات')}
             </p>
           </div>
         </div>
 
         <span className="text-[10px] font-mono font-bold text-amber-800 dark:text-amber-400 bg-amber-500/15 dark:bg-amber-500/10 border border-amber-500/35 dark:border-amber-500/30 px-2 py-0.5 rounded-full shrink-0">
-          {bookings.length} op.
+          {bookings.length} {tr('op.', 'ops', 'عملية')}
         </span>
       </div>
 
@@ -166,7 +186,7 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
         <div className="bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/5 rounded-2xl p-5 text-center space-y-1.5">
           <Wallet className="w-7 h-7 text-slate-400 dark:text-slate-600 mx-auto" />
           <p className="text-xs text-slate-600 dark:text-slate-400">
-            Aucune dépense enregistrée pour le moment.
+            {tr('Aucune dépense enregistrée pour le moment.', 'No spending recorded yet.', 'لا توجد مصروفات مسجلة حتى الآن.')}
           </p>
         </div>
       ) : (
@@ -179,7 +199,7 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
               viewBox={`0 0 ${size} ${size}`}
               className="overflow-visible select-none"
               role="img"
-              aria-label="Graphique à secteurs des dépenses par catégorie"
+              aria-label={tr('Graphique à secteurs des dépenses par catégorie', 'Pie chart of spending by category', 'مخطط دائري للمصروفات حسب الفئة')}
             >
               <g transform={`translate(${radius}, ${radius})`}>
                 {arcs.map((arcDatum) => {
@@ -210,7 +230,7 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
                       }
                     >
                       <title>
-                        {`${arcDatum.data.label}: ${arcDatum.data.amount.toLocaleString('fr-FR')} FCFA (${pct}%)`}
+                        {`${arcDatum.data.label}: ${arcDatum.data.amount.toLocaleString(locale)} FCFA (${pct}%)`}
                       </title>
                     </path>
                   );
@@ -226,7 +246,7 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
                     {activeCategory.label}
                   </span>
                   <span className="text-sm font-black font-mono text-amber-700 dark:text-amber-400">
-                    {activeCategory.amount.toLocaleString('fr-FR')} F
+                    {activeCategory.amount.toLocaleString(locale)} F
                   </span>
                   <span className="text-[10px] font-bold text-slate-900 dark:text-white">
                     {Math.round((activeCategory.amount / totalSpent) * 100)}%
@@ -235,10 +255,10 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
               ) : (
                 <>
                   <span className="text-[9px] uppercase tracking-wider font-bold text-slate-600 dark:text-slate-400">
-                    Total Dépensé
+                    {tr('Total Dépensé', 'Total Spent', 'إجمالي الإنفاق')}
                   </span>
                   <span className="text-sm font-black font-mono text-amber-700 dark:text-amber-400">
-                    {totalSpent.toLocaleString('fr-FR')} F
+                    {totalSpent.toLocaleString(locale)} F
                   </span>
                   <span className="text-[9px] text-slate-600 dark:text-slate-400">FCFA</span>
                 </>
@@ -262,7 +282,7 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
                     cat.amount > 0 &&
                     setActiveId((prev) => (prev === cat.id ? null : cat.id))
                   }
-                  className={`w-full text-left p-2 rounded-xl border transition ${
+                  className={`w-full text-start p-2 rounded-xl border transition ${
                     isSelected
                       ? 'bg-white dark:bg-slate-900 border-amber-500/60 dark:border-amber-500/50 shadow-md'
                       : 'bg-white/80 dark:bg-slate-900/50 border-stone-200 dark:border-white/5 hover:border-amber-500/40'
@@ -274,11 +294,11 @@ export const SpendingPieChart: React.FC<SpendingPieChartProps> = ({ bookings }) 
                       {cat.icon}
                       <span className="font-bold text-slate-800 dark:text-slate-200 truncate">{cat.label}</span>
                     </div>
-                    <div className="text-right shrink-0 font-mono">
+                    <div className="text-end shrink-0 font-mono">
                       <strong className="text-slate-900 dark:text-white text-[11px]">
-                        {cat.amount.toLocaleString('fr-FR')} F
+                        {cat.amount.toLocaleString(locale)} F
                       </strong>
-                      <span className="text-[10px] text-slate-600 dark:text-slate-400 ml-1">({pct}%)</span>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 ms-1">({pct}%)</span>
                     </div>
                   </div>
                   <div className="w-full h-1 bg-stone-200 dark:bg-slate-800 rounded-full overflow-hidden mt-1.5">

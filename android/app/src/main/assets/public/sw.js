@@ -99,7 +99,7 @@ define(['./workbox-53feb3a3'], (function (workbox) { 'use strict';
     "revision": "3d36fcd78445570438e1196771dda134"
   }, {
     "url": "index.html",
-    "revision": "58f9b79c1a38973852522aff36f98636"
+    "revision": "b662cef34491e90bd0104e9b5fb7db00"
   }, {
     "url": "icon.svg",
     "revision": "343b110dd1c3120aed6c348497b157c4"
@@ -119,6 +119,9 @@ define(['./workbox-53feb3a3'], (function (workbox) { 'use strict';
     "url": "assets/trees-z8-VbPvH.js",
     "revision": null
   }, {
+    "url": "assets/tag-DbeWF3io.js",
+    "revision": null
+  }, {
     "url": "assets/search-FtGz9oo_.js",
     "revision": null
   }, {
@@ -128,16 +131,19 @@ define(['./workbox-53feb3a3'], (function (workbox) { 'use strict';
     "url": "assets/pongara_coastal_safari_1795342715267-DpNc55Uw.jpg",
     "revision": null
   }, {
+    "url": "assets/pencil-CAEijjQs.js",
+    "revision": null
+  }, {
     "url": "assets/map-DwEJVyTf.js",
     "revision": null
   }, {
     "url": "assets/ivindo_djidji_waterfalls_1795342714431-BWkF_Ah2.jpg",
     "revision": null
   }, {
-    "url": "assets/index-IeKiSajg.css",
+    "url": "assets/index-e-g69jLr.js",
     "revision": null
   }, {
-    "url": "assets/index-DeMfVi8P.js",
+    "url": "assets/index-CoLeuCSK.css",
     "revision": null
   }, {
     "url": "assets/icon_navettes_1794990184691-D__gcP5T.jpg",
@@ -176,10 +182,16 @@ define(['./workbox-53feb3a3'], (function (workbox) { 'use strict';
     "url": "assets/createLucideIcon-DNxkVNhU.js",
     "revision": null
   }, {
+    "url": "assets/circle-x-B9DkJ7my.js",
+    "revision": null
+  }, {
     "url": "assets/circle-play-DL8k9lz6.js",
     "revision": null
   }, {
     "url": "assets/chevron-up-3mzWS3jF.js",
+    "revision": null
+  }, {
+    "url": "assets/chevron-right-tgz1G8ob.js",
     "revision": null
   }, {
     "url": "assets/bivouac_equatorial_gear_1795342715941-BkTBUX4n.js",
@@ -188,49 +200,55 @@ define(['./workbox-53feb3a3'], (function (workbox) { 'use strict';
     "url": "assets/bivouac_equatorial_gear_1795342715941-BScsisOL.jpg",
     "revision": null
   }, {
-    "url": "assets/VendorPortalModal-l2KFX9AX.js",
+    "url": "assets/VendorPortalModal-c8Gand1P.js",
     "revision": null
   }, {
-    "url": "assets/TransportsView-CBCcwK_5.js",
+    "url": "assets/TransportsView-mNK00aWV.js",
     "revision": null
   }, {
-    "url": "assets/StoreWorkspace-DUrbrTys.js",
+    "url": "assets/StoreWorkspace-BYmUmJAY.js",
     "revision": null
   }, {
-    "url": "assets/SortiesView-wvvirR1e.js",
+    "url": "assets/StoreModerationModal-BDWo18nS.js",
     "revision": null
   }, {
-    "url": "assets/SiteContributionsSection-DfWPC0_8.js",
+    "url": "assets/SortiesView-BqJkAqHt.js",
     "revision": null
   }, {
-    "url": "assets/SafetyView-CDjooQ4I.js",
+    "url": "assets/SiteContributionsSection-D5uG4pGt.js",
     "revision": null
   }, {
-    "url": "assets/ProfileView-DZ5xnebz.js",
+    "url": "assets/SafetyView-BKdI2bkq.js",
     "revision": null
   }, {
-    "url": "assets/ProfessionalWorkspace-CsIJuueN.js",
+    "url": "assets/ProfileView-CT7KDiEA.js",
     "revision": null
   }, {
-    "url": "assets/PhotoGalleryView-BbeGxRID.js",
+    "url": "assets/ProfileVerificationModal-BQvqw9Jy.js",
     "revision": null
   }, {
-    "url": "assets/OfflineMapsModal-BmRNd6sr.js",
+    "url": "assets/ProfessionalWorkspace-C68Eumg5.js",
     "revision": null
   }, {
-    "url": "assets/MediaCaptureBox-DLR2zeay.js",
+    "url": "assets/PhotoGalleryView-31rG9r9Z.js",
     "revision": null
   }, {
-    "url": "assets/GroundingPanels-Bi1ate54.js",
+    "url": "assets/OfflineMapsModal-CLX-1ihw.js",
     "revision": null
   }, {
-    "url": "assets/ExplorerView-DJUJZ49d.js",
+    "url": "assets/MediaCaptureBox-C0UuOH8k.js",
     "revision": null
   }, {
-    "url": "assets/EquipementView-Dgq6cj_Q.js",
+    "url": "assets/GroundingPanels-JnmlvVX2.js",
     "revision": null
   }, {
-    "url": "assets/CommunityHubModal-CIiw8bJf.js",
+    "url": "assets/ExplorerView-BQqishne.js",
+    "revision": null
+  }, {
+    "url": "assets/EquipementView-DWWS7hxM.js",
+    "revision": null
+  }, {
+    "url": "assets/CommunityHubModal-DNeAbL8V.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

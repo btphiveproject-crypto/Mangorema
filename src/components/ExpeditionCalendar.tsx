@@ -33,6 +33,8 @@ import {
   markEventsSyncedLocalAgenda,
   getLastLocalAgendaSyncAt,
 } from '../utils/calendar';
+import { useLanguage } from '../contexts/LanguageContext';
+import { localizeEvent } from '../i18n/catalogTranslations';
 
 interface ExpeditionCalendarProps {
   events: ExpeditionEvent[];
@@ -165,10 +167,13 @@ function isWeekendDateKey(dateKey: string): boolean {
   return dayOfWeek === 0 || dayOfWeek === 6;
 }
 
-function formatShortChipDate(dateKey: string): string {
-  const [, m, d] = dateKey.split('-').map(Number);
-  if (!m || !d) return dateKey;
-  return `${String(d).padStart(2, '0')} ${SHORT_FRENCH_MONTHS[m - 1] || ''}`;
+function formatShortChipDate(dateKey: string, locale: string): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  return new Date(y, m - 1, d).toLocaleDateString(locale, {
+    day: '2-digit',
+    month: 'short',
+  });
 }
 
 function matchesParkFilter(evt: ExpeditionEvent, selectedPark: string): boolean {
@@ -185,6 +190,35 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
   selectedPark,
   onSelectEvent,
 }) => {
+  const { lang, locale, tr } = useLanguage();
+  const monthNames = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, m) => {
+        const name = new Intl.DateTimeFormat(locale, { month: 'long' }).format(new Date(2026, m, 1));
+        return name.charAt(0).toUpperCase() + name.slice(1);
+      }),
+    [locale]
+  );
+  const shortMonthNames = useMemo(
+    () =>
+      Array.from({ length: 12 }, (_, m) => {
+        const name = new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2026, m, 1));
+        return name.charAt(0).toUpperCase() + name.slice(1);
+      }),
+    [locale]
+  );
+  const weekdays = useMemo(
+    () => [
+      tr('Lun', 'Mon', 'إث'),
+      tr('Mar', 'Tue', 'ثل'),
+      tr('Mer', 'Wed', 'أر'),
+      tr('Jeu', 'Thu', 'خم'),
+      tr('Ven', 'Fri', 'جم'),
+      tr('Sam', 'Sat', 'سب'),
+      tr('Dim', 'Sun', 'أح'),
+    ],
+    [tr]
+  );
   const today = useMemo(() => new Date(), []);
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
     today.getDate()
@@ -281,9 +315,13 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
     setSyncedEventIds(updatedIds);
     setLastSyncedAt(getLastLocalAgendaSyncAt());
     showSyncToast(
-      `Synchro automatique effectuée : ${unsynced.length} nouvelle(s) expédition(s) exportée(s) vers votre agenda local (.ics).`
+      tr(
+        `Synchro automatique effectuée : ${unsynced.length} nouvelle(s) expédition(s) exportée(s) vers votre agenda local (.ics).`,
+        `Auto-sync completed: ${unsynced.length} new expedition(s) exported to your local calendar (.ics).`,
+        `تمت المزامنة التلقائية: تصدير ${unsynced.length} رحلة جديدة إلى تقويمك المحلي (.ics).`
+      )
     );
-  }, [autoSyncEnabled, allUpcomingEvents, syncedEventIds, showSyncToast]);
+  }, [autoSyncEnabled, allUpcomingEvents, syncedEventIds, showSyncToast, tr]);
 
   const handleToggleAutoSync = () => {
     const nextEnabled = !autoSyncEnabled;
@@ -299,17 +337,34 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         setSyncedEventIds(updated);
         setLastSyncedAt(getLastLocalAgendaSyncAt());
         showSyncToast(
-          `Synchronisation automatique activée : ${targets.length} expédition(s) exportée(s) (.ics) vers votre agenda local.`
+          tr(
+            `Synchronisation automatique activée : ${targets.length} expédition(s) exportée(s) (.ics) vers votre agenda local.`,
+            `Auto-sync enabled: ${targets.length} expedition(s) exported (.ics) to your local calendar.`,
+            `تم تفعيل المزامنة التلقائية: تصدير ${targets.length} رحلة (.ics) إلى تقويمك المحلي.`
+          )
         );
       } else {
-        showSyncToast('Synchronisation automatique agenda local activée.');
+        showSyncToast(
+          tr(
+            'Synchronisation automatique agenda local activée.',
+            'Local calendar auto-sync enabled.',
+            'تم تفعيل المزامنة التلقائية للتقويم المحلي.'
+          )
+        );
       }
     } else {
-      showSyncToast('Synchronisation automatique mise en pause (export manuel toujours actif).');
+      showSyncToast(
+        tr(
+          'Synchronisation automatique mise en pause (export manuel toujours actif).',
+          'Auto-sync paused (manual export remains available).',
+          'تم إيقاف المزامنة التلقائية مؤقتًا (التصدير اليدوي متاح دائمًا).'
+        )
+      );
     }
   };
 
   const handleSyncSingleEventICS = (evt: ExpeditionEvent) => {
+    const localized = localizeEvent(evt, lang);
     const safeSlug = evt.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '_')
@@ -318,7 +373,13 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
     const updated = markEventsSyncedLocalAgenda([evt.id]);
     setSyncedEventIds(updated);
     setLastSyncedAt(getLastLocalAgendaSyncAt());
-    showSyncToast(`« ${evt.title} » synchronisée vers votre agenda local (.ics).`);
+    showSyncToast(
+      tr(
+        `« ${localized.title} » synchronisée vers votre agenda local (.ics).`,
+        `"${localized.title}" synced to your local calendar (.ics).`,
+        `تمت مزامنة « ${localized.title} » مع تقويمك المحلي (.ics).`
+      )
+    );
   };
 
   const handleSyncAllVisibleICS = () => {
@@ -328,7 +389,13 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
     const updated = markEventsSyncedLocalAgenda(targets.map((e) => e.id));
     setSyncedEventIds(updated);
     setLastSyncedAt(getLastLocalAgendaSyncAt());
-    showSyncToast(`${targets.length} expédition(s) exportée(s) vers votre agenda local (.ics).`);
+    showSyncToast(
+      tr(
+        `${targets.length} expédition(s) exportée(s) vers votre agenda local (.ics).`,
+        `${targets.length} expedition(s) exported to your local calendar (.ics).`,
+        `تم تصدير ${targets.length} رحلة إلى تقويمك المحلي (.ics).`
+      )
+    );
   };
 
   const handleSelectDateChip = (dateKey: string) => {
@@ -406,7 +473,11 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
 
   return (
     <section
-      aria-label="Calendrier visuel des expéditions à venir et synchronisation agenda local"
+      aria-label={tr(
+        'Calendrier visuel des expéditions à venir et synchronisation agenda local',
+        'Visual calendar of upcoming expeditions and local agenda sync',
+        'التقويم المرئي للرحلات القادمة ومزامنة التقويم المحلي'
+      )}
       className="bg-white dark:bg-slate-900/90 border border-amber-500/35 dark:border-amber-500/25 rounded-3xl p-4 space-y-3.5 shadow-lg dark:shadow-xl"
     >
       {/* Header */}
@@ -416,16 +487,24 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
-                Calendrier des Expéditions À Venir
+                {tr('Calendrier des Expéditions À Venir', 'Upcoming Expeditions Calendar', 'تقويم الرحلات القادمة')}
               </h3>
               <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
-                {allUpcomingEvents.length} à venir
+                {tr(`${allUpcomingEvents.length} à venir`, `${allUpcomingEvents.length} upcoming`, `${allUpcomingEvents.length} قادمة`)}
               </span>
             </div>
             <p className="text-[10px] text-slate-600 dark:text-slate-400">
               {totalMonthExpeditions > 0
-                ? `${totalMonthExpeditions} départ(s) en ${FRENCH_MONTHS[viewMonth]} · Filtrez par date & synchronisez`
-                : `Aucun départ en ${FRENCH_MONTHS[viewMonth]} · Naviguez vers Déc 2026`}
+                ? tr(
+                    `${totalMonthExpeditions} départ(s) en ${monthNames[viewMonth]} · Filtrez par date & synchronisez`,
+                    `${totalMonthExpeditions} departure(s) in ${monthNames[viewMonth]} · Filter by date & sync`,
+                    `${totalMonthExpeditions} رحلات في ${monthNames[viewMonth]} · صفِّ حسب التاريخ وزامن`
+                  )
+                : tr(
+                    `Aucun départ en ${monthNames[viewMonth]} · Naviguez vers ${shortMonthNames[11]} 2026`,
+                    `No departures in ${monthNames[viewMonth]} · Browse to ${shortMonthNames[11]} 2026`,
+                    `لا توجد رحلات في ${monthNames[viewMonth]} · انتقل إلى ${shortMonthNames[11]} 2026`
+                  )}
             </p>
           </div>
         </div>
@@ -436,7 +515,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
             onClick={handleResetMonth}
             className="px-2.5 py-1 rounded-lg bg-stone-100 dark:bg-slate-950 border border-stone-200 dark:border-white/10 hover:border-amber-500/40 text-[10px] font-semibold text-amber-700 dark:text-amber-400 transition shrink-0"
           >
-            Nov 2026
+            {shortMonthNames[10]} 2026
           </button>
         )}
       </div>
@@ -456,11 +535,15 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                Synchro auto agenda local (.ics)
+                {tr('Synchro auto agenda local (.ics)', 'Local calendar auto-sync (.ics)', 'مزامنة تلقائية للتقويم (.ics)')}
               </span>
               <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
-                {syncedUpcomingCount}/{allUpcomingEvents.length} à venir synchronisée(s)
-                {lastSyncedAt ? ` · Dernière synchro ${lastSyncedAt}` : ''}
+                {tr(
+                  `${syncedUpcomingCount}/${allUpcomingEvents.length} à venir synchronisée(s)`,
+                  `${syncedUpcomingCount}/${allUpcomingEvents.length} upcoming synced`,
+                  `${syncedUpcomingCount}/${allUpcomingEvents.length} قادمة متزامنة`
+                )}
+                {lastSyncedAt ? tr(` · Dernière synchro ${lastSyncedAt}`, ` · Last sync ${lastSyncedAt}`, ` · آخر مزامنة ${lastSyncedAt}`) : ''}
               </span>
             </div>
           </div>
@@ -477,8 +560,8 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
             }`}
             title={
               autoSyncEnabled
-                ? 'Désactiver la synchronisation automatique'
-                : 'Activer la synchronisation automatique vers votre agenda local'
+                ? tr('Désactiver la synchronisation automatique', 'Disable auto-sync', 'إيقاف المزامنة التلقائية')
+                : tr('Activer la synchronisation automatique vers votre agenda local', 'Enable local calendar auto-sync', 'تفعيل المزامنة التلقائية للتقويم المحلي')
             }
           >
             <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -498,10 +581,10 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         {/* Date Period Filter Chips */}
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           {[
-            { id: 'upcoming', label: '🗓️ À venir' },
-            { id: 'weekends', label: '🏕️ Week-ends' },
-            { id: 'month', label: `📅 ${SHORT_FRENCH_MONTHS[viewMonth]}` },
-            { id: 'all', label: 'Toutes dates' },
+            { id: 'upcoming', label: tr('🗓️ À venir', '🗓️ Upcoming', '🗓️ القادمة') },
+            { id: 'weekends', label: tr('🏕️ Week-ends', '🏕️ Weekends', '🏕️ عطلة نهاية الأسبوع') },
+            { id: 'month', label: `📅 ${shortMonthNames[viewMonth]}` },
+            { id: 'all', label: tr('Toutes dates', 'All dates', 'جميع التواريخ') },
           ].map((item) => (
             <button
               key={item.id}
@@ -525,10 +608,10 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           <Filter className="w-3 h-3 text-slate-400 shrink-0" />
           {[
-            { id: 'ALL', label: 'Toutes catégories' },
-            { id: 'PUBLIC', label: 'Sorties Publiques' },
-            { id: 'PRIVATE', label: 'Privées' },
-            { id: 'INSTITUTIONAL', label: 'Éco-volontariat' },
+            { id: 'ALL', label: tr('Toutes catégories', 'All categories', 'كل الفئات') },
+            { id: 'PUBLIC', label: tr('Sorties Publiques', 'Public Trips', 'رحلات عامة') },
+            { id: 'PRIVATE', label: tr('Privées', 'Private', 'خاصة') },
+            { id: 'INSTITUTIONAL', label: tr('Éco-volontariat', 'Eco-volunteering', 'تطوع بيئي') },
           ].map((cat) => (
             <button
               key={cat.id}
@@ -551,31 +634,31 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         <button
           type="button"
           onClick={handlePrevMonth}
-          aria-label="Mois précédent"
+          aria-label={tr('Mois précédent', 'Previous month', 'الشهر السابق')}
           className="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 hover:bg-stone-100 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 flex items-center justify-center transition active:scale-95"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
         </button>
 
         <div className="text-center">
           <span className="font-serif-display font-bold text-sm text-slate-900 dark:text-white tracking-wide">
-            {FRENCH_MONTHS[viewMonth]} {viewYear}
+            {monthNames[viewMonth]} {viewYear}
           </span>
         </div>
 
         <button
           type="button"
           onClick={handleNextMonth}
-          aria-label="Mois suivant"
+          aria-label={tr('Mois suivant', 'Next month', 'الشهر التالي')}
           className="w-8 h-8 rounded-xl bg-white dark:bg-slate-900 hover:bg-stone-100 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 flex items-center justify-center transition active:scale-95"
         >
-          <ChevronRight className="w-4 h-4" />
+          <ChevronRight className="w-4 h-4 rtl:rotate-180" />
         </button>
       </div>
 
       {/* Weekday Header */}
       <div className="grid grid-cols-7 gap-1 text-center">
-        {WEEKDAYS.map((dayName) => (
+        {weekdays.map((dayName) => (
           <span
             key={dayName}
             className="text-[10px] font-bold text-slate-500 uppercase tracking-wider py-1"
@@ -606,8 +689,14 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
               onClick={() =>
                 setSelectedDateKey((prev) => (prev === cell.dateKey ? null : cell.dateKey))
               }
-              aria-label={`${cell.day} ${FRENCH_MONTHS[viewMonth]} ${viewYear}${
-                hasExpedition ? ` - ${dayEvents.length} expédition disponible` : ''
+              aria-label={`${cell.day} ${monthNames[viewMonth]} ${viewYear}${
+                hasExpedition
+                  ? tr(
+                      ` - ${dayEvents.length} expédition disponible`,
+                      ` - ${dayEvents.length} expedition available`,
+                      ` - ${dayEvents.length} رحلة متاحة`
+                    )
+                  : ''
               }`}
               className={`aspect-square rounded-xl flex flex-col items-center justify-center relative transition-all text-xs tabular-nums ${
                 isSelected
@@ -636,7 +725,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                       className={`w-1.5 h-1.5 rounded-full ${
                         isSelected ? 'bg-emerald-950' : 'bg-emerald-500'
                       }`}
-                      title="Synchronisé dans l'agenda local"
+                      title={tr("Synchronisé dans l'agenda local", 'Synced to local calendar', 'متزامن مع التقويم المحلي')}
                     />
                   )}
                 </div>
@@ -654,7 +743,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         <div className="space-y-1.5 pt-1 border-t border-stone-200 dark:border-white/5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-              Prochaines dates au calendrier :
+              {tr('Prochaines dates au calendrier :', 'Next calendar dates:', 'التواريخ القادمة في التقويم:')}
             </span>
             {selectedDateKey && (
               <button
@@ -663,12 +752,13 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                 className="text-[10px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-0.5"
               >
                 <X className="w-3 h-3" />
-                <span>Réinitialiser le jour</span>
+                <span>{tr('Réinitialiser le jour', 'Reset day', 'إعادة ضبط اليوم')}</span>
               </button>
             )}
           </div>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {allUpcomingEvents.map(({ evt, dateKey }) => {
+            {allUpcomingEvents.map(({ evt: rawEvt, dateKey }) => {
+              const evt = localizeEvent(rawEvt, lang);
               const isChipSelected = selectedDateKey === dateKey;
               return (
                 <button
@@ -682,7 +772,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                   }`}
                 >
                   <Calendar className="w-3 h-3 shrink-0" />
-                  <span>{formatShortChipDate(dateKey)}</span>
+                  <span>{formatShortChipDate(dateKey, locale)}</span>
                   <span className="opacity-75">· {evt.location.split(',')[0]}</span>
                 </button>
               );
@@ -696,11 +786,11 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
-            <span>Expédition</span>
+            <span>{tr('Expédition', 'Expedition', 'رحلة')}</span>
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400" />
-            <span>Éco-volontariat / Synchro</span>
+            <span>{tr('Éco-volontariat / Synchro', 'Eco-volunteering / Synced', 'تطوع بيئي / متزامن')}</span>
           </span>
         </div>
 
@@ -718,7 +808,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
               className="text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-semibold flex items-center gap-1"
             >
               <Sparkles className="w-3 h-3" />
-              <span>Mois avec départs</span>
+              <span>{tr('Mois avec départs', 'Month with departures', 'شهر به رحلات')}</span>
             </button>
           )}
 
@@ -727,10 +817,14 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
               type="button"
               onClick={handleSyncAllVisibleICS}
               className="px-2.5 py-1 rounded-xl bg-stone-100 dark:bg-slate-950 hover:bg-stone-200 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 text-amber-700 dark:text-amber-300 font-bold text-[10px] flex items-center gap-1 transition active:scale-95"
-              title="Exporter toutes les expéditions affichées vers votre agenda local (.ics)"
+              title={tr(
+                'Exporter toutes les expéditions affichées vers votre agenda local (.ics)',
+                'Export all displayed expeditions to your local calendar (.ics)',
+                'تصدير جميع الرحلات المعروضة إلى تقويمك المحلي (.ics)'
+              )}
             >
               <RefreshCw className="w-3 h-3" />
-              <span>Exporter ({visibleExpeditions.length}) .ics</span>
+              <span>{tr(`Exporter (${visibleExpeditions.length}) .ics`, `Export (${visibleExpeditions.length}) .ics`, `تصدير (${visibleExpeditions.length}) .ics`)}</span>
             </button>
           )}
         </div>
@@ -739,7 +833,8 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
       {/* Filtered Upcoming Expeditions List with Local Agenda Sync */}
       <div className="pt-1 space-y-2.5">
         {visibleExpeditions.length > 0 ? (
-          visibleExpeditions.map((evt) => {
+          visibleExpeditions.map((rawEvt) => {
+            const evt = localizeEvent(rawEvt, lang);
             const isSynced = syncedEventIds.includes(evt.id);
 
             return (
@@ -755,7 +850,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                       </span>
                       {isSynced && (
                         <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35">
-                          ✓ Agenda local
+                          ✓ {tr('Agenda local', 'Local calendar', 'التقويم المحلي')}
                         </span>
                       )}
                     </div>
@@ -764,7 +859,9 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                     </h4>
                   </div>
                   <span className="text-xs font-black font-mono text-amber-700 dark:text-amber-400 shrink-0 tabular-nums">
-                    {evt.basePrice === 0 ? 'Gratuit' : `${evt.basePrice.toLocaleString('fr-FR')} F`}
+                    {evt.basePrice === 0
+                      ? tr('Gratuit', 'Free', 'مجاني')
+                      : `${evt.basePrice.toLocaleString(locale)} ${tr('F', 'XAF', 'ف')}`}
                   </span>
                 </div>
 
@@ -784,7 +881,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => handleSyncSingleEventICS(evt)}
+                      onClick={() => handleSyncSingleEventICS(rawEvt)}
                       className={`min-h-[36px] px-2.5 py-1 rounded-xl font-bold text-[10px] flex items-center gap-1 border transition ${
                         isSynced
                           ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
@@ -796,27 +893,31 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
                       ) : (
                         <CalendarPlus className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                       )}
-                      <span>{isSynced ? 'Synchronisé (.ics)' : 'Agenda (.ics)'}</span>
+                      <span>
+                        {isSynced
+                          ? tr('Synchronisé (.ics)', 'Synced (.ics)', 'تمت المزامنة (.ics)')
+                          : tr('Agenda (.ics)', 'Calendar (.ics)', 'التقويم (.ics)')}
+                      </span>
                     </button>
 
                     <a
-                      href={getEventGoogleCalendarUrl(evt)}
+                      href={getEventGoogleCalendarUrl(rawEvt)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 hover:border-amber-500/40 text-slate-700 dark:text-slate-200 font-semibold text-[10px] flex items-center gap-1 transition"
                     >
                       <ExternalLink className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span>Google Agenda</span>
+                      <span>{tr('Google Agenda', 'Google Calendar', 'تقويم غوغل')}</span>
                     </a>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => onSelectEvent(evt)}
+                    onClick={() => onSelectEvent(rawEvt)}
                     className="min-h-[36px] px-3 py-1 copper-gradient text-slate-950 font-black rounded-xl text-[11px] flex items-center gap-1 shrink-0 shadow active:scale-95 transition whitespace-nowrap"
                   >
-                    <span>Réserver</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <span>{tr('Réserver', 'Book', 'احجز')}</span>
+                    <ArrowRight className="w-3 h-3 rtl:rotate-180" />
                   </button>
                 </div>
               </div>
@@ -828,8 +929,16 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
               <Calendar className="w-4 h-4 text-slate-500 shrink-0" />
               <span className="text-[11px] truncate">
                 {selectedDateKey
-                  ? `Aucune expédition prévue le ${selectedDateKey.split('-').reverse().join('/')}.`
-                  : 'Aucune expédition correspondante pour ce filtre.'}
+                  ? tr(
+                      `Aucune expédition prévue le ${selectedDateKey.split('-').reverse().join('/')}.`,
+                      `No expedition scheduled on ${selectedDateKey}.`,
+                      `لا توجد رحلة مجدولة في ${selectedDateKey}.`
+                    )
+                  : tr(
+                      'Aucune expédition correspondante pour ce filtre.',
+                      'No matching expeditions for this filter.',
+                      'لا توجد رحلات مطابقة لهذا الفلتر.'
+                    )}
               </span>
             </div>
             <button
@@ -841,7 +950,7 @@ export const ExpeditionCalendar: React.FC<ExpeditionCalendarProps> = ({
               }}
               className="text-[11px] text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-bold shrink-0 whitespace-nowrap"
             >
-              Voir à venir →
+              {tr('Voir à venir →', 'See upcoming →', 'عرض القادمة ←')}
             </button>
           </div>
         )}

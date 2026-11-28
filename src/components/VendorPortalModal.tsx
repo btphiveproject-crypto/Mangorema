@@ -29,6 +29,7 @@ import {
   VendorListing,
   VendorListingKind,
 } from '../types';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface VendorPortalModalProps {
   isOpen: boolean;
@@ -50,8 +51,11 @@ interface VendorPortalModalProps {
     stockOrCapacity: number;
     description: string;
   }) => Promise<void>;
-  onUpdateListing: (listing: VendorListing) => Promise<void>;
-  onDeleteListing: (listingId: string) => Promise<void>;
+  onUpdateListing: (
+    listing: VendorListing,
+    options?: { stockOrStatusOnly?: boolean }
+  ) => Promise<void>;
+  onDeleteListing: (listingId: string, imageStoragePath?: string) => Promise<void>;
   onUpdateOrderFulfillment: (order: MarketplaceOrder, nextStatus: FulfillmentStatus) => Promise<void>;
   onRefundOrder: (order: MarketplaceOrder, reason: string) => Promise<void>;
 }
@@ -69,6 +73,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
   onUpdateOrderFulfillment,
   onRefundOrder,
 }) => {
+  const { locale, tr } = useLanguage();
   const [tab, setTab] = useState<'analytics' | 'listings' | 'orders'>('analytics');
   const [showForm, setShowForm] = useState(false);
 
@@ -125,15 +130,15 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
     const numDeposit = listingKind === 'rental' ? Math.max(0, Math.round(Number(depositAmount))) : undefined;
 
     if (title.trim().length < 3) {
-      setFormError('Le titre doit contenir au moins 3 caractères.');
+      setFormError(tr('Le titre doit contenir au moins 3 caractères.', 'Title must be at least 3 characters.', 'يجب أن يتكون العنوان من 3 أحرف على الأقل.'));
       return;
     }
     if (description.trim().length < 5) {
-      setFormError('Veuillez rédiger une courte description (5 car. min).');
+      setFormError(tr('Veuillez rédiger une courte description (5 car. min).', 'Please write a short description (min 5 chars).', 'يرجى كتابة وصف قصير (5 أحرف على الأقل).'));
       return;
     }
     if (!Number.isFinite(numPrice) || numPrice < 0) {
-      setFormError('Veuillez saisir un tarif valide en FCFA.');
+      setFormError(tr('Veuillez saisir un tarif valide en FCFA.', 'Please enter a valid rate in FCFA.', 'يرجى إدخال سعر صالح بفرنك CFA.'));
       return;
     }
 
@@ -164,7 +169,9 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
       setDescription('');
       setShowForm(false);
     } catch (err: unknown) {
-      setFormError(err instanceof Error ? err.message : 'Erreur lors de la publication.');
+      setFormError(
+        err instanceof Error ? err.message : tr('Erreur lors de la publication.', 'Error while publishing.', 'حدث خطأ أثناء النشر.')
+      );
     } finally {
       setIsSaving(false);
     }
@@ -187,10 +194,10 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-                Espace Pro &amp; Partenaires Gabon
+                {tr('Espace Pro & Partenaires Gabon', 'Pro & Partners Space Gabon', 'فضاء المحترفين والشركاء في الغابون')}
               </span>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
-                Prestataire &amp; Vendeur
+                {tr('Prestataire & Vendeur', 'Provider & Vendor', 'مقدم خدمات وبائع')}
               </h3>
             </div>
           </div>
@@ -198,6 +205,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-9 h-9 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -216,7 +224,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>Revenus</span>
+            <span>{tr('Revenus', 'Revenue', 'الإيرادات')}</span>
           </button>
 
           <button
@@ -229,7 +237,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
             }`}
           >
             <Package className="w-3.5 h-3.5" />
-            <span>Offres ({myListings.length})</span>
+            <span>{tr('Offres', 'Listings', 'العروض')} ({myListings.length})</span>
           </button>
 
           <button
@@ -242,7 +250,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
-            <span>Commandes ({orders.length})</span>
+            <span>{tr('Commandes', 'Orders', 'الطلبات')} ({orders.length})</span>
           </button>
         </div>
 
@@ -250,7 +258,11 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
           {!authUser && (
             <div className="bg-amber-50 dark:bg-amber-950/35 border border-amber-500/40 rounded-2xl p-3 flex items-center justify-between gap-2">
               <span className="text-[11px] text-amber-900 dark:text-amber-200 font-medium">
-                Connectez votre compte Google pour publier des offres et gérer vos commandes sur Firestore.
+                {tr(
+                  'Connectez votre compte Google pour publier des offres et gérer vos commandes sur Firestore.',
+                  'Sign in with Google to publish listings and manage your orders on Firestore.',
+                  'سجل الدخول بحساب Google لنشر العروض وإدارة طلباتك على Firestore.'
+                )}
               </span>
               {onSignInGoogle && (
                 <button
@@ -259,7 +271,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                   className="px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-[11px] flex items-center gap-1 shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Connexion</span>
+                  <span>{tr('Connexion', 'Sign in', 'دخول')}</span>
                 </button>
               )}
             </div>
@@ -271,52 +283,52 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
               <div className="grid grid-cols-2 gap-2.5 tabular-nums">
                 <div className="bg-stone-50 dark:bg-slate-900/90 border border-stone-200 dark:border-white/10 rounded-2xl p-3">
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold block">
-                    Volume Brut (GMV)
+                    {tr('Volume Brut (GMV)', 'Gross Volume (GMV)', 'الحجم الإجمالي (GMV)')}
                   </span>
                   <strong className="text-lg font-black text-slate-900 dark:text-white font-mono mt-1 block">
-                    {financials.grossSales.toLocaleString('fr-FR')} F
+                    {financials.grossSales.toLocaleString(locale)} F
                   </strong>
                   <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
-                    {financials.confirmedCount} commande(s) validée(s)
+                    {financials.confirmedCount} {tr('commande(s) validée(s)', 'confirmed order(s)', 'طلب(ات) مؤكدة')}
                   </span>
                 </div>
 
                 <div className="bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-500/35 rounded-2xl p-3">
                   <span className="text-[10px] text-emerald-800 dark:text-emerald-300 uppercase font-bold block">
-                    Revenu Net Partenaire
+                    {tr('Revenu Net Partenaire', 'Net Partner Revenue', 'صافي دخل الشريك')}
                   </span>
                   <strong className="text-lg font-black text-emerald-700 dark:text-emerald-300 font-mono mt-1 block">
-                    {financials.netRevenue.toLocaleString('fr-FR')} F
+                    {financials.netRevenue.toLocaleString(locale)} F
                   </strong>
                   <span className="text-[10px] text-emerald-800/80 dark:text-emerald-400">
-                    90% reversé · Airtel / Moov / GhettoPay
+                    {tr('90% reversé · Airtel / Moov / GhettoPay', '90% payout · Airtel / Moov / GhettoPay', 'تحويل 90% · Airtel / Moov / GhettoPay')}
                   </span>
                 </div>
               </div>
 
               <div className="bg-stone-50 dark:bg-slate-950/75 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-2 text-xs tabular-nums">
                 <div className="flex justify-between">
-                  <span className="text-slate-600 dark:text-slate-400">Commission plateforme (10%)</span>
+                  <span className="text-slate-600 dark:text-slate-400">{tr('Commission plateforme (10%)', 'Platform fee (10%)', 'عمولة المنصة (10%)')}</span>
                   <strong className="font-mono text-amber-700 dark:text-amber-400">
-                    {financials.totalCommission.toLocaleString('fr-FR')} FCFA
+                    {financials.totalCommission.toLocaleString(locale)} FCFA
                   </strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600 dark:text-slate-400">Cautions locations séquestrées</span>
+                  <span className="text-slate-600 dark:text-slate-400">{tr('Cautions locations séquestrées', 'Held rental deposits', 'ودائع التأجير المحجوزة')}</span>
                   <strong className="font-mono text-slate-900 dark:text-white">
-                    {financials.heldDeposits.toLocaleString('fr-FR')} FCFA
+                    {financials.heldDeposits.toLocaleString(locale)} FCFA
                   </strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600 dark:text-slate-400">Montants remboursés</span>
+                  <span className="text-slate-600 dark:text-slate-400">{tr('Montants remboursés', 'Refunded amounts', 'المبالغ المستردة')}</span>
                   <strong className="font-mono text-red-600 dark:text-red-400">
-                    {financials.refundedTotal.toLocaleString('fr-FR')} FCFA
+                    {financials.refundedTotal.toLocaleString(locale)} FCFA
                   </strong>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-stone-200 dark:border-white/10">
-                  <span className="text-slate-600 dark:text-slate-400">Fiches actives en catalogue</span>
+                  <span className="text-slate-600 dark:text-slate-400">{tr('Fiches actives en catalogue', 'Active catalog listings', 'العروض النشطة في الدليل')}</span>
                   <strong className="font-mono text-emerald-700 dark:text-emerald-400">
-                    {myListings.filter((l) => l.status === 'ACTIVE').length} active(s)
+                    {myListings.filter((l) => l.status === 'ACTIVE').length} {tr('active(s)', 'active', 'نشط')}
                   </strong>
                 </div>
               </div>
@@ -336,7 +348,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                   className="px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center gap-1 shadow"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{showForm ? 'Masquer' : 'Nouvelle offre'}</span>
+                  <span>{showForm ? tr('Masquer', 'Hide', 'إخفاء') : tr('Nouvelle offre', 'New listing', 'عرض جديد')}</span>
                 </button>
               </div>
 
@@ -357,7 +369,11 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        {k === 'product' ? 'Produit' : k === 'rental' ? 'Location' : 'Activité'}
+                        {k === 'product'
+                          ? tr('Produit', 'Product', 'منتج')
+                          : k === 'rental'
+                          ? tr('Location', 'Rental', 'تأجير')
+                          : tr('Activité', 'Activity', 'نشاط')}
                       </button>
                     ))}
                   </div>
@@ -366,7 +382,11 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                     type="text"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Titre (ex: Hamac Jungle Moustiquaire ou Trek Akanda)"
+                    placeholder={tr(
+                      'Titre (ex: Hamac Jungle Moustiquaire ou Trek Akanda)',
+                      'Title (e.g. Jungle Mosquito Hammock or Akanda Trek)',
+                      'العنوان (مثال: أرجوحة غابة مع ناموسية أو رحلة أكاندا)'
+                    )}
                     className="w-full bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   />
 
@@ -375,14 +395,14 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                       type="text"
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
-                      placeholder="Catégorie"
+                      placeholder={tr('Catégorie', 'Category', 'الفئة')}
                       className="w-full bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                     <input
                       type="text"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
-                      placeholder="Lieu / Retrait"
+                      placeholder={tr('Lieu / Retrait', 'Location / Pickup', 'المكان / الاستلام')}
                       className="w-full bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
                   </div>
@@ -390,7 +410,9 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] text-slate-500 block mb-0.5">
-                        {listingKind === 'rental' ? 'Tarif / jour (FCFA)' : 'Prix (FCFA)'}
+                        {listingKind === 'rental'
+                          ? tr('Tarif / jour (FCFA)', 'Rate / day (FCFA)', 'السعر / يوم (FCFA)')
+                          : tr('Prix (FCFA)', 'Price (FCFA)', 'السعر (FCFA)')}
                       </label>
                       <input
                         type="number"
@@ -402,7 +424,9 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                     </div>
                     <div>
                       <label className="text-[10px] text-slate-500 block mb-0.5">
-                        {listingKind === 'activity' ? 'Places dispo' : 'Stock initial'}
+                        {listingKind === 'activity'
+                          ? tr('Places dispo', 'Available spots', 'الأماكن المتاحة')
+                          : tr('Stock initial', 'Initial stock', 'المخزون الأولي')}
                       </label>
                       <input
                         type="number"
@@ -416,7 +440,9 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
 
                   {listingKind === 'rental' && (
                     <div>
-                      <label className="text-[10px] text-slate-500 block mb-0.5">Caution séquestrée (FCFA)</label>
+                      <label className="text-[10px] text-slate-500 block mb-0.5">
+                        {tr('Caution séquestrée (FCFA)', 'Held deposit (FCFA)', 'التأمين المحجوز (FCFA)')}
+                      </label>
                       <input
                         type="number"
                         min={0}
@@ -432,7 +458,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>Activer la localisation GPS</span>
+                          <span>{tr('Activer la localisation GPS', 'Enable GPS location', 'تفعيل موقع GPS')}</span>
                         </span>
                         <button
                           type="button"
@@ -443,7 +469,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                               : 'bg-stone-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-stone-200 dark:border-white/10'
                           }`}
                         >
-                          {locationEnabled ? 'Activée' : 'Désactivée'}
+                          {locationEnabled ? tr('Activée', 'Enabled', 'مفعّل') : tr('Désactivée', 'Disabled', 'معطّل')}
                         </button>
                       </div>
                       {locationEnabled && (
@@ -453,7 +479,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             step="0.0001"
                             value={lat}
                             onChange={(e) => setLat(e.target.value)}
-                            placeholder="Lat"
+                            placeholder={tr('Lat', 'Lat', 'خط العرض')}
                             className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-lg px-2 py-1.5 text-[11px] font-mono tabular-nums"
                           />
                           <input
@@ -461,7 +487,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             step="0.0001"
                             value={lng}
                             onChange={(e) => setLng(e.target.value)}
-                            placeholder="Lng"
+                            placeholder={tr('Lng', 'Lng', 'خط الطول')}
                             className="bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-lg px-2 py-1.5 text-[11px] font-mono tabular-nums"
                           />
                           <button
@@ -487,7 +513,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             }}
                             className="px-2 py-1.5 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold text-[10px]"
                           >
-                            {isLocating ? '...' : 'Mon GPS'}
+                            {isLocating ? '...' : tr('Mon GPS', 'My GPS', 'موقعي')}
                           </button>
                         </div>
                       )}
@@ -498,7 +524,11 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                     rows={2}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Description détaillée, consignes sécurité et points de retrait..."
+                    placeholder={tr(
+                      'Description détaillée, consignes sécurité et points de retrait...',
+                      'Detailed description, safety rules and pickup points...',
+                      'وصف مفصل وإرشادات السلامة ونقاط الاستلام...'
+                    )}
                     className="w-full bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                   />
 
@@ -514,14 +544,22 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                     disabled={isSaving}
                     className="w-full min-h-[42px] py-2 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5"
                   >
-                    {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Publier au catalogue MANGOREMA'}
+                    {isSaving ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      tr('Publier au catalogue MANGOREMA', 'Publish to MANGOREMA catalog', 'نشر في دليل MANGOREMA')
+                    )}
                   </button>
                 </form>
               )}
 
               {myListings.length === 0 ? (
                 <div className="bg-stone-50 dark:bg-slate-900/60 border border-stone-200 dark:border-white/10 rounded-2xl p-6 text-center text-xs text-slate-600 dark:text-slate-400">
-                  Aucune fiche partenaire publiée. Cliquez sur « Nouvelle offre » pour proposer une activité, un équipement à louer ou un article boutique.
+                  {tr(
+                    'Aucune fiche partenaire publiée. Cliquez sur « Nouvelle offre » pour proposer une activité, un équipement à louer ou un article boutique.',
+                    'No partner listing published yet. Click "New listing" to offer an activity, rental gear, or shop item.',
+                    'لم يتم نشر أي عرض شريك بعد. انقر على « عرض جديد » لإضافة نشاط أو معدات للتأجير أو منتج للمتجر.'
+                  )}
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -533,13 +571,27 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
-                            {listing.listingKind} · {listing.status}
+                            {listing.listingKind === 'product'
+                              ? tr('Produit', 'Product', 'منتج')
+                              : listing.listingKind === 'rental'
+                              ? tr('Location', 'Rental', 'تأجير')
+                              : tr('Activité', 'Activity', 'نشاط')}{' '}
+                            ·{' '}
+                            {listing.status === 'ACTIVE'
+                              ? tr('ACTIF', 'ACTIVE', 'نشط')
+                              : tr('PAUSE', 'PAUSED', 'متوقف')}
+                            {listing.listingKind !== 'activity' &&
+                              (listing.moderationStatus === 'APPROVED'
+                                ? ` · ${tr('Validé', 'Approved', 'معتمد')}`
+                                : listing.moderationStatus === 'REJECTED'
+                                ? ` · ${tr('Refusé', 'Rejected', 'مرفوض')}`
+                                : ` · ${tr('En attente modération', 'Pending moderation', 'قيد المراجعة')}`)}
                           </span>
                           <h4 className="font-bold text-xs text-slate-900 dark:text-white truncate">
                             {listing.title}
                           </h4>
                           <p className="text-[10px] text-slate-500 truncate">
-                            {listing.location} · {listing.price.toLocaleString('fr-FR')} F
+                            {listing.location} · {listing.price.toLocaleString(locale)} F
                           </p>
                         </div>
 
@@ -561,35 +613,41 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
                                   : 'bg-white dark:bg-slate-950 border-stone-200 dark:border-white/10 text-slate-500'
                               }`}
-                              title="Activer ou désactiver la localisation GPS"
+                              title={tr('Activer ou désactiver la localisation GPS', 'Enable or disable GPS location', 'تفعيل أو تعطيل موقع GPS')}
                             >
                               <MapPin className="w-3 h-3" />
-                              <span>{listing.locationEnabled !== false ? 'GPS' : 'Off'}</span>
+                              <span>{listing.locationEnabled !== false ? 'GPS' : tr('Off', 'Off', 'مغلق')}</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateListing({
-                                ...listing,
-                                status: listing.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
-                              })
-                            }
-                            className="p-1.5 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300"
-                            title={listing.status === 'ACTIVE' ? 'Mettre en pause' : 'Activer'}
-                          >
-                            {listing.status === 'ACTIVE' ? (
-                              <PauseCircle className="w-4 h-4 text-amber-600" />
-                            ) : (
-                              <PlayCircle className="w-4 h-4 text-emerald-600" />
-                            )}
-                          </button>
+                          {(listing.listingKind === 'activity' ||
+                            listing.moderationStatus === 'APPROVED') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateListing(
+                                  {
+                                    ...listing,
+                                    status: listing.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
+                                  },
+                                  { stockOrStatusOnly: true }
+                                )
+                              }
+                              className="p-1.5 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300"
+                              title={listing.status === 'ACTIVE' ? tr('Mettre en pause', 'Pause', 'إيقاف مؤقت') : tr('Activer', 'Activate', 'تفعيل')}
+                            >
+                              {listing.status === 'ACTIVE' ? (
+                                <PauseCircle className="w-4 h-4 text-amber-600" />
+                              ) : (
+                                <PlayCircle className="w-4 h-4 text-emerald-600" />
+                              )}
+                            </button>
+                          )}
 
                           <button
                             type="button"
-                            onClick={() => onDeleteListing(listing.id)}
+                            onClick={() => onDeleteListing(listing.id, listing.imageStoragePath)}
                             className="p-1.5 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-red-500"
-                            title="Supprimer"
+                            title={tr('Supprimer', 'Delete', 'حذف')}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -597,15 +655,20 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                       </div>
 
                       <div className="flex items-center justify-between pt-2 border-t border-stone-200 dark:border-white/5 text-xs">
-                        <span className="text-[11px] text-slate-600 dark:text-slate-400">Stock / Capacité</span>
+                        <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                          {tr('Stock / Capacité', 'Stock / Capacity', 'المخزون / السعة')}
+                        </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() =>
-                              onUpdateListing({
-                                ...listing,
-                                stockOrCapacity: Math.max(0, listing.stockOrCapacity - 1),
-                              })
+                              onUpdateListing(
+                                {
+                                  ...listing,
+                                  stockOrCapacity: Math.max(0, listing.stockOrCapacity - 1),
+                                },
+                                { stockOrStatusOnly: true }
+                              )
                             }
                             className="w-7 h-7 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center"
                           >
@@ -617,10 +680,13 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              onUpdateListing({
-                                ...listing,
-                                stockOrCapacity: listing.stockOrCapacity + 1,
-                              })
+                              onUpdateListing(
+                                {
+                                  ...listing,
+                                  stockOrCapacity: listing.stockOrCapacity + 1,
+                                },
+                                { stockOrStatusOnly: true }
+                              )
                             }
                             className="w-7 h-7 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center"
                           >
@@ -640,7 +706,11 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
             <div className="space-y-2.5">
               {orders.length === 0 ? (
                 <div className="bg-stone-50 dark:bg-slate-900/60 border border-stone-200 dark:border-white/10 rounded-2xl p-6 text-center text-xs text-slate-600 dark:text-slate-400">
-                  Aucune commande unifiée enregistrée pour le moment.
+                  {tr(
+                    'Aucune commande unifiée enregistrée pour le moment.',
+                    'No unified orders recorded yet.',
+                    'لا توجد طلبات مسجلة حتى الآن.'
+                  )}
                 </div>
               ) : (
                 orders.map((ord) => {
@@ -658,14 +728,14 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             {ord.refNumber} · {ord.paymentStatus}
                           </span>
                           <p className="font-bold text-slate-900 dark:text-white truncate mt-0.5">
-                            {ord.items.map((i) => `${i.quantity}x ${i.title}`).join(' · ') || 'Commande MANGOREMA'}
+                            {ord.items.map((i) => `${i.quantity}x ${i.title}`).join(' · ') || tr('Commande MANGOREMA', 'MANGOREMA Order', 'طلب MANGOREMA')}
                           </p>
                           <span className="text-[10px] text-slate-500">
-                            Statut logistique : <strong>{ord.fulfillmentStatus}</strong>
+                            {tr('Statut logistique :', 'Fulfillment status:', 'حالة التجهيز:')} <strong>{ord.fulfillmentStatus}</strong>
                           </span>
                         </div>
                         <strong className="font-mono text-amber-700 dark:text-amber-400 shrink-0 tabular-nums">
-                          {ord.grandTotalCharged.toLocaleString('fr-FR')} F
+                          {ord.grandTotalCharged.toLocaleString(locale)} F
                         </strong>
                       </div>
 
@@ -693,10 +763,10 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>
                               {ord.fulfillmentStatus === 'COMPLETED'
-                                ? 'Terminée'
+                                ? tr('Terminée', 'Completed', 'مكتمل')
                                 : ord.fulfillmentStatus === 'READY_PICKUP'
-                                ? 'Clôturer'
-                                : 'Avancer préparation'}
+                                ? tr('Clôturer', 'Complete', 'إغلاق')
+                                : tr('Avancer préparation', 'Advance prep', 'تقدم التجهيز')}
                             </span>
                           </button>
 
@@ -706,7 +776,10 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             onClick={async () => {
                               setBusyOrderId(ord.id);
                               try {
-                                await onRefundOrder(ord, 'Remboursement validé depuis Espace Prestataire');
+                                await onRefundOrder(
+                                  ord,
+                                  tr('Remboursement validé depuis Espace Prestataire', 'Refund approved from Vendor Portal', 'تمت الموافقة على الاسترداد من بوابة المزود')
+                                );
                               } finally {
                                 setBusyOrderId(null);
                               }
@@ -714,7 +787,7 @@ export const VendorPortalModal: React.FC<VendorPortalModalProps> = ({
                             className="py-1.5 px-2.5 bg-red-50 dark:bg-red-950/50 border border-red-500/40 text-red-700 dark:text-red-300 font-bold rounded-xl text-[11px] flex items-center gap-1"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
-                            <span>Rembourser</span>
+                            <span>{tr('Rembourser', 'Refund', 'استرداد')}</span>
                           </button>
                         </div>
                       )}

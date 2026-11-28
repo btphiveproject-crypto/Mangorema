@@ -23,6 +23,8 @@ import {
   markGmailMessageRead,
   trashGmailMessage,
 } from '../utils/gmailService';
+import { useLanguage } from '../contexts/LanguageContext';
+import { localizeEvent } from '../i18n/catalogTranslations';
 import {
   Mail,
   Send,
@@ -123,6 +125,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
   bookings,
   events,
 }) => {
+  const { lang, locale, tr } = useLanguage();
   const [activeTab, setActiveTab] = useState<'inbox' | 'compose'>('inbox');
   const [needsAuth, setNeedsAuth] = useState<boolean>(() => !authUser || !getGoogleAccessToken());
   const [isAuthorizing, setIsAuthorizing] = useState(false);
@@ -160,30 +163,58 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
   // Pre-fill initial compose template with user's first booking or expedition
   useEffect(() => {
     if (!subject && !body) {
-      const traveler = authUser?.displayName || 'Explorateur MANGOREMA';
+      const traveler =
+        authUser?.displayName ||
+        tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA');
       if (bookings[0]) {
         const bk = bookings[0];
-        setSubject(`Confirmation Expédition MANGOREMA — Pass ${bk.refNumber} (${bk.eventTitle})`);
+        const matchedEvt = events.find((e) => e.id === bk.eventId);
+        const evtTitle = matchedEvt ? localizeEvent(matchedEvt, lang).title : bk.eventTitle;
+        setSubject(
+          tr(
+            `Confirmation Expédition MANGOREMA — Pass ${bk.refNumber} (${evtTitle})`,
+            `MANGOREMA Expedition Confirmation — Pass ${bk.refNumber} (${evtTitle})`,
+            `تأكيد رحلة MANGOREMA — تذكرة ${bk.refNumber} (${evtTitle})`
+          )
+        );
         const paymentLabel =
           bk.paymentMethod === 'AIRTEL'
             ? 'Airtel Money'
             : bk.paymentMethod === 'GHETTOPAY'
             ? 'GhettoPay (ghettopay.com)'
             : 'Moov Money';
+        const shuttleText = bk.shuttleIncluded
+          ? bk.shuttleDetail || tr('Navette incluse', 'Shuttle included', 'النقل مشمول')
+          : tr('Accès autonome', 'Self-access', 'وصول مستقل');
+        const guideText = bk.guideIncluded
+          ? tr(' · Écoguide ANPN inclus', ' · ANPN Eco-guide included', ' · مرشد ANPN البيئي مشمول')
+          : '';
         setBody(
-          `Bonjour,\n\nVoici le récapitulatif de ma réservation d'expédition MANGOREMA au Gabon :\n• Sortie : ${bk.eventTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Paiement : ${bk.totalAmount.toLocaleString('fr-FR')} FCFA (${paymentLabel})\n• Logistique : ${
-            bk.shuttleIncluded ? bk.shuttleDetail || 'Navette incluse' : 'Accès autonome'
-          }${bk.guideIncluded ? ' · Écoguide ANPN inclus' : ''}\n\nBien cordialement,\n${traveler}`
+          tr(
+            `Bonjour,\n\nVoici le récapitulatif de ma réservation d'expédition MANGOREMA au Gabon :\n• Sortie : ${evtTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Paiement : ${bk.totalAmount.toLocaleString(locale)} FCFA (${paymentLabel})\n• Logistique : ${shuttleText}${guideText}\n\nBien cordialement,\n${traveler}`,
+            `Hello,\n\nHere is the summary of my MANGOREMA expedition booking in Gabon:\n• Outing: ${evtTitle}\n• Date: ${bk.eventDate}\n• Location: ${bk.location}\n• Pass Reference: ${bk.refNumber}\n• Payment: ${bk.totalAmount.toLocaleString(locale)} FCFA (${paymentLabel})\n• Logistics: ${shuttleText}${guideText}\n\nBest regards,\n${traveler}`,
+            `مرحباً،\n\nإليك ملخص حجزي لرحلة MANGOREMA في الغابون:\n• الرحلة: ${evtTitle}\n• التاريخ: ${bk.eventDate}\n• الموقع: ${bk.location}\n• مرجع التذكرة: ${bk.refNumber}\n• الدفع: ${bk.totalAmount.toLocaleString(locale)} FCFA (${paymentLabel})\n• اللوجستيات: ${shuttleText}${guideText}\n\nمع أطيب التحيات،\n${traveler}`
+          )
         );
       } else if (events[0]) {
-        const evt = events[0];
-        setSubject(`Itinéraire MANGOREMA : ${evt.title}`);
+        const evt = localizeEvent(events[0], lang);
+        setSubject(
+          tr(
+            `Itinéraire MANGOREMA : ${evt.title}`,
+            `MANGOREMA Itinerary: ${evt.title}`,
+            `مسار MANGOREMA: ${evt.title}`
+          )
+        );
         setBody(
-          `Bonjour,\n\nVoici les détails de mon itinéraire nature au Gabon :\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n\nBien cordialement,\n${traveler}`
+          tr(
+            `Bonjour,\n\nVoici les détails de mon itinéraire nature au Gabon :\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n\nBien cordialement,\n${traveler}`,
+            `Hello,\n\nHere are the details of my nature itinerary in Gabon:\n• Park: ${evt.parkName} (${evt.location})\n• Date: ${evt.date} · Duration: ${evt.duration}\n• Difficulty: ${evt.difficulty} (${evt.distance})\n\nBest regards,\n${traveler}`,
+            `مرحباً،\n\nإليك تفاصيل مساري الطبيعي في الغابون:\n• المنتزه: ${evt.parkName} (${evt.location})\n• التاريخ: ${evt.date} · المدة: ${evt.duration}\n• الصعوبة: ${evt.difficulty} (${evt.distance})\n\nمع أطيب التحيات،\n${traveler}`
+          )
         );
       }
     }
-  }, [bookings, events, authUser?.displayName, subject, body]);
+  }, [bookings, events, authUser?.displayName, subject, body, lang, locale, tr]);
 
   const showFeedback = (type: 'success' | 'warn', text: string) => {
     setFeedback({ type, text });
@@ -231,7 +262,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
         setMessages(list);
         setHasLoadedInboxOnce(true);
         setLastSyncedAtLabel(
-          new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+          new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
         );
         setSelectedMessage((prev) =>
           prev ? list.find((m) => m.id === prev.id) || null : null
@@ -242,16 +273,28 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
           setNeedsAuth(true);
           showFeedback(
             'warn',
-            'La session Gmail a expiré. Cliquez sur « Sign in with Google » pour synchroniser vos e-mails.'
+            tr(
+              'La session Gmail a expiré. Cliquez sur « Se connecter avec Google » pour synchroniser vos e-mails.',
+              'Gmail session expired. Click "Sign in with Google" to sync your emails.',
+              'انتهت صلاحية جلسة Gmail. انقر على "تسجيل الدخول عبر Google" لمزامنة رسائلك.'
+            )
           );
         } else {
-          showFeedback('warn', msg || 'Impossible de synchroniser vos e-mails Gmail.');
+          showFeedback(
+            'warn',
+            msg ||
+              tr(
+                'Impossible de synchroniser vos e-mails Gmail.',
+                'Unable to sync your Gmail messages.',
+                'تعذر مزامنة رسائل Gmail الخاصة بك.'
+              )
+          );
         }
       } finally {
         setIsLoadingMessages(false);
       }
     },
-    [ensureToken, filterPreset, searchInput]
+    [ensureToken, filterPreset, searchInput, locale, tr]
   );
 
   // Sync auth state & auto-load reservation emails when an in-memory Google token is available
@@ -286,7 +329,15 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.includes('popup-closed')) {
-        showFeedback('warn', msg || 'Autorisation Gmail annulée ou refusée.');
+        showFeedback(
+          'warn',
+          msg ||
+            tr(
+              'Autorisation Gmail annulée ou refusée.',
+              'Gmail authorization cancelled or denied.',
+              'تم إلغاء أو رفض إذن Gmail.'
+            )
+        );
       }
     } finally {
       setIsAuthorizing(false);
@@ -296,52 +347,111 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
   const handleRequestSelfBookingTestEmail = () => {
     if (!authUser?.email || !bookings[0]) return;
     const bk = bookings[0];
-    const traveler = authUser.displayName || 'Explorateur MANGOREMA';
+    const matchedEvt = events.find((e) => e.id === bk.eventId);
+    const evtTitle = matchedEvt ? localizeEvent(matchedEvt, lang).title : bk.eventTitle;
+    const traveler =
+      authUser.displayName ||
+      tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA');
     const paymentLabel =
       bk.paymentMethod === 'AIRTEL'
         ? 'Airtel Money'
         : bk.paymentMethod === 'GHETTOPAY'
         ? 'GhettoPay (ghettopay.com)'
         : 'Moov Money';
+    const shuttleText = bk.shuttleIncluded
+      ? bk.shuttleDetail || tr('Incluse', 'Included', 'مشمول')
+      : tr('Non incluse', 'Not included', 'غير مشمول');
     setPendingMutation({
       kind: 'SEND',
       to: authUser.email,
-      subject: `Confirmation Réservation MANGOREMA — ${bk.eventTitle} (${bk.refNumber})`,
-      body: `Bonjour ${traveler},\n\nVotre réservation d'expédition MANGOREMA est confirmée :\n• Expédition : ${bk.eventTitle}\n• Parc / Lieu : ${bk.location}\n• Date : ${bk.eventDate}\n• Pass QR Référence : ${bk.refNumber}\n• Montant payé : ${bk.totalAmount.toLocaleString('fr-FR')} FCFA via ${paymentLabel}\n• Navette : ${bk.shuttleIncluded ? bk.shuttleDetail || 'Incluse' : 'Non incluse'}\n\nBon trek au Gabon avec l'ANPN & MANGOREMA !`,
+      subject: tr(
+        `Confirmation Réservation MANGOREMA — ${evtTitle} (${bk.refNumber})`,
+        `MANGOREMA Booking Confirmation — ${evtTitle} (${bk.refNumber})`,
+        `تأكيد حجز MANGOREMA — ${evtTitle} (${bk.refNumber})`
+      ),
+      body: tr(
+        `Bonjour ${traveler},\n\nVotre réservation d'expédition MANGOREMA est confirmée :\n• Expédition : ${evtTitle}\n• Parc / Lieu : ${bk.location}\n• Date : ${bk.eventDate}\n• Pass QR Référence : ${bk.refNumber}\n• Montant payé : ${bk.totalAmount.toLocaleString(locale)} FCFA via ${paymentLabel}\n• Navette : ${shuttleText}\n\nBon trek au Gabon avec l'ANPN & MANGOREMA !`,
+        `Hello ${traveler},\n\nYour MANGOREMA expedition booking is confirmed:\n• Expedition: ${evtTitle}\n• Park / Location: ${bk.location}\n• Date: ${bk.eventDate}\n• QR Pass Reference: ${bk.refNumber}\n• Amount paid: ${bk.totalAmount.toLocaleString(locale)} FCFA via ${paymentLabel}\n• Shuttle: ${shuttleText}\n\nEnjoy your trek in Gabon with ANPN & MANGOREMA!`,
+        `مرحباً ${traveler}،\n\nتم تأكيد حجز رحلتك مع MANGOREMA:\n• الرحلة: ${evtTitle}\n• المنتزه / الموقع: ${bk.location}\n• التاريخ: ${bk.eventDate}\n• مرجع تذكرة QR: ${bk.refNumber}\n• المبلغ المدفوع: ${bk.totalAmount.toLocaleString(locale)} FCFA عبر ${paymentLabel}\n• الحافلة: ${shuttleText}\n\nرحلة ممتعة في الغابون مع ANPN و MANGOREMA!`
+      ),
       refreshAfterSend: true,
     });
   };
 
   const applyTemplate = (kind: 'booking' | 'event' | 'safety', itemId?: string) => {
-    const traveler = authUser?.displayName || 'Explorateur MANGOREMA';
+    const traveler =
+      authUser?.displayName ||
+      tr('Explorateur MANGOREMA', 'MANGOREMA Explorer', 'مستكشف MANGOREMA');
     if (kind === 'booking') {
       const bk = bookings.find((b) => b.id === itemId) || bookings[0];
       if (!bk) return;
-      setSubject(`Confirmation Expédition MANGOREMA — Pass ${bk.refNumber}`);
+      const matchedEvt = events.find((e) => e.id === bk.eventId);
+      const evtTitle = matchedEvt ? localizeEvent(matchedEvt, lang).title : bk.eventTitle;
+      const shuttleText = bk.shuttleIncluded
+        ? bk.shuttleDetail || tr('Navette incluse', 'Shuttle included', 'النقل مشمول')
+        : tr('Accès autonome', 'Self-access', 'وصول مستقل');
+      const guideText = bk.guideIncluded
+        ? tr(' · Écoguide ANPN inclus', ' · ANPN Eco-guide included', ' · مرشد ANPN البيئي مشمول')
+        : '';
+      setSubject(
+        tr(
+          `Confirmation Expédition MANGOREMA — Pass ${bk.refNumber}`,
+          `MANGOREMA Expedition Confirmation — Pass ${bk.refNumber}`,
+          `تأكيد رحلة MANGOREMA — تذكرة ${bk.refNumber}`
+        )
+      );
       setBody(
-        `Bonjour,\n\nVoici mon billet et itinéraire MANGOREMA :\n• Sortie : ${bk.eventTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Logistique : ${
-          bk.shuttleIncluded ? bk.shuttleDetail || 'Navette incluse' : 'Accès autonome'
-        }${bk.guideIncluded ? ' · Écoguide ANPN inclus' : ''}\n\n— ${traveler}`
+        tr(
+          `Bonjour,\n\nVoici mon billet et itinéraire MANGOREMA :\n• Sortie : ${evtTitle}\n• Date : ${bk.eventDate}\n• Lieu : ${bk.location}\n• Référence Pass : ${bk.refNumber}\n• Logistique : ${shuttleText}${guideText}\n\n— ${traveler}`,
+          `Hello,\n\nHere is my MANGOREMA ticket and itinerary:\n• Outing: ${evtTitle}\n• Date: ${bk.eventDate}\n• Location: ${bk.location}\n• Pass Reference: ${bk.refNumber}\n• Logistics: ${shuttleText}${guideText}\n\n— ${traveler}`,
+          `مرحباً،\n\nإليك تذكرتي ومساري مع MANGOREMA:\n• الرحلة: ${evtTitle}\n• التاريخ: ${bk.eventDate}\n• الموقع: ${bk.location}\n• مرجع التذكرة: ${bk.refNumber}\n• اللوجستيات: ${shuttleText}${guideText}\n\n— ${traveler}`
+        )
       );
       return;
     }
 
     if (kind === 'event') {
-      const evt = events.find((e) => e.id === itemId) || events[0];
-      if (!evt) return;
-      setSubject(`Itinéraire MANGOREMA : ${evt.title}`);
+      const rawEvt = events.find((e) => e.id === itemId) || events[0];
+      if (!rawEvt) return;
+      const evt = localizeEvent(rawEvt, lang);
+      setSubject(
+        tr(
+          `Itinéraire MANGOREMA : ${evt.title}`,
+          `MANGOREMA Itinerary: ${evt.title}`,
+          `مسار MANGOREMA: ${evt.title}`
+        )
+      );
       setBody(
-        `Bonjour,\n\nJe prévois l'expédition suivante au Gabon :\n• Expédition : ${evt.title}\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n\n— ${traveler}`
+        tr(
+          `Bonjour,\n\nJe prévois l'expédition suivante au Gabon :\n• Expédition : ${evt.title}\n• Parc : ${evt.parkName} (${evt.location})\n• Date : ${evt.date} · Durée : ${evt.duration}\n• Difficulté : ${evt.difficulty} (${evt.distance})\n\n— ${traveler}`,
+          `Hello,\n\nI am planning the following expedition in Gabon:\n• Expedition: ${evt.title}\n• Park: ${evt.parkName} (${evt.location})\n• Date: ${evt.date} · Duration: ${evt.duration}\n• Difficulty: ${evt.difficulty} (${evt.distance})\n\n— ${traveler}`,
+          `مرحباً،\n\nأخطط للرحلة الاستكشافية التالية في الغابون:\n• الرحلة: ${evt.title}\n• المنتزه: ${evt.parkName} (${evt.location})\n• التاريخ: ${evt.date} · المدة: ${evt.duration}\n• الصعوبة: ${evt.difficulty} (${evt.distance})\n\n— ${traveler}`
+        )
       );
       return;
     }
 
     const fillSafety = (lat: number, lng: number, accurate: boolean) => {
-      setSubject(`ALERTE SÉCURITÉ MANGOREMA — Position GPS de ${traveler}`);
+      const gpsQual = accurate
+        ? tr(' (capteur actif)', ' (active sensor)', ' (مستشعر نشط)')
+        : tr(
+            ' (zone estimée Libreville/Mondah)',
+            ' (estimated Libreville/Mondah area)',
+            ' (منطقة تقديرية ليبرفيل/موندا)'
+          );
+      setSubject(
+        tr(
+          `ALERTE SÉCURITÉ MANGOREMA — Position GPS de ${traveler}`,
+          `MANGOREMA SAFETY ALERT — GPS Location of ${traveler}`,
+          `تنبيه سلامة MANGOREMA — موقع GPS لـ ${traveler}`
+        )
+      );
       setBody(
-        `ALERTE SÉCURITÉ MANGOREMA GABON\n\nExplorateur : ${traveler}\nPosition GPS${
-          accurate ? ' (capteur actif)' : ' (zone estimée Libreville/Mondah)'
-        } : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nLien carte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\n\nEn cas d'absence de nouvelles, contacter les écogardes ANPN au 1404.`
+        tr(
+          `ALERTE SÉCURITÉ MANGOREMA GABON\n\nExplorateur : ${traveler}\nPosition GPS${gpsQual} : ${lat.toFixed(5)}, ${lng.toFixed(5)}\nLien carte : https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\n\nEn cas d'absence de nouvelles, contacter les écogardes ANPN au 1404.`,
+          `MANGOREMA GABON SAFETY ALERT\n\nExplorer: ${traveler}\nGPS Coordinates${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nMap link: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\n\nIf unreachable, contact ANPN eco-guards at 1404.`,
+          `تنبيه سلامة MANGOREMA الغابون\n\nالمستكشف: ${traveler}\nإحداثيات GPS${gpsQual}: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nرابط الخريطة: https://maps.google.com/?q=${lat.toFixed(5)},${lng.toFixed(5)}\n\nفي حال عدم الرد، يرجى الاتصال بحراس البيئة ANPN على الرقم 1404.`
+        )
       );
     };
 
@@ -361,7 +471,13 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
     const replyAddr = emailMatch ? emailMatch[1] : '';
     setRecipientEmail(replyAddr);
     setSubject(msg.subject.startsWith('Re:') ? msg.subject : `Re: ${msg.subject}`);
-    setBody(`\n\n--- Message d'origine (${msg.from}) ---\n${msg.snippet}`);
+    setBody(
+      tr(
+        `\n\n--- Message d'origine (${msg.from}) ---\n${msg.snippet}`,
+        `\n\n--- Original message (${msg.from}) ---\n${msg.snippet}`,
+        `\n\n--- الرسالة الأصلية (${msg.from}) ---\n${msg.snippet}`
+      )
+    );
     setSelectedMessage(null);
     setActiveTab('compose');
   };
@@ -374,12 +490,22 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
         prev.map((m) => (m.id === msg.id ? { ...m, isUnread: false } : m))
       );
       setSelectedMessage((prev) => (prev && prev.id === msg.id ? { ...prev, isUnread: false } : prev));
-      showFeedback('success', 'E-mail marqué comme lu dans Gmail.');
+      showFeedback(
+        'success',
+        tr('E-mail marqué comme lu dans Gmail.', 'Email marked as read in Gmail.', 'تم وضع علامة مقروء على البريد في Gmail.')
+      );
     } catch (err: unknown) {
       const text = err instanceof Error ? err.message : String(err);
       if (text === 'TOKEN_EXPIRED_OR_DENIED') {
         setNeedsAuth(true);
-        showFeedback('warn', 'Autorisation Gmail expirée. Reconnectez-vous avec Google.');
+        showFeedback(
+          'warn',
+          tr(
+            'Autorisation Gmail expirée. Reconnectez-vous avec Google.',
+            'Gmail authorization expired. Sign in again with Google.',
+            'انتهت صلاحية إذن Gmail. أعد تسجيل الدخول عبر Google.'
+          )
+        );
       } else {
         showFeedback('warn', text);
       }
@@ -392,18 +518,38 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
     const cleanBody = body.trim();
 
     if (kind === 'SEND' && (!cleanTo || !cleanTo.includes('@'))) {
-      showFeedback('warn', 'Veuillez saisir une adresse e-mail destinataire valide avant l’envoi.');
+      showFeedback(
+        'warn',
+        tr(
+          'Veuillez saisir une adresse e-mail destinataire valide avant l’envoi.',
+          'Please enter a valid recipient email address before sending.',
+          'يرجى إدخال عنوان بريد إلكتروني صالح للمستلم قبل الإرسال.'
+        )
+      );
       return;
     }
     if (!cleanSubject && !cleanBody) {
-      showFeedback('warn', 'Veuillez renseigner un objet ou un message.');
+      showFeedback(
+        'warn',
+        tr(
+          'Veuillez renseigner un objet ou un message.',
+          'Please enter a subject or message.',
+          'يرجى إدخال موضوع أو رسالة.'
+        )
+      );
       return;
     }
 
     setPendingMutation({
       kind,
       to: cleanTo || (authUser?.email || ''),
-      subject: cleanSubject || 'Plan d’expédition MANGOREMA Gabon',
+      subject:
+        cleanSubject ||
+        tr(
+          'Plan d’expédition MANGOREMA Gabon',
+          'MANGOREMA Gabon Expedition Plan',
+          'خطة رحلة MANGOREMA الغابون'
+        ),
       body: cleanBody,
     });
   };
@@ -420,7 +566,14 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
           subject: pendingMutation.subject,
           body: pendingMutation.body,
         });
-        showFeedback('success', `E-mail envoyé via Gmail à ${pendingMutation.to} !`);
+        showFeedback(
+          'success',
+          tr(
+            `E-mail envoyé via Gmail à ${pendingMutation.to} !`,
+            `Email sent via Gmail to ${pendingMutation.to}!`,
+            `تم إرسال البريد عبر Gmail إلى ${pendingMutation.to}!`
+          )
+        );
         if (pendingMutation.refreshAfterSend) {
           setTimeout(() => {
             loadInboxMessages(token, filterPreset, searchInput);
@@ -432,14 +585,28 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
           subject: pendingMutation.subject,
           body: pendingMutation.body,
         });
-        showFeedback('success', `Brouillon enregistré dans votre boîte Gmail (${pendingMutation.subject}).`);
+        showFeedback(
+          'success',
+          tr(
+            `Brouillon enregistré dans votre boîte Gmail (${pendingMutation.subject}).`,
+            `Draft saved in your Gmail inbox (${pendingMutation.subject}).`,
+            `تم حفظ المسودة في بريد Gmail (${pendingMutation.subject}).`
+          )
+        );
       } else if (pendingMutation.kind === 'TRASH') {
         await trashGmailMessage(token, pendingMutation.message.id);
         setMessages((prev) => prev.filter((m) => m.id !== pendingMutation.message.id));
         if (selectedMessage?.id === pendingMutation.message.id) {
           setSelectedMessage(null);
         }
-        showFeedback('success', `Message « ${pendingMutation.message.subject} » déplacé dans la corbeille Gmail.`);
+        showFeedback(
+          'success',
+          tr(
+            `Message « ${pendingMutation.message.subject} » déplacé dans la corbeille Gmail.`,
+            `Message "${pendingMutation.message.subject}" moved to Gmail trash.`,
+            `تم نقل الرسالة "${pendingMutation.message.subject}" إلى سلة مهملات Gmail.`
+          )
+        );
       }
 
       setPendingMutation(null);
@@ -448,9 +615,24 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
       if (msg === 'TOKEN_EXPIRED_OR_DENIED') {
         setNeedsAuth(true);
         setPendingMutation(null);
-        showFeedback('warn', 'Session Gmail expirée. Reconnectez-vous avec Google pour confirmer l’action.');
+        showFeedback(
+          'warn',
+          tr(
+            'Session Gmail expirée. Reconnectez-vous avec Google pour confirmer l’action.',
+            'Gmail session expired. Sign in with Google again to confirm the action.',
+            'انتهت صلاحية جلسة Gmail. أعد تسجيل الدخول عبر Google لتأكيد الإجراء.'
+          )
+        );
       } else {
-        showFeedback('warn', msg || 'Erreur lors de l’opération Gmail.');
+        showFeedback(
+          'warn',
+          msg ||
+            tr(
+              'Erreur lors de l’opération Gmail.',
+              'Error during Gmail operation.',
+              'حدث خطأ أثناء تنفيذ عملية Gmail.'
+            )
+        );
       }
     } finally {
       setIsExecutingMutation(false);
@@ -473,21 +655,37 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
-                Emails de Réservations MANGOREMA (Gmail)
+                {tr(
+                  'Emails de Réservations MANGOREMA (Gmail)',
+                  'MANGOREMA Booking Emails (Gmail)',
+                  'رسائل حجوزات MANGOREMA (Gmail)'
+                )}
               </h3>
               {hasLoadedInboxOnce && (
                 <span className="text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 font-bold px-2 py-0.5 rounded-full font-mono">
-                  {messages.length} reçu(s){unreadCount > 0 ? ` · ${unreadCount} non lu(s)` : ''}
+                  {tr(
+                    `${messages.length} reçu(s)${unreadCount > 0 ? ` · ${unreadCount} non lu(s)` : ''}`,
+                    `${messages.length} received${unreadCount > 0 ? ` · ${unreadCount} unread` : ''}`,
+                    `${messages.length} مستلم${unreadCount > 0 ? ` · ${unreadCount} غير مقروء` : ''}`
+                  )}
                 </span>
               )}
             </div>
             <p className="text-[11px] text-slate-600 dark:text-slate-400">
-              Synchronisez et consultez vos derniers e-mails liés à vos réservations d&apos;expéditions via Gmail
+              {tr(
+                "Synchronisez et consultez vos derniers e-mails liés à vos réservations d'expéditions via Gmail",
+                'Sync and review your latest expedition booking emails via Gmail',
+                'زامن واطلع على أحدث رسائل البريد الإلكتروني المتعلقة بحجوزات رحلاتك عبر Gmail'
+              )}
             </p>
             {lastSyncedAtLabel && (
               <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono flex items-center gap-1 mt-0.5">
                 <Clock className="w-3 h-3" />
-                Dernière synchronisation Gmail à {lastSyncedAtLabel}
+                {tr(
+                  `Dernière synchronisation Gmail à ${lastSyncedAtLabel}`,
+                  `Last Gmail sync at ${lastSyncedAtLabel}`,
+                  `آخر مزامنة لـ Gmail عند ${lastSyncedAtLabel}`
+                )}
               </span>
             )}
           </div>
@@ -517,13 +715,29 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
           <div className="space-y-1 min-w-0">
             <span className="text-xs font-bold text-slate-900 dark:text-white block">
               {!authUser
-                ? 'Connectez votre compte Google pour synchroniser Gmail'
-                : 'Autorisez Gmail pour afficher vos e-mails de réservation'}
+                ? tr(
+                    'Connectez votre compte Google pour synchroniser Gmail',
+                    'Connect your Google account to sync Gmail',
+                    'اربط حسابك في Google لمزامنة Gmail'
+                  )
+                : tr(
+                    'Autorisez Gmail pour afficher vos e-mails de réservation',
+                    'Authorize Gmail to display your booking emails',
+                    'اسمح لـ Gmail بعرض رسائل الحجز الخاصة بك'
+                  )}
             </span>
             <p className="text-[11px] text-slate-600 dark:text-slate-400">
               {!authUser
-                ? 'Retrouvez automatiquement vos confirmations d’expéditions, billets ANPN et navettes reçus par e-mail.'
-                : 'Le jeton d’accès Gmail est stocké uniquement en mémoire vive (jamais en cache navigateur). Cliquez pour synchroniser.'}
+                ? tr(
+                    'Retrouvez automatiquement vos confirmations d’expéditions, billets ANPN et navettes reçus par e-mail.',
+                    'Automatically retrieve your expedition confirmations, ANPN tickets, and shuttle receipts sent by email.',
+                    'استرجع تلقائياً تأكيدات الرحلات وتذاكر ANPN وإيصالات الحافلات المستلمة عبر البريد.'
+                  )
+                : tr(
+                    'Le jeton d’accès Gmail est stocké uniquement en mémoire vive (jamais en cache navigateur). Cliquez pour synchroniser.',
+                    'Your Gmail access token is kept only in active memory (never cached in the browser). Click to sync.',
+                    'يُحفظ رمز وصول Gmail في الذاكرة المؤقتة فقط (لا يُخزن في المتصفح أبداً). انقر للمزامنة.'
+                  )}
             </p>
           </div>
 
@@ -533,8 +747,8 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               disabled={isAuthLoading || isAuthorizing}
               label={
                 isAuthLoading || isAuthorizing
-                  ? 'Synchronisation...'
-                  : 'Sign in with Google'
+                  ? tr('Synchronisation...', 'Syncing...', 'جاري المزامنة...')
+                  : tr('Se connecter avec Google', 'Sign in with Google', 'تسجيل الدخول عبر Google')
               }
             />
           </div>
@@ -553,7 +767,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               }`}
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Réservations reçues ({messages.length})</span>
+              <span>{tr('Réservations reçues', 'Received bookings', 'الحجوزات المستلمة')} ({messages.length})</span>
             </button>
 
             <button
@@ -566,7 +780,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               }`}
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Envoyer / Partager</span>
+              <span>{tr('Envoyer / Partager', 'Send / Share', 'إرسال / مشاركة')}</span>
             </button>
           </div>
 
@@ -576,9 +790,18 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { id: 'mangorema_bookings', label: '🎫 Réservations MANGOREMA' },
-                    { id: 'all_bookings', label: '🧾 Tous billets & reçus' },
-                    { id: 'recent_inbox', label: '📥 Derniers emails reçus' },
+                    {
+                      id: 'mangorema_bookings',
+                      label: tr('🎫 Réservations MANGOREMA', '🎫 MANGOREMA Bookings', '🎫 حجوزات MANGOREMA'),
+                    },
+                    {
+                      id: 'all_bookings',
+                      label: tr('🧾 Tous billets & reçus', '🧾 All tickets & receipts', '🧾 كل التذاكر والإيصالات'),
+                    },
+                    {
+                      id: 'recent_inbox',
+                      label: tr('📥 Derniers emails reçus', '📥 Recent inbox emails', '📥 أحدث الرسائل المستلمة'),
+                    },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -613,7 +836,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   ) : (
                     <RefreshCw className="w-3.5 h-3.5" />
                   )}
-                  <span>{isLoadingMessages ? 'Synchro...' : 'Synchroniser Gmail'}</span>
+                  <span>
+                    {isLoadingMessages
+                      ? tr('Synchro...', 'Syncing...', 'مزامنة...')
+                      : tr('Synchroniser Gmail', 'Sync Gmail', 'مزامنة Gmail')}
+                  </span>
                 </button>
               </div>
 
@@ -626,13 +853,17 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                 className="flex gap-2"
               >
                 <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
-                    placeholder="Rechercher par réf. (MANG-...), parc ou mot-clé Gmail..."
-                    className="w-full min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    placeholder={tr(
+                      'Rechercher par réf. (MANG-...), parc ou mot-clé Gmail...',
+                      'Search by ref (MANG-...), park, or Gmail keyword...',
+                      'ابحث بالمرجع (MANG-...) أو المنتزه أو كلمة مفتاحية...'
+                    )}
+                    className="w-full min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl ps-8 pe-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
                 <button
@@ -640,7 +871,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   disabled={isLoadingMessages}
                   className="min-h-[44px] px-3.5 py-2 bg-stone-100 dark:bg-slate-950 hover:bg-stone-200 dark:hover:bg-slate-800 border border-stone-300 dark:border-white/15 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl shrink-0"
                 >
-                  Filtrer
+                  {tr('Filtrer', 'Filter', 'تصفية')}
                 </button>
               </form>
 
@@ -650,7 +881,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400 block truncate">
-                        De : {selectedMessage.from} · {selectedMessage.date}
+                        {tr('De :', 'From:', 'من:')} {selectedMessage.from} · {selectedMessage.date}
                       </span>
                       <h4 className="font-bold text-sm text-slate-900 dark:text-white mt-0.5">
                         {selectedMessage.subject}
@@ -663,8 +894,8 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                             <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 flex items-center gap-1">
                               <Ticket className="w-3 h-3" />
                               {bookingRefsSet.has(selectedMessage.detectedBookingRef)
-                                ? `Pass lié : ${selectedMessage.detectedBookingRef}`
-                                : `Réf : ${selectedMessage.detectedBookingRef}`}
+                                ? `${tr('Pass lié :', 'Linked Pass:', 'تذكرة مرتبطة:')} ${selectedMessage.detectedBookingRef}`
+                                : `${tr('Réf :', 'Ref:', 'مرجع:')} ${selectedMessage.detectedBookingRef}`}
                             </span>
                           )}
                           {selectedMessage.detectedPark && (
@@ -686,14 +917,16 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                       type="button"
                       onClick={() => setSelectedMessage(null)}
                       className="min-h-[44px] min-w-[44px] rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0"
-                      aria-label="Fermer l'e-mail"
+                      aria-label={tr("Fermer l'e-mail", 'Close email', 'إغلاق البريد')}
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
                   <div className="bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 rounded-xl p-3 text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap max-h-60 overflow-y-auto leading-relaxed">
-                    {selectedMessage.bodyText || selectedMessage.snippet || '(Contenu vide)'}
+                    {selectedMessage.bodyText ||
+                      selectedMessage.snippet ||
+                      tr('(Contenu vide)', '(Empty content)', '(محتوى فارغ)')}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -704,7 +937,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                         className="min-h-[44px] px-3 py-1.5 copper-gradient text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5"
                       >
                         <Reply className="w-3.5 h-3.5" />
-                        <span>Répondre</span>
+                        <span>{tr('Répondre', 'Reply', 'رد')}</span>
                       </button>
 
                       {selectedMessage.isUnread && (
@@ -714,7 +947,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                           className="min-h-[44px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1.5"
                         >
                           <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          <span>Marquer lu</span>
+                          <span>{tr('Marquer lu', 'Mark read', 'تعيين كمقروء')}</span>
                         </button>
                       )}
                     </div>
@@ -725,7 +958,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                       className="min-h-[44px] px-3 py-1.5 bg-red-50 dark:bg-red-950/60 border border-red-300 dark:border-red-800/60 text-red-700 dark:text-red-300 font-bold text-xs rounded-xl flex items-center gap-1.5"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Corbeille</span>
+                      <span>{tr('Corbeille', 'Trash', 'سلة المهملات')}</span>
                     </button>
                   </div>
                 </div>
@@ -736,17 +969,29 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                 <div className="bg-stone-50 dark:bg-slate-950/60 border border-stone-200 dark:border-white/10 rounded-2xl p-5 text-center space-y-2">
                   <Loader2 className="w-6 h-6 text-amber-600 dark:text-amber-400 animate-spin mx-auto" />
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    Synchronisation de vos réservations Gmail en cours...
+                    {tr(
+                      'Synchronisation de vos réservations Gmail en cours...',
+                      'Syncing your Gmail bookings...',
+                      'جاري مزامنة حجوزاتك في Gmail...'
+                    )}
                   </p>
                 </div>
               ) : !hasLoadedInboxOnce ? (
                 <div className="bg-stone-50 dark:bg-slate-950/60 border border-dashed border-stone-300 dark:border-white/15 rounded-2xl p-4 text-center space-y-2">
                   <Mail className="w-6 h-6 text-amber-600/80 dark:text-amber-400/80 mx-auto" />
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    Prêt à synchroniser vos réservations MANGOREMA
+                    {tr(
+                      'Prêt à synchroniser vos réservations MANGOREMA',
+                      'Ready to sync your MANGOREMA bookings',
+                      'جاهز لمزامنة حجوزات MANGOREMA'
+                    )}
                   </p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    Cliquez sur « Synchroniser Gmail » pour afficher vos derniers e-mails liés aux expéditions.
+                    {tr(
+                      'Cliquez sur « Synchroniser Gmail » pour afficher vos derniers e-mails liés aux expéditions.',
+                      'Click "Sync Gmail" to view your latest expedition emails.',
+                      'انقر على "مزامنة Gmail" لعرض أحدث رسائلك المتعلقة بالرحلات.'
+                    )}
                   </p>
                 </div>
               ) : messages.length === 0 ? (
@@ -754,10 +999,18 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   <Ticket className="w-6 h-6 text-amber-600/80 dark:text-amber-400/80 mx-auto" />
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      Aucun e-mail de réservation MANGOREMA trouvé pour ce filtre
+                      {tr(
+                        'Aucun e-mail de réservation MANGOREMA trouvé pour ce filtre',
+                        'No MANGOREMA booking email found for this filter',
+                        'لم يتم العثور على بريد حجز MANGOREMA لهذا الفلتر'
+                      )}
                     </p>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-sm mx-auto">
-                      Votre boîte Gmail ne contient pas encore de confirmation MANGOREMA correspondante.
+                      {tr(
+                        'Votre boîte Gmail ne contient pas encore de confirmation MANGOREMA correspondante.',
+                        'Your Gmail inbox does not contain a matching MANGOREMA confirmation yet.',
+                        'لا يحتوي بريدك في Gmail بعد على رسالة تأكيد مطابقة من MANGOREMA.'
+                      )}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -771,7 +1024,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                         }}
                         className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-slate-900 border border-stone-300 dark:border-white/15 rounded-xl text-[11px] font-bold text-slate-800 dark:text-slate-200"
                       >
-                        Voir mes derniers e-mails reçus
+                        {tr(
+                          'Voir mes derniers e-mails reçus',
+                          'View recent inbox emails',
+                          'عرض أحدث الرسائل المستلمة'
+                        )}
                       </button>
                     )}
                     {authUser?.email && bookings[0] && (
@@ -780,13 +1037,17 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                         onClick={handleRequestSelfBookingTestEmail}
                         className="min-h-[40px] px-3 py-1.5 copper-gradient text-slate-950 rounded-xl text-[11px] font-black shadow-sm"
                       >
-                        M’envoyer un reçu Pass ({bookings[0].refNumber})
+                        {tr(
+                          `M’envoyer un reçu Pass (${bookings[0].refNumber})`,
+                          `Send myself a Pass receipt (${bookings[0].refNumber})`,
+                          `إرسال إيصال التذكرة لنفسي (${bookings[0].refNumber})`
+                        )}
                       </button>
                     )}
                   </div>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-80 overflow-y-auto no-scrollbar pr-0.5">
+                <div className="space-y-2 max-h-80 overflow-y-auto no-scrollbar pe-0.5">
                   {messages.map((msg) => {
                     const isMatchedActiveBooking = Boolean(
                       msg.detectedBookingRef && bookingRefsSet.has(msg.detectedBookingRef)
@@ -797,7 +1058,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                         key={msg.id}
                         type="button"
                         onClick={() => setSelectedMessage(msg)}
-                        className={`w-full text-left p-3 rounded-2xl border transition flex items-start justify-between gap-2 ${
+                        className={`w-full text-start p-3 rounded-2xl border transition flex items-start justify-between gap-2 ${
                           selectedMessage?.id === msg.id
                             ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500'
                             : 'bg-stone-50 dark:bg-slate-950/75 border-stone-200 dark:border-white/10 hover:border-amber-500/40'
@@ -808,13 +1069,13 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                             {msg.isUnread && (
                               <span
                                 className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
-                                title="Non lu"
+                                title={tr('Non lu', 'Unread', 'غير مقروء')}
                               />
                             )}
                             <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 truncate">
                               {msg.from}
                             </span>
-                            <span className="text-[10px] text-slate-500 font-mono ml-auto shrink-0">
+                            <span className="text-[10px] text-slate-500 font-mono ms-auto shrink-0">
                               {msg.date}
                             </span>
                           </div>
@@ -835,7 +1096,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                                   }`}
                                 >
                                   {isMatchedActiveBooking
-                                    ? `✓ Pass actif : ${msg.detectedBookingRef}`
+                                    ? `✓ ${tr('Pass actif :', 'Active Pass:', 'تذكرة نشطة:')} ${msg.detectedBookingRef}`
                                     : `🎫 ${msg.detectedBookingRef}`}
                                 </span>
                               )}
@@ -865,7 +1126,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               {/* Quick Expedition / Safety Templates */}
               <div className="space-y-1.5">
                 <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block">
-                  Modèles rapides MANGOREMA :
+                  {tr(
+                    'Modèles rapides MANGOREMA :',
+                    'Quick MANGOREMA templates:',
+                    'قوالب MANGOREMA السريعة:'
+                  )}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {bookings.length > 0 && (
@@ -875,7 +1140,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                       className="min-h-[36px] px-2.5 py-1 rounded-xl bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-semibold flex items-center gap-1"
                     >
                       <Ticket className="w-3 h-3" />
-                      <span>Mon Pass ({bookings[0].refNumber})</span>
+                      <span>{tr('Mon Pass', 'My Pass', 'تذكرتي')} ({bookings[0].refNumber})</span>
                     </button>
                   )}
                   {events.length > 0 && (
@@ -885,7 +1150,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                       className="min-h-[36px] px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 text-[11px] font-semibold flex items-center gap-1"
                     >
                       <Compass className="w-3 h-3" />
-                      <span>Itinéraire Gabon</span>
+                      <span>{tr('Itinéraire Gabon', 'Gabon Itinerary', 'مسار الغابون')}</span>
                     </button>
                   )}
                   <button
@@ -894,7 +1159,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                     className="min-h-[36px] px-2.5 py-1 rounded-xl bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/35 text-[11px] font-semibold flex items-center gap-1"
                   >
                     <ShieldAlert className="w-3 h-3" />
-                    <span>Alerte GPS SOS</span>
+                    <span>{tr('Alerte GPS SOS', 'SOS GPS Alert', 'تنبيه طوارئ GPS')}</span>
                   </button>
                 </div>
               </div>
@@ -903,7 +1168,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               {contactsWithEmail.length > 0 && (
                 <div className="space-y-1.5">
                   <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400 block">
-                    Proches Google synchronisés :
+                    {tr(
+                      'Proches Google synchronisés :',
+                      'Synced Google contacts:',
+                      'جهات اتصال Google المتزامنة:'
+                    )}
                   </span>
                   <div className="flex flex-wrap gap-1.5">
                     {contactsWithEmail.map((c) => (
@@ -929,7 +1198,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   type="email"
                   value={recipientEmail}
                   onChange={(e) => setRecipientEmail(e.target.value)}
-                  placeholder="Destinataire (ex: proche@gmail.com)"
+                  placeholder={tr(
+                    'Destinataire (ex: proche@gmail.com)',
+                    'Recipient (e.g., contact@gmail.com)',
+                    'المستلم (مثال: contact@gmail.com)'
+                  )}
                   className="w-full min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                 />
 
@@ -937,7 +1210,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   type="text"
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Objet de l'e-mail..."
+                  placeholder={tr("Objet de l'e-mail...", 'Email subject...', 'موضوع البريد...')}
                   className="w-full min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                 />
 
@@ -945,7 +1218,11 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   rows={5}
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
-                  placeholder="Rédigez votre plan d'expédition ou message d'alerte..."
+                  placeholder={tr(
+                    "Rédigez votre plan d'expédition ou message d'alerte...",
+                    'Write your expedition plan or alert message...',
+                    'اكتب خطة رحلتك أو رسالة التنبيه...'
+                  )}
                   className="w-full bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500 leading-relaxed"
                 />
               </div>
@@ -957,7 +1234,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   className="min-h-[44px] px-3 py-2 bg-stone-100 dark:bg-slate-950 hover:bg-stone-200 dark:hover:bg-slate-800 border border-stone-300 dark:border-white/15 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition"
                 >
                   <FileEdit className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>Brouillon Gmail</span>
+                  <span>{tr('Brouillon Gmail', 'Gmail Draft', 'مسودة Gmail')}</span>
                 </button>
 
                 <button
@@ -966,7 +1243,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                   className="min-h-[44px] px-3 py-2 copper-gradient text-slate-950 font-black text-xs rounded-xl flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Envoyer via Gmail</span>
+                  <span>{tr('Envoyer via Gmail', 'Send via Gmail', 'إرسال عبر Gmail')}</span>
                 </button>
               </div>
             </div>
@@ -999,17 +1276,29 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               <div>
                 <h4 className="font-serif-display font-bold text-base text-slate-900 dark:text-white">
                   {pendingMutation.kind === 'SEND'
-                    ? 'Confirmer l’envoi via Gmail ?'
+                    ? tr('Confirmer l’envoi via Gmail ?', 'Confirm sending via Gmail?', 'تأكيد الإرسال عبر Gmail؟')
                     : pendingMutation.kind === 'DRAFT'
-                    ? 'Enregistrer ce brouillon Gmail ?'
-                    : 'Déplacer cet e-mail dans la corbeille ?'}
+                    ? tr('Enregistrer ce brouillon Gmail ?', 'Save this Gmail draft?', 'حفظ مسودة Gmail هذه؟')
+                    : tr('Déplacer cet e-mail dans la corbeille ?', 'Move this email to trash?', 'نقل هذا البريد إلى سلة المهملات؟')}
                 </h4>
                 <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
                   {pendingMutation.kind === 'SEND'
-                    ? 'L’e-mail sera expédié immédiatement depuis votre compte Gmail.'
+                    ? tr(
+                        'L’e-mail sera expédié immédiatement depuis votre compte Gmail.',
+                        'The email will be sent immediately from your Gmail account.',
+                        'سيتم إرسال البريد فوراً من حساب Gmail الخاص بك.'
+                      )
                     : pendingMutation.kind === 'DRAFT'
-                    ? 'Un nouveau brouillon sera ajouté à votre boîte Gmail.'
-                    : 'Le message sera déplacé vers la corbeille de votre compte Gmail.'}
+                    ? tr(
+                        'Un nouveau brouillon sera ajouté à votre boîte Gmail.',
+                        'A new draft will be added to your Gmail mailbox.',
+                        'ستتم إضافة مسودة جديدة إلى بريد Gmail الخاص بك.'
+                      )
+                    : tr(
+                        'Le message sera déplacé vers la corbeille de votre compte Gmail.',
+                        'The message will be moved to the trash folder of your Gmail account.',
+                        'سيتم نقل الرسالة إلى مجلد المهملات في حساب Gmail الخاص بك.'
+                      )}
                 </p>
               </div>
             </div>
@@ -1018,7 +1307,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               {pendingMutation.kind === 'TRASH' ? (
                 <>
                   <span className="text-[10px] font-bold text-slate-500 block">
-                    De : {pendingMutation.message.from}
+                    {tr('De :', 'From:', 'من:')} {pendingMutation.message.from}
                   </span>
                   <p className="font-bold text-slate-900 dark:text-white">
                     {pendingMutation.message.subject}
@@ -1030,10 +1319,10 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
               ) : (
                 <>
                   <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400 block truncate">
-                    À : {pendingMutation.to || '(Aucun destinataire)'}
+                    {tr('À :', 'To:', 'إلى:')} {pendingMutation.to || tr('(Aucun destinataire)', '(No recipient)', '(بدون مستلم)')}
                   </span>
                   <p className="font-bold text-slate-900 dark:text-white truncate">
-                    Objet : {pendingMutation.subject}
+                    {tr('Objet :', 'Subject:', 'الموضوع:')} {pendingMutation.subject}
                   </p>
                   <p className="text-[11px] text-slate-600 dark:text-slate-400 line-clamp-3 whitespace-pre-wrap">
                     {pendingMutation.body}
@@ -1049,7 +1338,7 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                 onClick={() => setPendingMutation(null)}
                 className="min-h-[44px] px-3 py-2 bg-stone-100 dark:bg-slate-900 border border-stone-300 dark:border-white/10 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl"
               >
-                Annuler
+                {tr('Annuler', 'Cancel', 'إلغاء')}
               </button>
 
               <button
@@ -1069,10 +1358,10 @@ export const GmailExpeditionSection: React.FC<GmailExpeditionSectionProps> = ({
                 )}
                 <span>
                   {pendingMutation.kind === 'SEND'
-                    ? 'Confirmer l’envoi'
+                    ? tr('Confirmer l’envoi', 'Confirm send', 'تأكيد الإرسال')
                     : pendingMutation.kind === 'DRAFT'
-                    ? 'Créer brouillon'
-                    : 'Mettre en corbeille'}
+                    ? tr('Créer brouillon', 'Create draft', 'إنشاء مسودة')
+                    : tr('Mettre en corbeille', 'Move to trash', 'نقل للمهملات')}
                 </span>
               </button>
             </div>

@@ -14,12 +14,9 @@ import {
   AlertTriangle,
   Volume2,
   Trash2,
-  Power,
-  ShieldCheck,
   Send,
   Bus,
   Compass,
-  Calendar,
   Sparkles,
   Smartphone,
   Eye,
@@ -32,8 +29,8 @@ import {
   deleteNotification,
   simulateImmediateH1Alert,
   playForestAlertChime,
-  isNotificationSupported,
 } from '../utils/notificationService';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface NotificationCenterModalProps {
   isOpen: boolean;
@@ -45,9 +42,9 @@ interface NotificationCenterModalProps {
 export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = ({
   isOpen,
   onClose,
-  bookings,
   onTriggerTestBanner,
 }) => {
+  const { tr } = useLanguage();
   const [permission, setPermission] = useState<NotificationPermissionStatus>('default');
   const [notifications, setNotifications] = useState<ScheduledNotification[]>([]);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'warn'; text: string } | null>(null);
@@ -70,10 +67,24 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     const perm = await requestNotificationPermission();
     setPermission(perm);
     if (perm === 'granted') {
-      showFeedback('success', 'Permission accordée ! Vos alertes H-1 s\'afficheront en temps réel sur cet appareil.');
+      showFeedback(
+        'success',
+        tr(
+          "Permission accordée ! Vos alertes H-1 s'afficheront en temps réel sur cet appareil.",
+          'Permission granted! Your T-1h alerts will appear in real time on this device.',
+          'تم منح الإذن! ستظهر تنبيهاتك قبل ساعة بالوقت الفعلي على هذا الجهاز.'
+        )
+      );
       playForestAlertChime();
     } else if (perm === 'denied') {
-      showFeedback('warn', 'Notifications bloquées dans les paramètres de votre navigateur.');
+      showFeedback(
+        'warn',
+        tr(
+          'Notifications bloquées dans les paramètres de votre navigateur.',
+          'Notifications are blocked in your browser settings.',
+          'تم حظر الإشعارات في إعدادات المتصفح.'
+        )
+      );
     }
   };
 
@@ -85,27 +96,47 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const handleDelete = (id: string) => {
     const updated = deleteNotification(id);
     setNotifications(updated);
-    showFeedback('success', 'Rappel supprimé.');
+    showFeedback('success', tr('Rappel supprimé.', 'Reminder deleted.', 'تم حذف التذكير.'));
   };
 
   const handleTestChime = () => {
     playForestAlertChime();
-    showFeedback('success', 'Carillon sonore d\'expédition joué.');
+    showFeedback('success', tr("Carillon sonore d'expédition joué.", 'Expedition chime played.', 'تم تشغيل نغمة تنبيه الرحلة.'));
   };
 
   const handleTriggerTestAlert = (targetNotif?: ScheduledNotification) => {
-    const title = targetNotif ? targetNotif.title : '⏰ [H-1] Départ dans 1h !';
+    const title = targetNotif
+      ? targetNotif.title
+      : tr('⏰ [H-1] Départ dans 1h !', '⏰ [T-1h] Departure in 1h!', '⏰ [قبل ساعة] الانطلاق خلال ساعة!');
     const body = targetNotif
       ? targetNotif.body
-      : 'Votre navette pour Bivouac & Canopée Mondah part à 06h30 au Rond-Point Charbonnages. Préparez votre sac !';
+      : tr(
+          'Votre navette pour Bivouac & Canopée Mondah part à 06h30 au Rond-Point Charbonnages. Préparez votre sac !',
+          'Your shuttle for Bivouac & Canopy Mondah departs at 06:30 from Charbonnages Roundabout. Pack your bag!',
+          'تنطلق حافلتك لرحلة التخييم والمظلة في موندا الساعة 06:30 من دوار شاربوناج. جهز حقيبتك!'
+        );
 
     const result = simulateImmediateH1Alert(title, body);
     onTriggerTestBanner(title, body);
 
     if (result.nativeSent) {
-      showFeedback('success', 'Notification Web native affichée sur votre écran avec succès !');
+      showFeedback(
+        'success',
+        tr(
+          'Notification Web native affichée sur votre écran avec succès !',
+          'Native web notification displayed on your screen!',
+          'تم عرض إشعار الويب الأصلي على شاشتك بنجاح!'
+        )
+      );
     } else {
-      showFeedback('warn', 'Alerte simulée à l\'écran (Autorisez les notifications système pour l\'alerte en arrière-plan).');
+      showFeedback(
+        'warn',
+        tr(
+          "Alerte simulée à l'écran (Autorisez les notifications système pour l'alerte en arrière-plan).",
+          'Alert simulated on screen (Allow system notifications for background alerts).',
+          'تمت محاكاة التنبيه على الشاشة (اسمح بإشعارات النظام للتنبيهات في الخلفية).'
+        )
+      );
     }
   };
 
@@ -123,16 +154,17 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             </div>
             <div>
               <div className="text-[10px] text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <span>API Web Notification</span>
+                <span>{tr('API Web Notification', 'Web Notification API', 'واجهة إشعارات الويب')}</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-ping" />
               </div>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white">
-                Alertes Locales de Départ (H-1)
+                {tr('Alertes Locales de Départ (H-1)', 'Local Departure Alerts (T-1h)', 'تنبيهات الانطلاق المحلية (قبل ساعة)')}
               </h3>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label={tr('Fermer', 'Close', 'إغلاق')}
             className="w-8 h-8 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
           >
             <X className="w-4 h-4" />
@@ -165,7 +197,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-mono block">
-                  Statut Navigateur & OS
+                  {tr('Statut Navigateur & OS', 'Browser & OS Status', 'حالة المتصفح والنظام')}
                 </span>
                 <div className="flex items-center gap-2">
                   <span
@@ -177,14 +209,18 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                         : 'bg-amber-50 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-500/40'
                     }`}
                   >
-                    {permission === 'granted' && '✓ Notifications Autorisées'}
-                    {permission === 'denied' && '✕ Notifications Bloquées'}
-                    {permission === 'default' && '⏳ En attente d\'autorisation'}
-                    {permission === 'unsupported' && '⚠ API Non Supportée'}
+                    {permission === 'granted' && tr('✓ Notifications Autorisées', '✓ Notifications Allowed', '✓ الإشعارات مفعلة')}
+                    {permission === 'denied' && tr('✕ Notifications Bloquées', '✕ Notifications Blocked', '✕ الإشعارات محظورة')}
+                    {permission === 'default' && tr("⏳ En attente d'autorisation", '⏳ Awaiting permission', '⏳ في انتظار الإذن')}
+                    {permission === 'unsupported' && tr('⚠ API Non Supportée', '⚠ Unsupported API', '⚠ واجهة غير مدعومة')}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed pt-1">
-                  Les alertes sont déclenchées automatiquement <strong>60 minutes avant le départ</strong> de la navette ou le début du trek, même hors-ligne.
+                  {tr(
+                    <>Les alertes sont déclenchées automatiquement <strong>60 minutes avant le départ</strong> de la navette ou le début du trek, même hors-ligne.</>,
+                    <>Alerts trigger automatically <strong>60 minutes before</strong> shuttle departure or trek start, even offline.</>,
+                    <>يتم تفعيل التنبيهات تلقائيًا <strong>قبل 60 دقيقة من انطلاق</strong> الحافلة أو بداية الرحلة، حتى بدون إنترنت.</>
+                  )}
                 </p>
               </div>
 
@@ -193,7 +229,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   onClick={handleRequestPermission}
                   className="px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-xs shrink-0 shadow-md active:scale-95 transition"
                 >
-                  Activer
+                  {tr('Activer', 'Enable', 'تفعيل')}
                 </button>
               )}
             </div>
@@ -203,10 +239,10 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
               <button
                 onClick={handleTestChime}
                 className="px-2.5 py-1.5 bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 hover:border-amber-500/40 text-slate-700 dark:text-slate-300 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 transition"
-                title="Tester le carillon audio équatorial"
+                title={tr('Tester le carillon audio équatorial', 'Test the equatorial audio chime', 'اختبار الجرس الصوتي الاستوائي')}
               >
                 <Volume2 className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Tester le carillon</span>
+                <span>{tr('Tester le carillon', 'Test chime', 'اختبار الجرس')}</span>
               </button>
 
               <button
@@ -214,7 +250,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-800 dark:text-amber-300 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition active:scale-95 shadow-sm"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Tester l'alerte H-1 en direct</span>
+                <span>{tr("Tester l'alerte H-1 en direct", 'Test live T-1h alert', 'اختبار تنبيه قبل ساعة مباشرة')}</span>
               </button>
             </div>
           </div>
@@ -224,17 +260,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             <div className="flex items-center justify-between">
               <h4 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-amber-600 dark:text-amber-500" />
-                Rappels Programmés ({activeCount}/{notifications.length})
+                {tr(`Rappels Programmés (${activeCount}/${notifications.length})`, `Scheduled Reminders (${activeCount}/${notifications.length})`, `التذكيرات المجدولة (${activeCount}/${notifications.length})`)}
               </h4>
-              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-mono">Déclenchement à H-60 min</span>
+              <span className="text-[10px] text-slate-600 dark:text-slate-400 font-mono">
+                {tr('Déclenchement à H-60 min', 'Triggers at T-60 min', 'التشغيل قبل 60 د')}
+              </span>
             </div>
 
             {notifications.length === 0 ? (
               <div className="bg-stone-50 dark:bg-slate-900/60 border border-stone-200 dark:border-white/5 rounded-2xl p-5 text-center text-xs text-slate-600 dark:text-slate-400 space-y-2">
                 <Bell className="w-8 h-8 text-slate-400 dark:text-slate-600 mx-auto" />
-                <p>Aucun rappel de départ programmé pour le moment.</p>
+                <p>{tr('Aucun rappel de départ programmé pour le moment.', 'No departure reminders scheduled yet.', 'لا توجد تذكيرات انطلاق مجدولة حاليًا.')}</p>
                 <p className="text-[11px] text-slate-500">
-                  Réservez une expédition ou une navette pour activer automatiquement l'alerte 1h avant le départ.
+                  {tr(
+                    "Réservez une expédition ou une navette pour activer automatiquement l'alerte 1h avant le départ.",
+                    'Book an expedition or shuttle to automatically enable the alert 1h before departure.',
+                    'احجز رحلة استكشافية أو حافلة لتفعيل التنبيه تلقائيًا قبل الانطلاق بساعة.'
+                  )}
                 </p>
               </div>
             ) : (
@@ -254,19 +296,19 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                           <div className="flex items-center gap-1.5">
                             {n.targetType === 'SHUTTLE' ? (
                               <span className="text-[9px] bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/35 dark:border-amber-500/30 px-2 py-0.5 rounded-md font-bold uppercase flex items-center gap-1">
-                                <Bus className="w-2.5 h-2.5" /> Navette
+                                <Bus className="w-2.5 h-2.5" /> {tr('Navette', 'Shuttle', 'حافلة')}
                               </span>
                             ) : n.targetType === 'ECO_CHALLENGE' ? (
                               <span className="text-[9px] bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 dark:border-emerald-500/30 px-2 py-0.5 rounded-md font-bold uppercase flex items-center gap-1">
-                                <Sparkles className="w-2.5 h-2.5" /> Défi Éco Hebdo
+                                <Sparkles className="w-2.5 h-2.5" /> {tr('Défi Éco Hebdo', 'Weekly Eco Challenge', 'تحدي بيئي أسبوعي')}
                               </span>
                             ) : n.targetType === 'WILDLIFE_ALERT' ? (
                               <span className="text-[9px] bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/35 dark:border-amber-500/30 px-2 py-0.5 rounded-md font-bold uppercase flex items-center gap-1">
-                                <Eye className="w-2.5 h-2.5" /> Faune &amp; Flore
+                                <Eye className="w-2.5 h-2.5" /> {tr('Faune & Flore', 'Wildlife & Flora', 'الحياة البرية')}
                               </span>
                             ) : (
                               <span className="text-[9px] bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/35 dark:border-emerald-500/30 px-2 py-0.5 rounded-md font-bold uppercase flex items-center gap-1">
-                                <Compass className="w-2.5 h-2.5" /> Expédition
+                                <Compass className="w-2.5 h-2.5" /> {tr('Expédition', 'Expedition', 'رحلة استكشافية')}
                               </span>
                             )}
                             <span
@@ -276,7 +318,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                                   : 'bg-stone-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                               }`}
                             >
-                              {n.status === 'TRIGGERED' ? 'Déclenché' : 'En veille'}
+                              {n.status === 'TRIGGERED' ? tr('Déclenché', 'Triggered', 'تم التشغيل') : tr('En veille', 'Scheduled', 'مجدول')}
                             </span>
                           </div>
 
@@ -285,10 +327,10 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 
                           <div className="pt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600 dark:text-slate-400">
                             <span>
-                              Départ : <strong className="text-slate-900 dark:text-white font-mono">{n.departureTimeFormatted}</strong>
+                              {tr('Départ :', 'Departure:', 'الانطلاق:')} <strong className="text-slate-900 dark:text-white font-mono">{n.departureTimeFormatted}</strong>
                             </span>
                             <span className="text-amber-700 dark:text-amber-400 font-bold">
-                              ⏰ Alerte H-1 : <strong className="font-mono">{n.alertTimeFormatted}</strong>
+                              ⏰ {tr('Alerte H-1 :', 'T-1h Alert:', 'تنبيه قبل ساعة:')} <strong className="font-mono">{n.alertTimeFormatted}</strong>
                             </span>
                           </div>
                         </div>
@@ -300,7 +342,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                             className={`w-9 h-5 rounded-full transition p-0.5 flex items-center ${
                               n.enabled ? 'bg-amber-500 justify-end' : 'bg-stone-300 dark:bg-slate-700 justify-start'
                             }`}
-                            title={n.enabled ? 'Désactiver le rappel' : 'Activer le rappel'}
+                            title={n.enabled ? tr('Désactiver le rappel', 'Disable reminder', 'تعطيل التذكير') : tr('Activer le rappel', 'Enable reminder', 'تفعيل التذكير')}
                           >
                             <span className="w-4 h-4 rounded-full bg-white dark:bg-slate-950 shadow-md" />
                           </button>
@@ -308,7 +350,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                           <button
                             onClick={() => handleDelete(n.id)}
                             className="p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 transition"
-                            title="Supprimer ce rappel"
+                            title={tr('Supprimer ce rappel', 'Delete this reminder', 'حذف هذا التذكير')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -318,14 +360,14 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                       {/* Immediate Trigger Button for this item */}
                       <div className="pt-2 mt-2 border-t border-stone-200 dark:border-white/5 flex items-center justify-between text-xs">
                         <span className="text-[9px] text-slate-600 dark:text-slate-400">
-                          {n.enabled ? '🟢 Surveillance active' : '⚪ Surveillance en pause'}
+                          {n.enabled ? tr('🟢 Surveillance active', '🟢 Monitoring active', '🟢 المراقبة نشطة') : tr('⚪ Surveillance en pause', '⚪ Monitoring paused', '⚪ المراقبة متوقفة')}
                         </span>
                         <button
                           onClick={() => handleTriggerTestAlert(n)}
                           className="px-2.5 py-1 bg-white dark:bg-slate-950 hover:bg-stone-100 dark:hover:bg-slate-800 border border-stone-200 dark:border-white/10 hover:border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-lg text-[10px] font-semibold flex items-center gap-1 transition active:scale-95"
                         >
                           <Send className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                          <span>Simuler cette alerte maintenant</span>
+                          <span>{tr('Simuler cette alerte maintenant', 'Simulate this alert now', 'محاكاة هذا التنبيه الآن')}</span>
                         </button>
                       </div>
                     </div>
@@ -339,10 +381,14 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           <div className="bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/5 rounded-2xl p-3 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
             <div className="flex items-center gap-1.5 text-slate-900 dark:text-white font-bold text-[11px]">
               <Smartphone className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500" />
-              <span>Fonctionnement hors-ligne & mobile</span>
+              <span>{tr('Fonctionnement hors-ligne & mobile', 'Offline & mobile operation', 'العمل دون إنترنت وعلى الجوال')}</span>
             </div>
             <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-relaxed">
-              L'API Web Notification fonctionne directement sur votre appareil (Android Chrome, PWA installée, PC/Mac). Aucun forfait internet n'est requis au moment de la sonnerie : l'heure de départ est calculée et gardée en mémoire dans votre navigateur.
+              {tr(
+                "L'API Web Notification fonctionne directement sur votre appareil (Android Chrome, PWA installée, PC/Mac). Aucun forfait internet n'est requis au moment de la sonnerie : l'heure de départ est calculée et gardée en mémoire dans votre navigateur.",
+                'The Web Notification API runs directly on your device (Android Chrome, installed PWA, PC/Mac). No internet data plan is required when the alert rings: departure time is calculated and stored in your browser.',
+                'تعمل واجهة إشعارات الويب مباشرة على جهازك (Android Chrome، تطبيق PWA، الكمبيوتر). لا يلزم وجود باقة إنترنت وقت التنبيه: يتم حساب وقت الانطلاق وحفظه في متصفحك.'
+              )}
             </p>
           </div>
 
