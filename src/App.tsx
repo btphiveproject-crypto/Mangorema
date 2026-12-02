@@ -50,6 +50,7 @@ import {
   StoreOffer,
 } from './types';
 import type { ProfileSubTab } from './components/views/ProfileView';
+import type { SocialSubTab } from './components/views/SocialView';
 import type { SiteContributionDraftInput } from './components/SiteContributionsSection';
 import type { SubmittedSiteDraftInput } from './components/SubmitSiteSection';
 import type { ChatRecipientTarget } from './components/PrivateChatSection';
@@ -123,6 +124,9 @@ const SafetyView = React.lazy(() =>
 const PhotoGalleryView = React.lazy(() =>
   import('./components/views/PhotoGalleryView').then((m) => ({ default: m.PhotoGalleryView }))
 );
+const SocialView = React.lazy(() =>
+  import('./components/views/SocialView').then((m) => ({ default: m.SocialView }))
+);
 const ProfileView = React.lazy(() =>
   import('./components/views/ProfileView').then((m) => ({ default: m.ProfileView }))
 );
@@ -147,10 +151,20 @@ const ProfileVerificationModal = React.lazy(() =>
 const StoreModerationModal = React.lazy(() =>
   import('./components/store/StoreModerationModal').then((m) => ({ default: m.StoreModerationModal }))
 );
+const GlobalSearchModal = React.lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
+);
 import { WifiOff, CheckCircle2, BellRing, X, ArrowRight } from 'lucide-react';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import { getStoredNotifications, checkDueNotifications } from './utils/notificationService';
-import { setExplorerOfflineMode } from './utils/offlineMapStorage';
+import {
+  getStoredNotifications,
+  checkDueNotifications,
+  triggerContextualPushAlert,
+} from './utils/notificationService';
+import {
+  setExplorerOfflineMode,
+  hydrateOfflineMapsFromIndexedDB,
+} from './utils/offlineMapStorage';
 import {
   ThemeMode,
   ThemeSchedule,
@@ -375,6 +389,7 @@ export default function App() {
   const [initialChatRecipient, setInitialChatRecipient] = useState<ChatRecipientTarget | null>(null);
   const [isCommunityModalOpen, setIsCommunityModalOpen] = useState(false);
   const [communityModalTab, setCommunityModalTab] = useState<'activities' | 'chat'>('activities');
+  const [socialSubTab, setSocialSubTab] = useState<SocialSubTab | undefined>(undefined);
   const [selectedEcoChallengeForModal, setSelectedEcoChallengeForModal] = useState<EcoChallengeDefinition | null>(null);
   const [bookingToShareFromCheckout, setBookingToShareFromCheckout] = useState<Booking | null>(null);
   const [isFavoritePhotosModalOpen, setIsFavoritePhotosModalOpen] = useState(false);
@@ -457,10 +472,32 @@ export default function App() {
     }
   });
 
-  // Local Notifications (API Web Notification) State
+  // Local Notifications (API Web Notification + Service Worker) & Global Search State
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [activeAlertBanner, setActiveAlertBanner] = useState<{ title: string; body: string } | null>(null);
   const [activeAlertsCount, setActiveAlertsCount] = useState<number>(1);
+  const knownDirectChatTimestampsRef = React.useRef<Map<string, number> | null>(null);
+  const knownOfferIdsRef = React.useRef<Set<string> | null>(null);
+
+  // Hydrate offline park maps from IndexedDB & register Ctrl/Cmd + K global search shortcut
+  useEffect(() => {
+    void hydrateOfflineMapsFromIndexedDB();
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+          return;
+        }
+        e.preventDefault();
+        setIsGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   // Background check for due notifications (every 20s & on focus)
   useEffect(() => {
@@ -517,27 +554,15 @@ export default function App() {
 
     let unsubBookings: (() => void) | null = null;
     let unsubIncidents: (() => void) | null = null;
-    let unsubReviews: (() => void) | null = null;
     let unsubEcoChallenges: (() => void) | null = null;
-    let unsubEcoLogs: (() => void) | null = null;
-    let unsubTrustedContacts: (() => void) | null = null;
     let unsubCommunityActivities: (() => void) | null = null;
-    let unsubCommunityChat: (() => void) | null = null;
     let unsubOrders: (() => void) | null = null;
     let unsubVendorListings: (() => void) | null = null;
     let unsubProProfiles: (() => void) | null = null;
     let unsubStoreProfiles: (() => void) | null = null;
-    let unsubBusinessSettings: (() => void) | null = null;
-    let unsubPublicProfiles: (() => void) | null = null;
-    let unsubSiteContributions: (() => void) | null = null;
-    let unsubSubmittedSites: (() => void) | null = null;
     let unsubDirectChats: (() => void) | null = null;
     let unsubMyKyc: (() => void) | null = null;
-    let unsubAllKyc: (() => void) | null = null;
-    let unsubStoreVisits: (() => void) | null = null;
-    let unsubStoreLikes: (() => void) | null = null;
     let unsubMyLikes: (() => void) | null = null;
-    let unsubStoreOffers: (() => void) | null = null;
     let unsubMyReceivedOffers: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
@@ -549,29 +574,13 @@ export default function App() {
         unsubIncidents();
         unsubIncidents = null;
       }
-      if (unsubReviews) {
-        unsubReviews();
-        unsubReviews = null;
-      }
       if (unsubEcoChallenges) {
         unsubEcoChallenges();
         unsubEcoChallenges = null;
       }
-      if (unsubEcoLogs) {
-        unsubEcoLogs();
-        unsubEcoLogs = null;
-      }
-      if (unsubTrustedContacts) {
-        unsubTrustedContacts();
-        unsubTrustedContacts = null;
-      }
       if (unsubCommunityActivities) {
         unsubCommunityActivities();
         unsubCommunityActivities = null;
-      }
-      if (unsubCommunityChat) {
-        unsubCommunityChat();
-        unsubCommunityChat = null;
       }
       if (unsubOrders) {
         unsubOrders();
@@ -589,22 +598,6 @@ export default function App() {
         unsubStoreProfiles();
         unsubStoreProfiles = null;
       }
-      if (unsubBusinessSettings) {
-        unsubBusinessSettings();
-        unsubBusinessSettings = null;
-      }
-      if (unsubPublicProfiles) {
-        unsubPublicProfiles();
-        unsubPublicProfiles = null;
-      }
-      if (unsubSiteContributions) {
-        unsubSiteContributions();
-        unsubSiteContributions = null;
-      }
-      if (unsubSubmittedSites) {
-        unsubSubmittedSites();
-        unsubSubmittedSites = null;
-      }
       if (unsubDirectChats) {
         unsubDirectChats();
         unsubDirectChats = null;
@@ -613,25 +606,9 @@ export default function App() {
         unsubMyKyc();
         unsubMyKyc = null;
       }
-      if (unsubAllKyc) {
-        unsubAllKyc();
-        unsubAllKyc = null;
-      }
-      if (unsubStoreVisits) {
-        unsubStoreVisits();
-        unsubStoreVisits = null;
-      }
-      if (unsubStoreLikes) {
-        unsubStoreLikes();
-        unsubStoreLikes = null;
-      }
       if (unsubMyLikes) {
         unsubMyLikes();
         unsubMyLikes = null;
-      }
-      if (unsubStoreOffers) {
-        unsubStoreOffers();
-        unsubStoreOffers = null;
       }
       if (unsubMyReceivedOffers) {
         unsubMyReceivedOffers();
@@ -708,15 +685,6 @@ export default function App() {
             (err) => console.error('Firestore incidents sync error:', err)
           );
 
-          unsubReviews = subscribeExpeditionReviews(
-            (cloudReviews) => {
-              const cloudIds = new Set(cloudReviews.map((r) => r.id));
-              const seedRemaining = INITIAL_EXPEDITION_REVIEWS.filter((r) => !cloudIds.has(r.id));
-              setReviews([...cloudReviews, ...seedRemaining]);
-            },
-            (err) => console.error('Firestore reviews sync error:', err)
-          );
-
           unsubEcoChallenges = subscribeUserEcoChallenges(
             fbUser.uid,
             (cloudChallenges) => {
@@ -732,34 +700,11 @@ export default function App() {
             (err) => console.error('Firestore eco challenges sync error:', err)
           );
 
-          unsubEcoLogs = subscribeUserEcoLogs(
-            fbUser.uid,
-            (cloudLogs) => {
-              setEcoLogs(cloudLogs);
-            },
-            (err) => console.error('Firestore eco logs sync error:', err)
-          );
-
-          unsubTrustedContacts = subscribeTrustedContacts(
-            fbUser.uid,
-            (cloudContacts) => {
-              setTrustedContacts(cloudContacts);
-            },
-            (err) => console.error('Firestore trusted contacts sync error:', err)
-          );
-
           unsubCommunityActivities = subscribeCommunityActivities(
             (cloudActivities) => {
               setCommunityActivities(cloudActivities);
             },
             (err) => console.error('Firestore community activities sync error:', err)
-          );
-
-          unsubCommunityChat = subscribeCommunityChatMessages(
-            (cloudMessages) => {
-              setCommunityChatMessages(cloudMessages);
-            },
-            (err) => console.error('Firestore community chat sync error:', err)
           );
 
           unsubOrders = subscribeUserMarketplaceOrders(
@@ -827,38 +772,33 @@ export default function App() {
             (err) => console.error('Firestore store profiles sync error:', err)
           );
 
-          unsubBusinessSettings = subscribeBusinessSettings(
-            fbUser.uid,
-            (cloudSettings) => {
-              setBusinessSettings(cloudSettings);
-            },
-            (err) => console.error('Firestore business settings sync error:', err)
-          );
-
-          unsubPublicProfiles = subscribePublicProfiles(
-            (cloudProfiles) => {
-              setPublicProfiles(cloudProfiles);
-            },
-            (err) => console.error('Firestore public profiles sync error:', err)
-          );
-
-          unsubSiteContributions = subscribeSiteContributions(
-            (cloudContribs) => {
-              setSiteContributions(cloudContribs);
-            },
-            (err) => console.error('Firestore site contributions sync error:', err)
-          );
-
-          unsubSubmittedSites = subscribeSubmittedSites(
-            (cloudSites) => {
-              setSubmittedSites(cloudSites);
-            },
-            (err) => console.error('Firestore submitted sites sync error:', err)
-          );
-
           unsubDirectChats = subscribeUserDirectChats(
             fbUser.uid,
             (cloudChats) => {
+              const prevMap = knownDirectChatTimestampsRef.current;
+              const nextMap = new Map<string, number>();
+              for (const chat of cloudChats) {
+                const stamp = chat.updatedAtMs || chat.createdAtMs || 0;
+                nextMap.set(chat.id, stamp);
+                if (
+                  prevMap &&
+                  stamp > (prevMap.get(chat.id) || 0) &&
+                  chat.lastMessageSenderId &&
+                  chat.lastMessageSenderId !== fbUser.uid
+                ) {
+                  const senderName =
+                    (chat.lastMessageSenderId === chat.participantAId
+                      ? chat.participantAName
+                      : chat.participantBName) || 'Explorateur MANGOREMA';
+                  triggerContextualPushAlert({
+                    type: 'DIRECT_MESSAGE',
+                    title: `💬 ${senderName}`,
+                    body: chat.lastMessageText || 'Nouveau message reçu sur MANGOREMA',
+                    tag: `${chat.id}-${stamp}`,
+                  });
+                }
+              }
+              knownDirectChatTimestampsRef.current = nextMap;
               setDirectChats(cloudChats);
             },
             (err) => console.error('Firestore direct chats sync error:', err)
@@ -880,71 +820,32 @@ export default function App() {
             (err) => console.error('Firestore KYC sync error:', err)
           );
 
-          if (fbUser.email === 'stephaneakagah@gmail.com') {
-            unsubAllKyc = subscribeAllIdentityVerifications(
-              (list) => {
-                setAllIdentityVerifications(list);
-              },
-              (err) => console.error('Firestore admin KYC list error:', err)
-            );
-          } else {
-            setAllIdentityVerifications([]);
-          }
-
-          unsubStoreVisits = subscribeStoreVisitsForOwner(
-            fbUser.uid,
-            (visits) => setStoreVisits(visits),
-            (err) => console.error('Firestore store visits sync error:', err)
-          );
-
-          unsubStoreLikes = subscribeListingLikesForStoreOwner(
-            fbUser.uid,
-            (likes) => setStoreListingLikes(likes),
-            (err) => console.error('Firestore store likes sync error:', err)
-          );
-
           unsubMyLikes = subscribeMyListingLikes(
             fbUser.uid,
             (likes) => setMyListingLikes(likes),
             (err) => console.error('Firestore my likes sync error:', err)
           );
 
-          unsubStoreOffers = subscribeStoreOffersForOwner(
-            fbUser.uid,
-            (offers) => {
-              setStoreOffers(offers);
-              if (fbUser.emailVerified) {
-                void getCurrentIdToken().then((idToken) => {
-                  if (!idToken) return;
-                  offers.forEach((offer) => {
-                    if (offer.status === 'ACTIVE' && offer.expiresAtMs > Date.now()) {
-                      fetch('/api/payments/register-offer', {
-                        method: 'POST',
-                        headers: {
-                          'Content-Type': 'application/json',
-                          Authorization: `Bearer ${idToken}`,
-                        },
-                        body: JSON.stringify({
-                          id: offer.id,
-                          listingId: offer.listingId,
-                          recipientUserId: offer.recipientUserId,
-                          offerPrice: offer.offerPrice,
-                          discountPercent: offer.discountPercent,
-                          status: offer.status,
-                          expiresAtMs: offer.expiresAtMs,
-                        }),
-                      }).catch(() => {});
-                    }
-                  });
-                });
-              }
-            },
-            (err) => console.error('Firestore store offers sync error:', err)
-          );
-
           unsubMyReceivedOffers = subscribeMyReceivedStoreOffers(
             fbUser.uid,
-            (offers) => setMyReceivedStoreOffers(offers),
+            (offers) => {
+              const prevIds = knownOfferIdsRef.current;
+              const nextIds = new Set<string>(offers.map((o) => o.id));
+              if (prevIds) {
+                for (const offer of offers) {
+                  if (!prevIds.has(offer.id) && offer.status === 'ACTIVE') {
+                    triggerContextualPushAlert({
+                      type: 'STORE_OFFER',
+                      title: `🎁 Offre -${offer.discountPercent}% · ${offer.storeName}`,
+                      body: `${offer.listingTitle} à ${offer.offerPrice.toLocaleString('fr-FR')} F CFA`,
+                      tag: offer.id,
+                    });
+                  }
+                }
+              }
+              knownOfferIdsRef.current = nextIds;
+              setMyReceivedStoreOffers(offers);
+            },
             (err) => console.error('Firestore received offers sync error:', err)
           );
         } catch (err) {
@@ -957,27 +858,15 @@ export default function App() {
       unsubAuth();
       if (unsubBookings) unsubBookings();
       if (unsubIncidents) unsubIncidents();
-      if (unsubReviews) unsubReviews();
       if (unsubEcoChallenges) unsubEcoChallenges();
-      if (unsubEcoLogs) unsubEcoLogs();
-      if (unsubTrustedContacts) unsubTrustedContacts();
       if (unsubCommunityActivities) unsubCommunityActivities();
-      if (unsubCommunityChat) unsubCommunityChat();
       if (unsubOrders) unsubOrders();
       if (unsubVendorListings) unsubVendorListings();
       if (unsubProProfiles) unsubProProfiles();
       if (unsubStoreProfiles) unsubStoreProfiles();
-      if (unsubBusinessSettings) unsubBusinessSettings();
-      if (unsubPublicProfiles) unsubPublicProfiles();
-      if (unsubSiteContributions) unsubSiteContributions();
-      if (unsubSubmittedSites) unsubSubmittedSites();
       if (unsubDirectChats) unsubDirectChats();
       if (unsubMyKyc) unsubMyKyc();
-      if (unsubAllKyc) unsubAllKyc();
-      if (unsubStoreVisits) unsubStoreVisits();
-      if (unsubStoreLikes) unsubStoreLikes();
       if (unsubMyLikes) unsubMyLikes();
-      if (unsubStoreOffers) unsubStoreOffers();
       if (unsubMyReceivedOffers) unsubMyReceivedOffers();
     };
   }, []);
@@ -1098,8 +987,10 @@ export default function App() {
   };
 
   const handleOpenCommunity = (tab: 'activities' | 'chat' = 'activities') => {
-    setCommunityModalTab(tab);
-    setIsCommunityModalOpen(true);
+    handleChangeWorkspaceMode('explorer');
+    setSocialSubTab(tab === 'chat' ? 'rooms' : 'feed');
+    setActiveTab('social');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handlePublishCommunityActivity = async (payload: {
@@ -1571,6 +1462,168 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(false); // Triggered via Presentation / Replay Onboarding
   const [showIdentificationGate, setShowIdentificationGate] = useState(true);
 
+  // Context-scoped Firestore listeners (lazy activation by active view/workspace/modal)
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'explorer' && activeTab !== 'galerie' && !selectedEventForDetail) return;
+    const unsub = subscribeExpeditionReviews(
+      (cloudReviews) => {
+        const cloudIds = new Set(cloudReviews.map((r) => r.id));
+        const seedRemaining = INITIAL_EXPEDITION_REVIEWS.filter((r) => !cloudIds.has(r.id));
+        setReviews([...cloudReviews, ...seedRemaining]);
+      },
+      (err) => console.error('Firestore reviews sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, selectedEventForDetail]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'social' && !isCommunityModalOpen) return;
+    const unsub = subscribeCommunityChatMessages(
+      (cloudMessages) => setCommunityChatMessages(cloudMessages),
+      (err) => console.error('Firestore community chat sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, isCommunityModalOpen]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    const needsDirectory =
+      activeTab === 'social' ||
+      activeTab === 'profil' ||
+      workspaceMode === 'store' ||
+      workspaceMode === 'professional';
+    if (!needsDirectory) return;
+    const unsub = subscribePublicProfiles(
+      (cloudProfiles) => setPublicProfiles(cloudProfiles),
+      (err) => console.error('Firestore public profiles sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, workspaceMode]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    const needsContributions =
+      activeTab === 'social' ||
+      activeTab === 'explorer' ||
+      activeTab === 'galerie' ||
+      activeTab === 'profil';
+    if (!needsContributions) return;
+    const unsub = subscribeSiteContributions(
+      (cloudContribs) => setSiteContributions(cloudContribs),
+      (err) => console.error('Firestore site contributions sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'profil') return;
+    const unsubSites = subscribeSubmittedSites(
+      (cloudSites) => setSubmittedSites(cloudSites),
+      (err) => console.error('Firestore submitted sites sync error:', err)
+    );
+    const unsubLogs = subscribeUserEcoLogs(
+      firebaseUser.uid,
+      (cloudLogs) => setEcoLogs(cloudLogs),
+      (err) => console.error('Firestore eco logs sync error:', err)
+    );
+    return () => {
+      unsubSites();
+      unsubLogs();
+    };
+  }, [firebaseUser, authReady, activeTab]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'profil' && !isSOSModalOpen) return;
+    const unsub = subscribeTrustedContacts(
+      firebaseUser.uid,
+      (cloudContacts) => setTrustedContacts(cloudContacts),
+      (err) => console.error('Firestore trusted contacts sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, isSOSModalOpen]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (workspaceMode !== 'professional' && workspaceMode !== 'store' && !isVendorPortalOpen) return;
+    const unsub = subscribeBusinessSettings(
+      firebaseUser.uid,
+      (cloudSettings) => setBusinessSettings(cloudSettings),
+      (err) => console.error('Firestore business settings sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, workspaceMode, isVendorPortalOpen]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (workspaceMode !== 'store') return;
+    const unsubVisits = subscribeStoreVisitsForOwner(
+      firebaseUser.uid,
+      (visits) => setStoreVisits(visits),
+      (err) => console.error('Firestore store visits sync error:', err)
+    );
+    const unsubLikes = subscribeListingLikesForStoreOwner(
+      firebaseUser.uid,
+      (likes) => setStoreListingLikes(likes),
+      (err) => console.error('Firestore store likes sync error:', err)
+    );
+    const unsubOffers = subscribeStoreOffersForOwner(
+      firebaseUser.uid,
+      (offers) => {
+        setStoreOffers(offers);
+        void getCurrentIdToken().then((idToken) => {
+          if (!idToken) return;
+          offers.forEach((offer) => {
+            if (offer.status === 'ACTIVE' && offer.expiresAtMs > Date.now()) {
+              fetch('/api/payments/register-offer', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({
+                  id: offer.id,
+                  listingId: offer.listingId,
+                  recipientUserId: offer.recipientUserId,
+                  offerPrice: offer.offerPrice,
+                  discountPercent: offer.discountPercent,
+                  status: offer.status,
+                  expiresAtMs: offer.expiresAtMs,
+                }),
+              }).catch(() => {});
+            }
+          });
+        });
+      },
+      (err) => console.error('Firestore store offers sync error:', err)
+    );
+    return () => {
+      unsubVisits();
+      unsubLikes();
+      unsubOffers();
+    };
+  }, [firebaseUser, authReady, workspaceMode]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      setAllIdentityVerifications([]);
+      return;
+    }
+    if (firebaseUser.email !== 'stephaneakagah@gmail.com') {
+      setAllIdentityVerifications([]);
+      return;
+    }
+    if (activeTab !== 'profil' && !isVerificationModalOpen) return;
+    const unsub = subscribeAllIdentityVerifications(
+      (list) => setAllIdentityVerifications(list),
+      (err) => console.error('Firestore admin KYC list error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, isVerificationModalOpen]);
+
   // Toast feedback
   const [toastMsg, setToastMsg] = useState<{ title: string; desc: string } | null>(null);
 
@@ -1645,18 +1698,22 @@ export default function App() {
   };
 
   const handleBookingConfirmed = (newBooking: Booking) => {
-    setBookings((prev) => [newBooking, ...prev]);
+    const stampedBooking: Booking = {
+      ...newBooking,
+      createdAtMs: newBooking.createdAtMs ?? Date.now(),
+    };
+    setBookings((prev) => [stampedBooking, ...prev]);
     if (firebaseUser && authReady) {
-      saveBookingToFirestore(firebaseUser.uid, newBooking).catch((err) =>
+      saveBookingToFirestore(firebaseUser.uid, stampedBooking).catch((err) =>
         console.error('Erreur sauvegarde billet Firestore:', err)
       );
     }
     showToast(
       tr('Réservation Validée !', 'Booking Confirmed!', 'تم تأكيد الحجز!'),
       tr(
-        `Pass ${newBooking.refNumber} généré.`,
-        `Pass ${newBooking.refNumber} generated.`,
-        `تم إنشاء البطاقة ${newBooking.refNumber}.`
+        `Pass ${stampedBooking.refNumber} généré.`,
+        `Pass ${stampedBooking.refNumber} generated.`,
+        `تم إنشاء البطاقة ${stampedBooking.refNumber}.`
       )
     );
   };
@@ -1693,6 +1750,7 @@ export default function App() {
       }),
       status: 'CONFIRMED',
       qrCodeSeed: `MANGOREMA-SHUTTLE:${ref}:${shuttle.id}:${shuttle.price}`,
+      createdAtMs: Date.now(),
     };
 
     setBookings((prev) => [shuttleBooking, ...prev]);
@@ -1867,8 +1925,8 @@ export default function App() {
     if (target) {
       setInitialChatRecipient(target);
     }
-    setProfileSubTab('chat');
-    setActiveTab('profil');
+    setSocialSubTab('messages');
+    setActiveTab('social');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -3964,6 +4022,7 @@ export default function App() {
         }}
         onOpenCommunity={() => handleOpenCommunity('activities')}
         onOpenPrivateChat={() => handleOpenPrivateChat()}
+        onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
         onLanguageChanged={(nextLang: AppLanguage) => {
           const nextT = TRANSLATIONS[nextLang];
           showToast(nextT.language.toastTitle, nextT.language.toastDesc);
@@ -4139,6 +4198,7 @@ export default function App() {
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  onOpenPresentation={() => setShowSplash(true)}
                 />
               )}
 
@@ -4322,6 +4382,46 @@ export default function App() {
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                />
+              )}
+
+              {activeTab === 'social' && (
+                <SocialView
+                  authUser={
+                    firebaseUser
+                      ? {
+                          uid: firebaseUser.uid,
+                          email: firebaseUser.email,
+                          displayName: firebaseUser.displayName,
+                          photoURL: firebaseUser.photoURL,
+                        }
+                      : null
+                  }
+                  userProfile={user}
+                  initialSubTab={socialSubTab}
+                  onClearInitialSubTab={() => setSocialSubTab(undefined)}
+                  activities={communityActivities}
+                  chatMessages={communityChatMessages}
+                  siteContributions={siteContributions}
+                  publicProfiles={publicProfiles}
+                  proProfiles={proProfiles}
+                  storeProfiles={storeProfiles}
+                  directChats={directChats}
+                  initialChatRecipient={initialChatRecipient}
+                  onClearInitialChatRecipient={() => setInitialChatRecipient(null)}
+                  onSignInGoogle={handleSignInGoogle}
+                  onPublishActivity={handlePublishCommunityActivity}
+                  onDeleteActivity={handleDeleteCommunityActivity}
+                  onSendChatMessage={handleSendCommunityChatMessage}
+                  onDeleteChatMessage={handleDeleteCommunityChatMessage}
+                  onPublishSiteContribution={handlePublishSiteContribution}
+                  onDeleteSiteContribution={handleDeleteSiteContribution}
+                  onSendDirectChatMessage={handleSendDirectChatMessage}
+                  onDeleteDirectChatMessage={handleDeleteDirectChatMessage}
+                  onOpenProfile={() => {
+                    setActiveTab('profil');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                 />
               )}
 
@@ -4755,6 +4855,40 @@ export default function App() {
               onClose={() => setIsStoreModerationModalOpen(false)}
               listings={vendorListings}
               onModerateListing={handleModerateVendorListing}
+            />
+          )}
+        </Suspense>
+
+        <Suspense fallback={null}>
+          {isGlobalSearchOpen && (
+            <GlobalSearchModal
+              isOpen={isGlobalSearchOpen}
+              onClose={() => setIsGlobalSearchOpen(false)}
+              events={dynamicEvents}
+              experts={dynamicExperts}
+              rentals={rentals}
+              vendorListings={vendorListings}
+              proProfiles={proProfiles}
+              storeProfiles={storeProfiles}
+              communityActivities={communityActivities}
+              publicProfiles={publicProfiles}
+              onNavigateTab={(tab) => {
+                handleChangeWorkspaceMode('explorer');
+                setActiveTab(tab);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSelectEvent={(evt) => setSelectedEventForCart(evt)}
+              onFocusEventOnMap={(eventId) => {
+                const found = dynamicEvents.find((e) => e.id === eventId);
+                if (found) handleFocusActivityOnMap(found);
+              }}
+              onBookExpert={(exp) => setSelectedExpertForBooking(exp)}
+              onOpenRentalModal={() => setIsRentalModalOpen(true)}
+              onOpenSocialSubTab={(sub) => {
+                setSocialSubTab(sub);
+                handleChangeWorkspaceMode('explorer');
+                setActiveTab('social');
+              }}
             />
           )}
         </Suspense>

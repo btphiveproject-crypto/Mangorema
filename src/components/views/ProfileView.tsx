@@ -22,7 +22,7 @@ import {
   StoreProfile,
   StoreOffer,
 } from '../../types';
-import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle, ShieldCheck, Compass, Gift, Tag } from 'lucide-react';
+import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle, ShieldCheck, Compass, Gift, Tag, ReceiptText } from 'lucide-react';
 import { ACCOUNT_TYPES_CATALOG, getAccountTypeShortLabel, getAccountTypeMeta } from '../../data/accountTypes';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -51,6 +51,7 @@ import { AdventureLogbookSection } from '../AdventureLogbookSection';
 import { SiteContributionsSection, SiteContributionDraftInput } from '../SiteContributionsSection';
 import { SubmitSiteSection, SubmittedSiteDraftInput } from '../SubmitSiteSection';
 import { PrivateChatSection, ChatRecipientTarget } from '../PrivateChatSection';
+import { TransactionHistorySection, buildUnifiedTransactions } from '../TransactionHistorySection';
 import { MediaCaptureBox } from '../MediaCaptureBox';
 import { GABON_SITES_CATALOG } from '../../data/gabonSites';
 import { ALL_VIRTUAL_ECO_BADGES } from '../../data/ecoChallenges';
@@ -69,7 +70,7 @@ import {
   getNotificationPermission,
 } from '../../utils/notificationService';
 
-export type ProfileSubTab = 'apercu' | 'contributions' | 'chat' | 'billets' | 'parametres';
+export type ProfileSubTab = 'apercu' | 'contributions' | 'chat' | 'billets' | 'transactions' | 'parametres';
 
 interface ProfileViewProps {
   user: UserProfile;
@@ -443,6 +444,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const unifiedPasses = mergeUnifiedPasses(bookings, marketplaceOrders, events);
   const allPassBookings = unifiedPasses.map((p) => p.booking);
+  const unifiedTransactions = buildUnifiedTransactions(bookings, marketplaceOrders);
 
   const handleDownloadAllICS = () => {
     if (allPassBookings.length === 0) return;
@@ -742,6 +744,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 label: t.profile.tabBillets,
                 count: unifiedPasses.length + marketplaceOrders.length,
                 icon: QrCode,
+              },
+              {
+                id: 'transactions',
+                label: t.profile.tabTransactions,
+                count: unifiedTransactions.length,
+                icon: ReceiptText,
               },
               { id: 'parametres', label: t.profile.tabParametres, icon: Settings },
             ] as Array<{
@@ -1481,6 +1489,91 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         );
       })()}
 
+      {/* HISTORIQUE DES TRANSACTIONS RÉCENTES (APERÇU RAPIDE) */}
+      <div className="glass-card border border-amber-500/30 rounded-3xl p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl copper-gradient text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+              <ReceiptText className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
+                {t.profile.tabTransactions}
+              </h3>
+              <p className="text-[10px] text-slate-600 dark:text-slate-400 truncate">
+                {unifiedTransactions.length}{' '}
+                {tr('paiement(s) enregistré(s)', 'recorded payment(s)', 'دفعة مسجلة')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCurrentSubTab('transactions')}
+            className="min-h-[34px] px-2.5 py-1 rounded-xl glass-surface hover:border-amber-500/50 text-[11px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1 shrink-0 transition"
+          >
+            <span>{t.common.seeAll}</span>
+            <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+          </button>
+        </div>
+
+        {unifiedTransactions.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
+            {tr(
+              'Aucun paiement passé pour le moment.',
+              'No past payments recorded yet.',
+              'لا توجد مدفوعات سابقة حتى الآن.'
+            )}
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {unifiedTransactions.slice(0, 3).map((tx) => (
+              <button
+                key={tx.id}
+                type="button"
+                onClick={() => setCurrentSubTab('transactions')}
+                className="w-full p-2.5 rounded-2xl glass-surface hover:border-amber-500/40 text-start flex items-center justify-between gap-2.5 transition"
+              >
+                <div className="min-w-0 flex-1">
+                  <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                    {tx.title}
+                  </strong>
+                  <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                    {tx.timestamp} · {tx.paymentMethod}
+                  </span>
+                </div>
+                <div className="text-end shrink-0 tabular-nums">
+                  <strong
+                    className={`font-mono text-xs font-black block ${
+                      tx.paymentStatus === 'REFUNDED'
+                        ? 'text-rose-600 dark:text-rose-400 line-through'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {tx.amount.toLocaleString(locale)} F
+                  </strong>
+                  <span
+                    className={`text-[9.5px] font-bold block ${
+                      tx.paymentStatus === 'CONFIRMED'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : tx.paymentStatus === 'PENDING'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {tx.paymentStatus === 'CONFIRMED'
+                      ? tr('Confirmé', 'Confirmed', 'مؤكد')
+                      : tx.paymentStatus === 'PENDING'
+                      ? tr('En attente', 'Pending', 'معلق')
+                      : tr('Remboursé', 'Refunded', 'مسترد')}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {offlineQueueCount > 0 && (
         <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-500/40 rounded-2xl px-3.5 py-2.5 text-start text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
           <span>{offlineQueueCount} {t.profile.offlinePendingSuffix}</span>
@@ -1693,7 +1786,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               events={events}
             />
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 glass-card rounded-2xl px-4 py-3">
+            <div className="min-w-0">
+              <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">
+                {t.profile.tabTransactions}
+              </strong>
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 block truncate">
+                {tr(
+                  'Consultez tous vos reçus, filtres Mobile Money et export CSV.',
+                  'View all past receipts, Mobile Money filters, and CSV export.',
+                  'استعرض جميع الإيصالات وتصفية Mobile Money وتصدير CSV.'
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCurrentSubTab('transactions')}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-xl copper-gradient text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-sm shrink-0"
+            >
+              <ReceiptText className="w-3.5 h-3.5" />
+              <span>{tr('Voir l’historique', 'View history', 'عرض السجل')} ({unifiedTransactions.length})</span>
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* ONGLET 5 : HISTORIQUE DES TRANSACTIONS */}
+      {currentSubTab === 'transactions' && (
+        <TransactionHistorySection
+          bookings={bookings}
+          marketplaceOrders={marketplaceOrders}
+          onConfirmPendingOrder={onConfirmPendingOrder}
+          onRefundOrder={onRefundOrder}
+          onInspectBooking={(targetBooking) => setSelectedBookingForDetail(targetBooking)}
+        />
       )}
 
       {/* ONGLET 5 : PARAMÈTRES, LANGUE, THÈME, ÉCO-LOG & OUTILS */}

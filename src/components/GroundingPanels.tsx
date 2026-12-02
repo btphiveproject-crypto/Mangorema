@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { sanitizeSafeHttpUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
+import { auth } from '../firebase';
 
 interface MapPlace {
   title: string;
@@ -168,9 +169,24 @@ export const MapsGroundingPanel: React.FC<{ selectedPark?: string }> = ({
     const coords = useMyGPS && gpsCoords ? gpsCoords : { lat: activePark.lat, lng: activePark.lng };
 
     try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        setError(
+          tr(
+            'Veuillez vous connecter avec Google pour interroger Google Maps en direct.',
+            'Please sign in with Google to run live Google Maps queries.',
+            'يرجى تسجيل الدخول بحساب Google لاستخدام البحث المباشر في خرائط Google.'
+          )
+        );
+        return;
+      }
+      const token = await currentUser.getIdToken();
       const res = await fetch('/api/grounding/maps', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           query: q,
           latitude: coords.lat,
@@ -370,9 +386,24 @@ export const SearchGroundingPanel: React.FC = () => {
     setError(null);
 
     try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        setError(
+          tr(
+            'Veuillez vous connecter avec Google pour lancer la veille terrain en direct.',
+            'Please sign in with Google to run live field search.',
+            'يرجى تسجيل الدخول بحساب Google لتشغيل البحث الميداني المباشر.'
+          )
+        );
+        return;
+      }
+      const token = await currentUser.getIdToken();
       const res = await fetch('/api/grounding/search', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           query: q,
           context: tr(

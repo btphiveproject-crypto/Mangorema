@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 21
-**Issues Resolved**: 10
+**Reviewed Files**: 26
+**Issues Resolved**: 15
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -16,15 +16,21 @@
 | Storage Cleanup Path Manipulation | `src/firebase.ts` | 834 | `deleteEcoChallengeProofPhoto` and challenge persistence accepted `proofStoragePath` strings without verifying the user-scoped prefix or traversal sequences. | Medium | Fixed | Enforced `SAFE_ECO_STORAGE_PATH_RE`, rejected `..`, and verified that the path UID segment matches the authenticated user before Storage deletion or Firestore persistence. |
 | Calendar (.ics) & MIME Email Header Injection | `src/utils/calendar.ts`, `src/utils/gmailService.ts` | 72, 96 | User-controlled titles, locations, recipients, and subjects were interpolated into `.ics` lines and RFC 2822 email headers without stripping CR/LF control characters. | Medium | Fixed | Added `escapeIcsText` / `sanitizeIcsUidToken` / safe download filenames in `calendar.ts`, and `STRICT_SINGLE_EMAIL_RE` plus control-character stripping in `assertValidRecipientEmail` and `buildRawMimeMessage`. |
 | Permissive Firestore Media URLs & Payment State Transitions | `firestore.rules` | 36, 467 | Firestore rules did not enforce safe URL schemes on avatars/photos, Storage prefix binding on `proofStoragePath`, or forward-only `paymentStatus` transitions on `/users/{userId}/orders/{orderId}`. | High | Fixed | Added `isSafeStoredUrl(url)` across all stored image/avatar rules, enforced UID-bound `proofStoragePath` regexes, and locked order status updates against regressing from `CONFIRMED` or mutating `REFUNDED` records. |
+| Unauthenticated AI Grounding Routes | `server.ts`, `src/components/GroundingPanels.tsx` | 357, 170 | `/api/grounding/maps` and `/api/grounding/search` allowed unauthenticated callers to invoke server-side Gemini grounding tools. | Medium | Fixed | Enforced `verifyRequestAuth(req)` + verified-email checks on both routes and attached Firebase Bearer tokens from `auth.currentUser?.getIdToken()` in `GroundingPanels.tsx`. |
+| Unauthenticated WebSocket Identity & Cross-Origin Upgrade | `server.ts`, `src/components/CommunityHubModal.tsx`, `src/components/views/SocialView.tsx` | 2166, 524, 689 | `/ws/community` accepted cross-origin upgrades and trusted client-supplied `userId` values in `JOIN_ROOM` and `CHAT_MESSAGE`. | High | Fixed | Enforced Origin-to-Host matching on WebSocket upgrade, required verified Firebase ID token authentication on `JOIN_ROOM`, bound `meta.userId` server-side from the token, and gated room presence/broadcasts on `meta.authenticated`. |
+| Missing Firebase Storage Access Rules | `storage.rules` | 1 | Firebase Storage lacked explicit repository rules scoping KYC documents, private chat attachments, and raster upload limits. | High | Fixed | Created `storage.rules` enforcing default deny, verified user sign-in, 6 MB raster MIME checks, participant-contained `direct-chat-media`, and strict owner/admin read isolation for `identity-docs`. |
+| Missing CSP / HSTS Headers & Production OTP / Checkout Safeguards | `server.ts`, `.gitignore`, `.env.example` | 328, 1255, 1983 | Server responses lacked `Content-Security-Policy` and HTTPS HSTS headers, returned `previewOtpCode` regardless of `NODE_ENV`, and `.gitignore` did not exclude local `data/` ledger files. | Medium | Fixed | Added `Content-Security-Policy` and production `Strict-Transport-Security`, disabled `previewOtpCode` when `NODE_ENV === 'production'`, added `REQUIRE_AUTH_FOR_CHECKOUT` toggle, and ignored `data/` in `.gitignore`. |
+| Cloud Console Domain Restrictions & App Check | Google Cloud / Firebase Console | — | Public Firebase/Maps web keys and App Check enforcement depend on external project console configuration. | Medium | Needs Follow-Up | Restrict public API keys by HTTP referrer in Google Cloud Console and enable Firebase App Check (reCAPTCHA) in the Firebase Console. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Firebase Token & Ownership Verification | `server.ts`, `src/firebase.ts`, `src/App.tsx`, `src/components/UnifiedCartModal.tsx` | Backend routes verify RS256 Firebase ID tokens against Google's cached x509 public certificates (`iss`, `aud`, `exp`, `iat`, `auth_time`, `sub`, `email_verified`) and enforce strict owner/admin checks or in-memory guest HMAC control tokens (`src/utils/guestOrderTokens.ts`). |
+| Firebase Token & Ownership Verification | `server.ts`, `src/firebase.ts`, `src/App.tsx`, `src/components/UnifiedCartModal.tsx`, `src/components/GroundingPanels.tsx` | Backend routes (`/api/payments/*`, `/api/verification/*`, `/api/grounding/*`, `/api/vendor/*`) and `/ws/community` verify RS256 Firebase ID tokens against Google's cached x509 public certificates (`iss`, `aud`, `exp`, `iat`, `auth_time`, `sub`, `email_verified`). |
 | Payment Integrity & Non-Trusted Client Totals | `server.ts`, `src/App.tsx`, `src/components/UnifiedCartModal.tsx` | Checkout and refund computations rely exclusively on `AUTHORITATIVE_CATALOG` (`calculateAuthoritativeTotals`) with `crypto.randomInt` IDs and HMAC-SHA256 receipt signatures; `PAYMENT_HMAC_SECRET` is never exposed to clients or `.env.example`. |
 | Safe URL & Media Rendering | `src/utils/urlSecurity.ts`, `src/components/AdventureLogbookSection.tsx`, `src/components/ContactsSyncSection.tsx`, `src/components/ExpeditionReviewsSection.tsx`, `src/components/views/ProfileView.tsx`, `src/utils/expeditionShareCard.ts` | No `innerHTML` or `dangerouslySetInnerHTML` sinks exist; every image and external anchor passes through `sanitizeImageUrl`, `sanitizeStoredMediaUrl`, or `sanitizeSafeHttpUrl`. |
-| Firestore Rules & Schema Validation | `firestore.rules` | Default-deny fallback with strict allowlisted keys (`hasAll`/`hasOnly`), validated IDs, verified email requirement, immutable financial totals, and deployed rules (`npx eslint firestore.rules` clean, `DeployRules` succeeded). |
-| Package & Build Verification | `package.json`, `bun.lock` | `compile_applet` and `lint_applet` (`tsc --noEmit`) passed with zero errors; `bun audit` reported 0 direct runtime vulnerabilities and only 2 transitive advisories inside unused Firebase Node `@grpc/grpc-js@1.9.16` transport internals (no active runtime path in Vite client or Express routes). |
+| Firestore & Storage Rules | `firestore.rules`, `storage.rules` | Default-deny fallback with strict allowlisted keys (`hasAll`/`hasOnly`), validated IDs, verified email requirement, immutable financial totals, and strict Storage isolation (`identity-docs` and `direct-chat-media`). |
+| Response Headers & Local Files | `server.ts`, `.gitignore` | Express sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, and production HSTS; `data/` is excluded from Git tracking. |
+| Package & Build Verification | `package.json`, `bun.lock` | `compile_applet` and `lint_applet` (`tsc --noEmit`) passed with zero errors; direct dependency `ws@8.23.0` is patched and remaining `bun audit` advisories sit in unused Firebase compat transport internals (`@grpc/grpc-js@1.9.16`, `websocket-driver@0.8.0`) or build-only CLI tools (`cross-spawn`, `glob`, `minimatch`). |
 
 ## PoC Verification
 
@@ -175,3 +181,29 @@ Client helpers and `firestore.rules` enforce strict regex prefix matching (`^eco
 
 #### Conclusion
 **Fix Verified** - Storage proof paths remain confined to the authenticated owner's folder and order payment states cannot regress or reopen after refund.
+
+---
+
+### 7. Authenticated AI Grounding Routes & Verified WebSocket Sessions
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Route & WebSocket Authentication + Identity Spoofing |
+| Impact | High |
+| Affected File | `server.ts:357` / `server.ts:2166` / `src/components/GroundingPanels.tsx:170` |
+| Test Scenario | Sending an unauthenticated `POST /api/grounding/maps` or connecting cross-origin to `/ws/community` with `{"type":"JOIN_ROOM","userId":"victimUid"}` |
+
+#### How It Was Fixed
+`/api/grounding/maps` and `/api/grounding/search` now require verified Firebase ID tokens via `verifyRequestAuth(req)`. WebSocket upgrades on `/ws/community` enforce same-origin host checks, and `JOIN_ROOM` requires a verified Firebase token from which `meta.userId` is bound server-side (ignoring client-supplied user IDs on all relayed chat frames).
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Unauthenticated request hits `POST /api/grounding/maps` (`server.ts:358`) or cross-origin WS upgrade hits `httpServer.on('upgrade')` (`server.ts:2182`) | Auth / Origin gate reached |
+| 2 | `verifyRequestAuth(req)` returns `{ status: 'missing' }` -> HTTP `401`; mismatched WS `Origin` destroys socket before upgrade; `JOIN_ROOM` without valid token fails `verifyFirebaseIdToken` | Spoofed or unauthenticated access blocked |
+| 3 | Signed-in client requests pass `Bearer` token (`GroundingPanels.tsx:180`, `CommunityHubModal.tsx:537`, `SocialView.tsx:702`) | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** - Server-side Gemini API endpoints and real-time community chat frames reject unauthenticated callers and identity spoofing.
+

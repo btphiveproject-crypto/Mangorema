@@ -14,6 +14,7 @@ import {
   Tent,
   ClipboardList,
   Store,
+  Users,
 } from 'lucide-react';
 import { AppWorkspaceMode, ProTabType, StoreTabType, TabType } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -139,6 +140,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'explorer', label: t.nav.explorer, icon: <Compass className="w-5 h-5" /> },
     { id: 'sorties', label: t.nav.sorties, icon: <Calendar className="w-5 h-5" /> },
     { id: 'equipement', label: t.nav.equipement, icon: <ShoppingBag className="w-5 h-5" /> },
+    { id: 'social', label: t.nav.social, icon: <Users className="w-5 h-5" /> },
     { id: 'safety', label: t.nav.safety, icon: <ShieldAlert className="w-5 h-5" />, badge: incidentCount },
     { id: 'profil', label: t.nav.profil, icon: <User className="w-5 h-5" /> },
   ];

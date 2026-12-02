@@ -26,11 +26,18 @@ import {
   collection,
   query,
   where,
+  limit,
+  orderBy,
+  startAfter,
+  getDocs,
+  documentId,
   onSnapshot,
   serverTimestamp,
   writeBatch,
   deleteField,
   Unsubscribe,
+  QueryDocumentSnapshot,
+  DocumentData,
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -905,6 +912,7 @@ export function subscribeUserBookings(
     (snapshot) => {
       const list: Booking[] = snapshot.docs.map((d) => {
         const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
         return {
           id: data.id || d.id,
           refNumber: data.refNumber,
@@ -925,8 +933,10 @@ export function subscribeUserBookings(
           timestamp: data.timestamp || '',
           status: data.status === 'USED' ? 'USED' : 'CONFIRMED',
           qrCodeSeed: data.qrCodeSeed || '',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : undefined,
         };
       });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
     (error) => {
@@ -1803,38 +1813,93 @@ export async function deleteCommunityActivity(activityId: string): Promise<void>
   }
 }
 
+function mapCommunityActivityDoc(d: QueryDocumentSnapshot<DocumentData>): CommunityActivity {
+  const data = d.data();
+  const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+  return {
+    id: data.id || d.id,
+    userId: data.userId || '',
+    authorName: data.authorName || 'Explorateur MANGOREMA',
+    authorAvatar: sanitizeStoredMediaUrl(typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined),
+    parkName: data.parkName || 'Gabon',
+    activityType: VALID_COMMUNITY_ACTIVITY_TYPES.includes(data.activityType)
+      ? data.activityType
+      : 'RANDONNEE',
+    title: data.title || '',
+    description: data.description || '',
+    photoUrl: sanitizeStoredMediaUrl(typeof data.photoUrl === 'string' ? data.photoUrl : undefined),
+    distanceKm: typeof data.distanceKm === 'number' ? data.distanceKm : undefined,
+    elevationM: typeof data.elevationM === 'number' ? data.elevationM : undefined,
+    createdAtLabel: data.createdAtLabel || 'Récent',
+    createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+    isSynced: true,
+  };
+}
+
+export interface FirestoreCursorPage<T> {
+  items: T[];
+  nextCursor: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+export async function fetchCommunityActivitiesPage(
+  pageSize = 20,
+  lastCursor?: QueryDocumentSnapshot<DocumentData> | null,
+): Promise<FirestoreCursorPage<CommunityActivity>> {
+  const path = 'community_activities';
+  const safeLimit = Math.min(50, Math.max(5, Math.floor(pageSize)));
+  try {
+    let snapshot;
+    try {
+      const orderedQ = query(
+        collection(db, 'community_activities'),
+        where('visibility', '==', 'PUBLIC'),
+        orderBy('createdAt', 'desc'),
+        ...(lastCursor ? [startAfter(lastCursor)] : []),
+        limit(safeLimit),
+      );
+      snapshot = await getDocs(orderedQ);
+    } catch (innerErr) {
+      const code = (innerErr as { code?: string })?.code || '';
+      if (code !== 'failed-precondition') {
+        throw innerErr;
+      }
+      const fallbackQ = query(
+        collection(db, 'community_activities'),
+        where('visibility', '==', 'PUBLIC'),
+        orderBy(documentId()),
+        ...(lastCursor ? [startAfter(lastCursor)] : []),
+        limit(safeLimit),
+      );
+      snapshot = await getDocs(fallbackQ);
+    }
+
+    const items = snapshot.docs.map(mapCommunityActivityDoc);
+    items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    const nextCursor =
+      snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+    return {
+      items,
+      nextCursor,
+      hasMore: snapshot.docs.length === safeLimit,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+}
+
 export function subscribeCommunityActivities(
   onData: (activities: CommunityActivity[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'community_activities';
-  const q = query(collection(db, 'community_activities'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'community_activities'), where('visibility', '==', 'PUBLIC'), limit(60));
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: CommunityActivity[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
-        return {
-          id: data.id || d.id,
-          userId: data.userId || '',
-          authorName: data.authorName || 'Explorateur MANGOREMA',
-          authorAvatar: sanitizeStoredMediaUrl(typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined),
-          parkName: data.parkName || 'Gabon',
-          activityType: VALID_COMMUNITY_ACTIVITY_TYPES.includes(data.activityType)
-            ? data.activityType
-            : 'RANDONNEE',
-          title: data.title || '',
-          description: data.description || '',
-          photoUrl: sanitizeStoredMediaUrl(typeof data.photoUrl === 'string' ? data.photoUrl : undefined),
-          distanceKm: typeof data.distanceKm === 'number' ? data.distanceKm : undefined,
-          elevationM: typeof data.elevationM === 'number' ? data.elevationM : undefined,
-          createdAtLabel: data.createdAtLabel || 'Récent',
-          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
-          isSynced: true,
-        };
-      });
+      const list = snapshot.docs.map(mapCommunityActivityDoc);
       list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
@@ -1909,7 +1974,8 @@ export function subscribeActivityComments(
   const path = `community_activities/${safeActivityId}/comments`;
   const q = query(
     collection(db, 'community_activities', safeActivityId, 'comments'),
-    where('visibility', '==', 'PUBLIC')
+    where('visibility', '==', 'PUBLIC'),
+    limit(60)
   );
 
   return onSnapshot(
@@ -2052,7 +2118,7 @@ export function subscribeCommunityChatMessages(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'community_chat_messages';
-  const q = query(collection(db, 'community_chat_messages'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'community_chat_messages'), where('visibility', '==', 'PUBLIC'), limit(80));
 
   return onSnapshot(
     q,
@@ -2583,69 +2649,118 @@ export async function deleteVendorListingFromFirestore(
   }
 }
 
+function mapVendorListingDoc(d: QueryDocumentSnapshot<DocumentData>): VendorListing {
+  const data = d.data();
+  const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const kind: VendorListingKind = VALID_LISTING_KINDS.includes(data.listingKind)
+    ? data.listingKind
+    : 'product';
+  const rawModStatus = data.moderationStatus;
+  const moderationStatus: VendorListingModerationStatus | undefined =
+    VALID_MODERATION_STATUSES.includes(rawModStatus)
+      ? rawModStatus
+      : data.ownerRole === 'store' || kind === 'product' || kind === 'rental'
+      ? 'PENDING_REVIEW'
+      : undefined;
+  return {
+    id: data.id || d.id,
+    ownerUserId: data.ownerUserId || '',
+    ownerName: data.ownerName || 'Partenaire MANGOREMA',
+    ownerRole: data.ownerRole === 'pro' || data.ownerRole === 'store' ? data.ownerRole : undefined,
+    listingKind: kind,
+    title: data.title || '',
+    category: data.category || 'Outdoor',
+    productCategory: VALID_PRODUCT_CATEGORIES.includes(data.productCategory) ? data.productCategory : undefined,
+    rentalCategory: VALID_RENTAL_CATEGORIES.includes(data.rentalCategory) ? data.rentalCategory : undefined,
+    storeId: typeof data.storeId === 'string' ? data.storeId : undefined,
+    storeName: typeof data.storeName === 'string' ? data.storeName : undefined,
+    specialtyTag: typeof data.specialtyTag === 'string' ? data.specialtyTag : undefined,
+    deliveryAvailable: typeof data.deliveryAvailable === 'boolean' ? data.deliveryAvailable : undefined,
+    location: data.location || 'Gabon',
+    locationEnabled: typeof data.locationEnabled === 'boolean' ? data.locationEnabled : undefined,
+    lat: typeof data.lat === 'number' && Number.isFinite(data.lat) ? data.lat : undefined,
+    lng: typeof data.lng === 'number' && Number.isFinite(data.lng) ? data.lng : undefined,
+    price: Number(data.price || 0),
+    depositAmount: typeof data.depositAmount === 'number' ? data.depositAmount : undefined,
+    stockOrCapacity: Number(data.stockOrCapacity || 0),
+    description: data.description || '',
+    specs: Array.isArray(data.specs)
+      ? data.specs.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 8)
+      : undefined,
+    imageUrl: sanitizeStoredMediaUrl(typeof data.imageUrl === 'string' ? data.imageUrl : undefined),
+    imageStoragePath: typeof data.imageStoragePath === 'string' ? data.imageStoragePath : undefined,
+    status: data.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+    moderationStatus,
+    moderationReason: typeof data.moderationReason === 'string' ? data.moderationReason : undefined,
+    moderatedBy: typeof data.moderatedBy === 'string' ? data.moderatedBy : undefined,
+    moderatedAtLabel: typeof data.moderatedAtLabel === 'string' ? data.moderatedAtLabel : undefined,
+    likesCount:
+      typeof data.likesCount === 'number' && Number.isFinite(data.likesCount)
+        ? Math.max(0, Math.floor(data.likesCount))
+        : 0,
+    createdAtLabel: data.createdAtLabel || 'Récent',
+    createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+  };
+}
+
+export async function fetchVendorListingsPage(
+  pageSize = 24,
+  lastCursor?: QueryDocumentSnapshot<DocumentData> | null,
+): Promise<FirestoreCursorPage<VendorListing>> {
+  const path = 'vendor_listings';
+  const safeLimit = Math.min(60, Math.max(5, Math.floor(pageSize)));
+  try {
+    let snapshot;
+    try {
+      const orderedQ = query(
+        collection(db, 'vendor_listings'),
+        where('visibility', '==', 'PUBLIC'),
+        orderBy('createdAt', 'desc'),
+        ...(lastCursor ? [startAfter(lastCursor)] : []),
+        limit(safeLimit),
+      );
+      snapshot = await getDocs(orderedQ);
+    } catch (innerErr) {
+      const code = (innerErr as { code?: string })?.code || '';
+      if (code !== 'failed-precondition') {
+        throw innerErr;
+      }
+      const fallbackQ = query(
+        collection(db, 'vendor_listings'),
+        where('visibility', '==', 'PUBLIC'),
+        orderBy(documentId()),
+        ...(lastCursor ? [startAfter(lastCursor)] : []),
+        limit(safeLimit),
+      );
+      snapshot = await getDocs(fallbackQ);
+    }
+
+    const items = snapshot.docs.map(mapVendorListingDoc);
+    items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    const nextCursor =
+      snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+    return {
+      items,
+      nextCursor,
+      hasMore: snapshot.docs.length === safeLimit,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return { items: [], nextCursor: null, hasMore: false };
+  }
+}
+
 export function subscribeVendorListings(
   onData: (listings: VendorListing[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'vendor_listings';
-  const q = query(collection(db, 'vendor_listings'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'vendor_listings'), where('visibility', '==', 'PUBLIC'), limit(80));
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const list: VendorListing[] = snapshot.docs.map((d) => {
-        const data = d.data();
-        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
-        const kind: VendorListingKind = VALID_LISTING_KINDS.includes(data.listingKind)
-          ? data.listingKind
-          : 'product';
-        const rawModStatus = data.moderationStatus;
-        const moderationStatus: VendorListingModerationStatus | undefined =
-          VALID_MODERATION_STATUSES.includes(rawModStatus)
-            ? rawModStatus
-            : data.ownerRole === 'store' || kind === 'product' || kind === 'rental'
-            ? 'PENDING_REVIEW'
-            : undefined;
-        return {
-          id: data.id || d.id,
-          ownerUserId: data.ownerUserId || '',
-          ownerName: data.ownerName || 'Partenaire MANGOREMA',
-          ownerRole: data.ownerRole === 'pro' || data.ownerRole === 'store' ? data.ownerRole : undefined,
-          listingKind: kind,
-          title: data.title || '',
-          category: data.category || 'Outdoor',
-          productCategory: VALID_PRODUCT_CATEGORIES.includes(data.productCategory) ? data.productCategory : undefined,
-          rentalCategory: VALID_RENTAL_CATEGORIES.includes(data.rentalCategory) ? data.rentalCategory : undefined,
-          storeId: typeof data.storeId === 'string' ? data.storeId : undefined,
-          storeName: typeof data.storeName === 'string' ? data.storeName : undefined,
-          specialtyTag: typeof data.specialtyTag === 'string' ? data.specialtyTag : undefined,
-          deliveryAvailable: typeof data.deliveryAvailable === 'boolean' ? data.deliveryAvailable : undefined,
-          location: data.location || 'Gabon',
-          locationEnabled: typeof data.locationEnabled === 'boolean' ? data.locationEnabled : undefined,
-          lat: typeof data.lat === 'number' && Number.isFinite(data.lat) ? data.lat : undefined,
-          lng: typeof data.lng === 'number' && Number.isFinite(data.lng) ? data.lng : undefined,
-          price: Number(data.price || 0),
-          depositAmount: typeof data.depositAmount === 'number' ? data.depositAmount : undefined,
-          stockOrCapacity: Number(data.stockOrCapacity || 0),
-          description: data.description || '',
-          specs: Array.isArray(data.specs)
-            ? data.specs.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 8)
-            : undefined,
-          imageUrl: sanitizeStoredMediaUrl(typeof data.imageUrl === 'string' ? data.imageUrl : undefined),
-          imageStoragePath: typeof data.imageStoragePath === 'string' ? data.imageStoragePath : undefined,
-          status: data.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
-          moderationStatus,
-          moderationReason: typeof data.moderationReason === 'string' ? data.moderationReason : undefined,
-          moderatedBy: typeof data.moderatedBy === 'string' ? data.moderatedBy : undefined,
-          moderatedAtLabel: typeof data.moderatedAtLabel === 'string' ? data.moderatedAtLabel : undefined,
-          likesCount:
-            typeof data.likesCount === 'number' && Number.isFinite(data.likesCount)
-              ? Math.max(0, Math.floor(data.likesCount))
-              : 0,
-          createdAtLabel: data.createdAtLabel || 'Récent',
-          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
-        };
-      });
+      const list = snapshot.docs.map(mapVendorListingDoc);
       list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
@@ -3274,7 +3389,7 @@ export function subscribePublicProfiles(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'public_profiles';
-  const q = query(collection(db, 'public_profiles'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'public_profiles'), where('visibility', '==', 'PUBLIC'), limit(100));
 
   return onSnapshot(
     q,
@@ -3425,7 +3540,7 @@ export function subscribeSiteContributions(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'site_contributions';
-  const q = query(collection(db, 'site_contributions'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'site_contributions'), where('visibility', '==', 'PUBLIC'), limit(60));
 
   return onSnapshot(
     q,
@@ -3606,7 +3721,7 @@ export function subscribeSubmittedSites(
   onError?: (err: Error) => void
 ): Unsubscribe {
   const path = 'submitted_sites';
-  const q = query(collection(db, 'submitted_sites'), where('visibility', '==', 'PUBLIC'));
+  const q = query(collection(db, 'submitted_sites'), where('visibility', '==', 'PUBLIC'), limit(60));
 
   return onSnapshot(
     q,

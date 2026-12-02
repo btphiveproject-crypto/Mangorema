@@ -84,7 +84,8 @@ export function playForestAlertChime(): void {
 }
 
 /**
- * Sends a native Web Notification if permissions allow
+ * Sends a native Web Notification via ServiceWorkerRegistration.showNotification when active,
+ * falling back cleanly to window.Notification if Service Worker is unavailable.
  */
 export function sendWebNotification(
   title: string,
@@ -98,28 +99,78 @@ export function sendWebNotification(
   playForestAlertChime();
 
   if (isNotificationSupported() && Notification.permission === 'granted') {
-    try {
-      const notif = new Notification(title, {
-        body: options?.body,
-        icon: PANGOLIN_LOGO_URL,
-        badge: PANGOLIN_LOGO_URL,
-        tag: options?.tag || `mangorema-alert-${Date.now()}`,
-        requireInteraction: options?.requireInteraction ?? false,
-      });
+    const notifTag = options?.tag || `mangorema-alert-${Date.now()}`;
+    const showLegacyFallback = () => {
+      try {
+        const notif = new Notification(title, {
+          body: options?.body,
+          icon: PANGOLIN_LOGO_URL,
+          badge: PANGOLIN_LOGO_URL,
+          tag: notifTag,
+          requireInteraction: options?.requireInteraction ?? false,
+        });
 
-      notif.onclick = () => {
-        window.focus();
-        notif.close();
-      };
+        notif.onclick = () => {
+          window.focus();
+          notif.close();
+        };
+        return true;
+      } catch (err) {
+        console.warn('Impossible de créer la notification native Web Notification:', err);
+        return false;
+      }
+    };
 
-      return true;
-    } catch (err) {
-      console.warn('Impossible de créer la notification native Web Notification:', err);
-      return false;
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      try {
+        void navigator.serviceWorker.ready
+          .then((reg) => {
+            if (reg && typeof reg.showNotification === 'function') {
+              return reg.showNotification(title, {
+                body: options?.body,
+                icon: PANGOLIN_LOGO_URL,
+                badge: PANGOLIN_LOGO_URL,
+                tag: notifTag,
+                requireInteraction: options?.requireInteraction ?? false,
+                data: options?.data,
+              });
+            }
+            showLegacyFallback();
+            return undefined;
+          })
+          .catch(() => {
+            showLegacyFallback();
+          });
+        return true;
+      } catch {
+        return showLegacyFallback();
+      }
     }
+
+    return showLegacyFallback();
   }
 
   return false;
+}
+
+/**
+ * Triggers a deduplicated real-time Service Worker / Web notification for live app events
+ * (new direct messages, personalized store offers, or expedition updates).
+ */
+export function triggerContextualPushAlert(params: {
+  type: 'DIRECT_MESSAGE' | 'STORE_OFFER' | 'EXPEDITION';
+  title: string;
+  body: string;
+  tag: string;
+}): boolean {
+  if (!isNotificationSupported() || Notification.permission !== 'granted') {
+    return false;
+  }
+  return sendWebNotification(params.title, {
+    body: params.body,
+    tag: `mangorema-${params.type.toLowerCase()}-${params.tag}`,
+    requireInteraction: params.type === 'EXPEDITION',
+  });
 }
 
 /**

@@ -14,6 +14,8 @@ import {
   deleteMapPackage,
   getTotalStorageUsedMB,
   getLocalStorageMapKB,
+  hydrateOfflineMapsFromIndexedDB,
+  getOfflineStorageStats,
 } from '../utils/offlineMapStorage';
 import {
   X,
@@ -55,6 +57,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
   const [currentTileCount, setCurrentTileCount] = useState<{ [key: string]: number }>({});
   const [totalMB, setTotalMB] = useState<number>(0);
   const [localKB, setLocalKB] = useState<number>(0);
+  const [quotaMB, setQuotaMB] = useState<number | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   const syncLocalState = () => {
@@ -62,11 +65,17 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
     setStoredMaps(getStoredOfflineMaps());
     setTotalMB(getTotalStorageUsedMB());
     setLocalKB(getLocalStorageMapKB());
+    void getOfflineStorageStats().then((stats) => {
+      setLocalKB(stats.serializedKB);
+      setQuotaMB(stats.quotaMB);
+    });
   };
 
   useEffect(() => {
     if (isOpen) {
-      syncLocalState();
+      void hydrateOfflineMapsFromIndexedDB().then(() => {
+        syncLocalState();
+      });
     }
   }, [isOpen]);
 
@@ -85,9 +94,9 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
       syncLocalState();
       setFeedbackMsg(
         tr(
-          `✓ Carte, sentiers GPS et repères ANPN de ${pkg.name} enregistrés dans LocalStorage.`,
-          `✓ Map, GPS trails & ANPN waypoints for ${pkg.name} saved to LocalStorage.`,
-          `✓ تم حفظ خريطة ${pkg.name} ومسارات GPS ونقاط ANPN في LocalStorage.`
+          `✓ Carte, sentiers GPS et repères ANPN de ${pkg.name} enregistrés dans IndexedDB.`,
+          `✓ Map, GPS trails & ANPN waypoints for ${pkg.name} saved to IndexedDB.`,
+          `✓ تم حفظ خريطة ${pkg.name} ومسارات GPS ونقاط ANPN في IndexedDB.`
         )
       );
       onMapsUpdated?.();
@@ -112,9 +121,9 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
         if (currentName) {
           setFeedbackMsg(
             tr(
-              `Téléchargement LocalStorage (${done + 1}/${total}) : ${currentName}...`,
-              `Downloading to LocalStorage (${done + 1}/${total}): ${currentName}...`,
-              `جارٍ التنزيل إلى LocalStorage (${done + 1}/${total}): ${currentName}...`
+              `Téléchargement IndexedDB (${done + 1}/${total}) : ${currentName}...`,
+              `Downloading to IndexedDB (${done + 1}/${total}): ${currentName}...`,
+              `جارٍ التنزيل إلى IndexedDB (${done + 1}/${total}): ${currentName}...`
             )
           );
         }
@@ -147,9 +156,9 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
     syncLocalState();
     setFeedbackMsg(
       tr(
-        `Carte de ${pkg.name} retirée du LocalStorage.`,
-        `${pkg.name} map removed from LocalStorage.`,
-        `تمت إزالة خريطة ${pkg.name} من LocalStorage.`
+        `Carte de ${pkg.name} retirée d’IndexedDB.`,
+        `${pkg.name} map removed from IndexedDB.`,
+        `تمت إزالة خريطة ${pkg.name} من IndexedDB.`
       )
     );
     onMapsUpdated?.();
@@ -169,7 +178,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
             </div>
             <div>
               <span className="text-[10px] text-amber-700 dark:text-amber-500 font-bold uppercase tracking-wider block">
-                {tr('LOCALSTORAGE & CACHE HORS-LIGNE', 'LOCALSTORAGE & OFFLINE CACHE', 'التخزين المحلي والذاكرة دون اتصال')}
+                {tr('INDEXEDDB & CACHE HORS-LIGNE', 'INDEXEDDB & OFFLINE CACHE', 'قاعدة IndexedDB والذاكرة دون اتصال')}
               </span>
               <h3 className="font-bold text-base text-slate-900 dark:text-white">
                 {tr('Cartes des Parcs Nationaux', 'National Park Maps', 'خرائط المنتزهات الوطنية')}
@@ -192,11 +201,12 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
             <div className="flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="font-bold text-slate-800 dark:text-slate-200">
-                {tr('Stockage hors-ligne utilisé :', 'Offline storage used:', 'مساحة التخزين دون اتصال المستخدمة:')}
+                {tr('Stockage IndexedDB utilisé :', 'IndexedDB storage used:', 'مساحة IndexedDB المستخدمة:')}
               </span>
             </div>
             <strong className="text-amber-700 dark:text-amber-400 font-mono text-xs tabular-nums">
-              {totalMB.toFixed(1)} {tr('Mo', 'MB', 'م.ب')} · {localKB} {tr('Ko JSON', 'KB JSON', 'ك.ب JSON')}
+              {totalMB.toFixed(1)} {tr('Mo', 'MB', 'م.ب')} · {localKB} {tr('Ko vecteurs', 'KB vectors', 'ك.ب بيانات')}
+              {quotaMB ? ` / ${quotaMB} ${tr('Mo quota', 'MB quota', 'م.ب')}` : ''}
             </strong>
           </div>
 
@@ -218,7 +228,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                 <>
                   <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                    {tr('Hors-Ligne · Lecture depuis LocalStorage', 'Offline · Reading from LocalStorage', 'دون اتصال · قراءة من LocalStorage')}
+                    {tr('Hors-Ligne · Lecture depuis IndexedDB', 'Offline · Reading from IndexedDB', 'دون اتصال · قراءة من IndexedDB')}
                   </span>
                 </>
               )}
@@ -240,9 +250,9 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                 {isDownloadingAll
                   ? tr('Téléchargement des 6 parcs...', 'Downloading all 6 parks...', 'جارٍ تنزيل 6 منتزهات...')
                   : tr(
-                      `Tout télécharger dans LocalStorage (${OFFLINE_MAP_PACKAGES.length} parcs)`,
-                      `Download all to LocalStorage (${OFFLINE_MAP_PACKAGES.length} parks)`,
-                      `تنزيل الكل إلى LocalStorage (${OFFLINE_MAP_PACKAGES.length} منتزهات)`
+                      `Tout télécharger dans IndexedDB (${OFFLINE_MAP_PACKAGES.length} parcs)`,
+                      `Download all to IndexedDB (${OFFLINE_MAP_PACKAGES.length} parks)`,
+                      `تنزيل الكل إلى IndexedDB (${OFFLINE_MAP_PACKAGES.length} منتزهات)`
                     )}
               </span>
             </button>
@@ -262,9 +272,9 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
           <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <p className="text-[11px]">
             {tr(
-              <>Sans couverture 4G en forêt (Ivindo, Mondah, Loango, La Lopé), chaque pack téléchargé stocke les tracés GPS, postes ANPN, bivouacs et repères topographiques directement dans votre <strong>LocalStorage</strong> pour une consultation immédiate hors-ligne.</>,
-              <>Without 4G coverage in the forest (Ivindo, Mondah, Loango, La Lopé), each downloaded pack stores GPS trails, ANPN posts, camps, and landmarks directly in your <strong>LocalStorage</strong> for instant offline access.</>,
-              <>دون تغطية 4G في الغابة (إيفيندو، موندا، لوانغو، لا لوبي)، تحفظ كل حزمة مسارات GPS ومراكز ANPN والمخيمات والمعالم مباشرة في <strong>LocalStorage</strong> للوصول الفوري دون اتصال.</>
+              <>Sans couverture 4G en forêt (Ivindo, Mondah, Loango, La Lopé), chaque pack téléchargé stocke les tracés GPS, postes ANPN, bivouacs et repères topographiques directement dans votre base locale <strong>IndexedDB</strong> + cache tuiles PWA sans saturer la mémoire navigateur.</>,
+              <>Without 4G coverage in the forest (Ivindo, Mondah, Loango, La Lopé), each downloaded pack stores GPS trails, ANPN posts, camps, and landmarks directly in your local <strong>IndexedDB</strong> + PWA tile cache without hitting 5 MB storage limits.</>,
+              <>دون تغطية 4G في الغابة (إيفيندو، موندا، لوانغو، لا لوبي)، تحفظ كل حزمة مسارات GPS ومراكز ANPN والمخيمات مباشرة في قاعدة <strong>IndexedDB</strong> المحلية وذاكرة البلاطات دون أي قيود.</>
             )}
           </p>
         </div>
@@ -323,7 +333,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                   {isDownloaded && (
                     <span className="text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{tr('Sauvé LocalStorage', 'Saved in LocalStorage', 'محفوظ محلياً')}</span>
+                      <span>{tr('Sauvé IndexedDB', 'Saved in IndexedDB', 'محفوظ في IndexedDB')}</span>
                     </span>
                   )}
                 </div>
@@ -367,7 +377,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                         onClick={() => handleDownload(pkg)}
                         disabled={isDownloading || isDownloadingAll}
                         className="min-h-[38px] px-2.5 py-1.5 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 rounded-xl text-xs font-semibold flex items-center gap-1 transition"
-                        title={tr('Mettre à jour le cache LocalStorage', 'Refresh LocalStorage cache', 'تحديث الذاكرة المحلية')}
+                        title={tr('Mettre à jour le cache IndexedDB', 'Refresh IndexedDB cache', 'تحديث ذاكرة IndexedDB')}
                       >
                         <RefreshCw className="w-3 h-3" />
                         <span>{tr('MàJ', 'Update', 'تحديث')}</span>
@@ -394,7 +404,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                       <span>
                         {isDownloading
                           ? tr('Téléchargement...', 'Downloading...', 'جارٍ التنزيل...')
-                          : tr('Télécharger (LocalStorage)', 'Download (LocalStorage)', 'تنزيل (LocalStorage)')}
+                          : tr('Télécharger (IndexedDB)', 'Download (IndexedDB)', 'تنزيل (IndexedDB)')}
                       </span>
                     </button>
                   )}

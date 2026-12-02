@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldAlert, Download, WifiOff, Bell, MessageCircle, MessageSquare, Globe, Check, ShoppingBag, Image as ImageIcon } from 'lucide-react';
+import { ShieldAlert, Download, WifiOff, Bell, MessageCircle, MessageSquare, Globe, Check, ShoppingBag, Image as ImageIcon, Search } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
@@ -32,6 +32,7 @@ interface HeaderProps {
   onOpenGallery?: () => void;
   onOpenCommunity?: () => void;
   onOpenPrivateChat?: () => void;
+  onOpenGlobalSearch?: () => void;
   onLanguageChanged?: (lang: AppLanguage) => void;
   communityCount?: number;
   directChatsCount?: number;
@@ -55,6 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenGallery,
   onOpenCommunity,
   onOpenPrivateChat,
+  onOpenGlobalSearch,
   onLanguageChanged,
   communityCount = 0,
   directChatsCount = 0,
@@ -182,6 +184,12 @@ export const Header: React.FC<HeaderProps> = ({
             onClick: () => onChangeTab?.('transports'),
           },
           {
+            id: 'social',
+            label: t.nav.social,
+            isActive: activeTab === 'social',
+            onClick: () => onChangeTab?.('social'),
+          },
+          {
             id: 'safety',
             label: t.nav.safety,
             isActive: activeTab === 'safety',
@@ -227,7 +235,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Zone 2: Clean Desktop Navigation Links */}
         <nav
           aria-label={tr('Navigation principale', 'Main navigation', 'التنقل الرئيسي')}
-          className="hidden lg:flex items-center gap-5 xl:gap-6 text-[13px] font-semibold"
+          className="hidden lg:flex items-center gap-4 xl:gap-5 text-[13px] font-semibold"
         >
           {desktopNavItems.map((item) => (
             <button
@@ -261,6 +269,20 @@ export const Header: React.FC<HeaderProps> = ({
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.header.offline}</span>
             </div>
+          )}
+
+          {/* Global Search Trigger (Ctrl/Cmd + K) */}
+          {onOpenGlobalSearch && (
+            <button
+              type="button"
+              onClick={onOpenGlobalSearch}
+              title={tr('Recherche globale (Ctrl+K)', 'Global search (Ctrl+K)', 'بحث شامل (Ctrl+K)')}
+              aria-label={tr('Recherche globale', 'Global search', 'بحث شامل')}
+              className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shrink-0"
+            >
+              <Search className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="hidden xl:inline text-[11px] font-mono opacity-75">⌘K</span>
+            </button>
           )}
 
           {/* Language Selector */}
@@ -353,7 +375,11 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenCommunity}
               title={t.header.communityTooltip}
-              className="hidden sm:flex w-9 h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-emerald-700 dark:text-emerald-400 items-center justify-center transition relative active:scale-95 shrink-0"
+              className={`hidden sm:flex w-9 h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border items-center justify-center transition relative active:scale-95 shrink-0 ${
+                workspaceMode === 'explorer' && activeTab === 'social'
+                  ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300'
+                  : 'border-white/60 dark:border-white/12 text-emerald-700 dark:text-emerald-400'
+              }`}
             >
               <MessageCircle className="w-4 h-4" />
               {communityCount > 0 && (

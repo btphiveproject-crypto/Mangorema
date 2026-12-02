@@ -423,6 +423,17 @@ function deg2tile(latDeg: number, lonDeg: number, zoom: number): [number, number
   return [xtile, ytile];
 }
 
+import {
+  deleteParkMapFromIndexedDB,
+  getOfflineIndexedDbStats,
+  readAllParkMapsFromIndexedDB,
+  saveParkMapsBatchToIndexedDB,
+  type OfflineIndexedDbStats,
+} from './offlineIndexedDb';
+
+let inMemoryMapsCache: Record<string, OfflineParkMapData> | null = null;
+let hydrationPromise: Promise<Record<string, OfflineParkMapData>> | null = null;
+
 export function getExplorerOfflineMode(): boolean {
   try {
     return localStorage.getItem(STORAGE_OFFLINE_MODE_KEY) === 'true';
@@ -440,12 +451,16 @@ export function setExplorerOfflineMode(enabled: boolean): void {
 }
 
 export function getStoredOfflineMaps(): Record<string, OfflineParkMapData> {
+  if (inMemoryMapsCache) {
+    return inMemoryMapsCache;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_MAPS_DATA_KEY);
     if (raw) {
-      return JSON.parse(raw) as Record<string, OfflineParkMapData>;
+      const parsed = JSON.parse(raw) as Record<string, OfflineParkMapData>;
+      inMemoryMapsCache = parsed;
+      return parsed;
     }
-    // Bootstrap previously downloaded package IDs into structured LocalStorage map data
     const ids = getDownloadedMapIds();
     if (ids.length > 0) {
       const seeded: Record<string, OfflineParkMapData> = {};
@@ -455,21 +470,84 @@ export function getStoredOfflineMaps(): Record<string, OfflineParkMapData> {
           seeded[id] = buildParkMapData(pkg);
         }
       }
-      localStorage.setItem(STORAGE_MAPS_DATA_KEY, JSON.stringify(seeded));
+      inMemoryMapsCache = seeded;
       return seeded;
     }
+    inMemoryMapsCache = {};
     return {};
   } catch {
-    return {};
+    return inMemoryMapsCache || {};
   }
 }
 
 function saveStoredOfflineMaps(mapData: Record<string, OfflineParkMapData>): void {
-  try {
-    localStorage.setItem(STORAGE_MAPS_DATA_KEY, JSON.stringify(mapData));
-  } catch (e) {
-    console.error('LocalStorage offline map write error:', e);
-  }
+  inMemoryMapsCache = { ...mapData };
+  void saveParkMapsBatchToIndexedDB(inMemoryMapsCache).then((savedToIdb) => {
+    if (savedToIdb) {
+      try {
+        localStorage.removeItem(STORAGE_MAPS_DATA_KEY);
+      } catch {
+        // Ignore
+      }
+    } else {
+      try {
+        localStorage.setItem(STORAGE_MAPS_DATA_KEY, JSON.stringify(mapData));
+      } catch (e) {
+        console.error('Offline map fallback write error:', e);
+      }
+    }
+  });
+}
+
+export async function hydrateOfflineMapsFromIndexedDB(): Promise<
+  Record<string, OfflineParkMapData>
+> {
+  if (hydrationPromise) return hydrationPromise;
+  hydrationPromise = (async () => {
+    const idbMaps = await readAllParkMapsFromIndexedDB();
+    let merged: Record<string, OfflineParkMapData> = { ...idbMaps };
+
+    // Migrate any legacy LocalStorage blob into IndexedDB once and free LocalStorage quota
+    try {
+      const legacyRaw = localStorage.getItem(STORAGE_MAPS_DATA_KEY);
+      if (legacyRaw) {
+        const legacyMaps = JSON.parse(legacyRaw) as Record<string, OfflineParkMapData>;
+        merged = { ...legacyMaps, ...merged };
+        const migrated = await saveParkMapsBatchToIndexedDB(merged);
+        if (migrated) {
+          localStorage.removeItem(STORAGE_MAPS_DATA_KEY);
+        }
+      }
+    } catch {
+      // Ignore corrupt legacy JSON
+    }
+
+    // Ensure default pre-cached Mondah pack exists on fresh install
+    const ids = getDownloadedMapIds();
+    let addedSeed = false;
+    for (const id of ids) {
+      if (!merged[id]) {
+        const pkg = OFFLINE_MAP_PACKAGES.find((p) => p.id === id);
+        if (pkg) {
+          merged[id] = buildParkMapData(pkg);
+          addedSeed = true;
+        }
+      }
+    }
+    if (addedSeed) {
+      await saveParkMapsBatchToIndexedDB(merged);
+    }
+
+    inMemoryMapsCache = merged;
+    const syncedIds = Array.from(new Set([...ids, ...Object.keys(merged)]));
+    if (syncedIds.length > 0) {
+      saveDownloadedMapIds(syncedIds);
+    }
+    return merged;
+  })().finally(() => {
+    hydrationPromise = null;
+  });
+  return hydrationPromise;
 }
 
 export function getOfflineMapByParkFilter(parkFilterId: string): OfflineParkMapData | null {
@@ -483,6 +561,18 @@ export function getOfflineMapByParkFilter(parkFilterId: string): OfflineParkMapD
 }
 
 export function getDownloadedMapIds(): string[] {
+  if (inMemoryMapsCache && Object.keys(inMemoryMapsCache).length > 0) {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const stored = JSON.parse(raw) as string[];
+        return Array.from(new Set([...stored, ...Object.keys(inMemoryMapsCache)]));
+      }
+    } catch {
+      // Ignore
+    }
+    return Object.keys(inMemoryMapsCache);
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return ['pkg-mondah']; // Default Mondah pre-cached for trial
@@ -516,7 +606,7 @@ export async function downloadMapPackage(
     }
   }
 
-  // Attempt best-effort OSM tile caching when online (short batch so LocalStorage save stays snappy)
+  // Attempt best-effort OSM tile caching when online (short batch so offline save stays snappy)
   const [centerLat, centerLng] = pkg.centerCoords;
   const zoomLevels = [11, 12];
   let cachedTileSuccess = 0;
@@ -553,12 +643,23 @@ export async function downloadMapPackage(
     }
   }
 
-  // Persist complete vector trails, ANPN waypoints, bounds & coordinates into LocalStorage
-  const allMaps = getStoredOfflineMaps();
-  allMaps[pkg.id] = buildParkMapData(pkg, Math.max(pkg.estimatedTiles, cachedTileSuccess));
-  saveStoredOfflineMaps(allMaps);
+  // Persist complete vector trails, ANPN waypoints, bounds & coordinates into IndexedDB
+  const currentMaps = { ...getStoredOfflineMaps() };
+  currentMaps[pkg.id] = buildParkMapData(pkg, Math.max(pkg.estimatedTiles, cachedTileSuccess));
+  inMemoryMapsCache = currentMaps;
 
-  // Update ID list in LocalStorage
+  const savedToIdb = await saveParkMapsBatchToIndexedDB(currentMaps);
+  if (savedToIdb) {
+    try {
+      localStorage.removeItem(STORAGE_MAPS_DATA_KEY);
+    } catch {
+      // Ignore
+    }
+  } else {
+    saveStoredOfflineMaps(currentMaps);
+  }
+
+  // Update ID list metadata
   const current = getDownloadedMapIds();
   if (!current.includes(pkg.id)) {
     saveDownloadedMapIds([...current, pkg.id]);
@@ -590,11 +691,14 @@ export async function downloadAllMapPackages(
 
 export async function deleteMapPackage(packageId: string): Promise<boolean> {
   const current = getDownloadedMapIds();
-  saveDownloadedMapIds(current.filter((id) => id !== packageId));
+  const nextIds = current.filter((id) => id !== packageId);
+  saveDownloadedMapIds(nextIds);
 
-  const allMaps = getStoredOfflineMaps();
+  const allMaps = { ...getStoredOfflineMaps() };
   delete allMaps[packageId];
-  saveStoredOfflineMaps(allMaps);
+  inMemoryMapsCache = allMaps;
+
+  await deleteParkMapFromIndexedDB(packageId);
 
   if ('caches' in window) {
     try {
@@ -619,9 +723,15 @@ export function getTotalStorageUsedMB(): number {
 
 export function getLocalStorageMapKB(): number {
   try {
-    const raw = localStorage.getItem(STORAGE_MAPS_DATA_KEY) || '';
-    return Number((new Blob([raw]).size / 1024).toFixed(1));
+    const maps = getStoredOfflineMaps();
+    return Number((new Blob([JSON.stringify(maps)]).size / 1024).toFixed(1));
   } catch {
     return 0;
   }
 }
+
+export async function getOfflineStorageStats(): Promise<OfflineIndexedDbStats> {
+  const maps = await hydrateOfflineMapsFromIndexedDB();
+  return getOfflineIndexedDbStats(maps);
+}
+

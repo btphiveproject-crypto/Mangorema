@@ -30,6 +30,7 @@ export interface TranslationDictionary {
     sorties: string;
     equipement: string;
     transports: string;
+    social: string;
     safety: string;
     galerie: string;
     profil: string;
@@ -288,6 +289,7 @@ export interface TranslationDictionary {
     tabContributions: string;
     tabChat: string;
     tabBillets: string;
+    tabTransactions: string;
     tabParametres: string;
     editProfileBtn: string;
     emptyBioHint: string;
@@ -634,6 +636,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       sorties: 'Aventures',
       equipement: 'Équipement',
       transports: 'Navettes',
+      social: 'Social',
       safety: 'Safety',
       galerie: 'Galerie',
       profil: 'Profil',
@@ -909,6 +912,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       tabContributions: 'Contributions & Photos Sites',
       tabChat: 'Chat Privé',
       tabBillets: 'Billets & Commandes',
+      tabTransactions: 'Historique des transactions',
       tabParametres: 'Paramètres & Outils',
       editProfileBtn: 'Modifier profil',
       emptyBioHint: 'Ajoutez une bio et votre parc favori pour vous présenter aux explorateurs et guides.',
@@ -1263,6 +1267,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       sorties: 'Adventures',
       equipement: 'Gear',
       transports: 'Shuttles',
+      social: 'Social',
       safety: 'Safety',
       galerie: 'Gallery',
       profil: 'Profile',
@@ -1538,6 +1543,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       tabContributions: 'Site Contributions & Photos',
       tabChat: 'Private Chat',
       tabBillets: 'Tickets & Orders',
+      tabTransactions: 'Transaction History',
       tabParametres: 'Settings & Tools',
       editProfileBtn: 'Edit profile',
       emptyBioHint: 'Add a bio and favorite park to introduce yourself to explorers and guides.',
@@ -1892,6 +1898,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       sorties: 'المغامرات',
       equipement: 'المعدات',
       transports: 'النقل',
+      social: 'المجتمع',
       safety: 'السلامة',
       galerie: 'المعرض',
       profil: 'حسابي',
@@ -2167,6 +2174,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       tabContributions: 'مساهمات وصور المواقع',
       tabChat: 'الدردشة الخاصة',
       tabBillets: 'التذاكر والطلبات',
+      tabTransactions: 'سجل المعاملات',
       tabParametres: 'الإعدادات والأدوات',
       editProfileBtn: 'تعديل الملف الشخصي',
       emptyBioHint: 'أضف نبذة عنك ومحميتك المفضلة للتعريف بنفسك أمام المستكشفين والمرشدين.',

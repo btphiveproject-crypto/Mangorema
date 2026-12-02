@@ -28,6 +28,7 @@ import {
   CommunityChatMessage,
 } from '../types';
 import {
+  auth,
   addActivityComment,
   deleteActivityComment,
   subscribeActivityComments,
@@ -520,9 +521,9 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
     }
   }, [isOpen, initialTab]);
 
-  // Connect to /ws/community when modal is open for live presence & low-latency frames
+  // Connect to /ws/community when modal is open and user is authenticated
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !authUser?.uid) return;
 
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -534,15 +535,21 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
         const ws = new WebSocket(`${protocol}//${window.location.host}/ws/community`);
         wsRef.current = ws;
 
-        ws.onopen = () => {
-          ws.send(
-            JSON.stringify({
-              type: 'JOIN_ROOM',
-              roomId: selectedRoom,
-              userId: authUser?.uid || undefined,
-              displayName: authUser?.displayName || 'Visiteur',
-            })
-          );
+        ws.onopen = async () => {
+          try {
+            const token = await auth.currentUser?.getIdToken();
+            if (!token || ws.readyState !== WebSocket.OPEN) return;
+            ws.send(
+              JSON.stringify({
+                type: 'JOIN_ROOM',
+                token,
+                roomId: selectedRoom,
+                displayName: authUser.displayName || 'Explorateur',
+              })
+            );
+          } catch {
+            // Firestore remains primary transport
+          }
         };
 
         ws.onmessage = (event) => {
@@ -624,16 +631,21 @@ export const CommunityHubModal: React.FC<CommunityHubModalProps> = ({
   // Notify WS when switching rooms
   useEffect(() => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(
-        JSON.stringify({
-          type: 'JOIN_ROOM',
-          roomId: selectedRoom,
-          userId: authUser?.uid || undefined,
-          displayName: authUser?.displayName || 'Visiteur',
-        })
-      );
-    }
+    if (!authUser?.uid || !ws || ws.readyState !== WebSocket.OPEN) return;
+    void auth.currentUser
+      ?.getIdToken()
+      .then((token) => {
+        if (!token || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+          JSON.stringify({
+            type: 'JOIN_ROOM',
+            token,
+            roomId: selectedRoom,
+            displayName: authUser.displayName || 'Explorateur',
+          })
+        );
+      })
+      .catch(() => {});
   }, [selectedRoom, authUser?.uid, authUser?.displayName]);
 
   // Merge Firestore persisted messages + live WS frames deduplicated by id

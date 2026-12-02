@@ -1,6 +1,6 @@
 export type AppLanguage = 'fr' | 'en' | 'ar';
 
-export type TabType = 'accueil' | 'explorer' | 'sorties' | 'equipement' | 'transports' | 'safety' | 'galerie' | 'profil';
+export type TabType = 'accueil' | 'explorer' | 'sorties' | 'equipement' | 'transports' | 'social' | 'safety' | 'galerie' | 'profil';
 
 export type EventCategory = 'PUBLIC' | 'PRIVATE' | 'INSTITUTIONAL';
 
@@ -88,6 +88,7 @@ export interface Booking {
   timestamp: string;
   status: 'CONFIRMED' | 'USED';
   qrCodeSeed: string;
+  createdAtMs?: number;
 }
 
 export interface ExpeditionPhoto {

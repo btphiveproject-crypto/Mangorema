@@ -1,0 +1,100 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'stephaneakagah@gmail.com';
+    }
+
+    function isSafeFileName(fileName) {
+      return fileName.size() >= 1
+        && fileName.size() <= 180
+        && fileName.matches('^[a-zA-Z0-9_.\\-]+$')
+        && !fileName.matches('.*\\.\\..*');
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 6 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('^image/(jpeg|jpg|png|webp|gif)$');
+    }
+
+    // Eco-challenge completion proof photos
+    match /eco-challenge-proofs/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
+    // Store & partner product/rental photos
+    match /vendor-listings/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
+    // User profile avatars
+    match /profile-avatars/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
+    // Field photos & park site contributions
+    match /site-contributions/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
+    // Private 1-to-1 chat attachments (strict participant containment via deterministic dm_{uidA}__{uidB} ID)
+    match /direct-chat-media/{chatId}/{uid}/{fileName} {
+      function isChatParticipant() {
+        return isSignedIn() && (
+          chatId.matches('^dm_' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$') ||
+          chatId.matches('^dm_[a-zA-Z0-9_\\-]+__' + request.auth.uid + '$')
+        );
+      }
+
+      allow read: if isChatParticipant() && isSafeFileName(fileName);
+      allow create, update: if isChatParticipant()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isChatParticipant() && request.auth.uid == uid && isSafeFileName(fileName);
+    }
+
+    // Private KYC / Identity verification documents (strictly owner + verified admin only)
+    match /identity-docs/{uid}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+  }
+}

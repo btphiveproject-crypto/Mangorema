@@ -193,11 +193,11 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
       : 'Ex: Stéphane Akagah';
 
   return (
-    <div className="fixed inset-0 z-[105] min-h-[100dvh] overflow-y-auto no-scrollbar glass-scrim flex flex-col justify-between px-4 sm:px-6 pt-[calc(0.85rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))] px-safe animate-in fade-in">
+    <div className="fixed inset-0 z-[105] min-h-[100dvh] overflow-y-auto no-scrollbar bg-[#F4F1EA] dark:bg-[#09120e] text-slate-900 dark:text-slate-100 flex flex-col justify-between px-4 sm:px-6 pt-[calc(0.85rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))] px-safe animate-in fade-in">
       {/* Top Bar: Brand + Utilities */}
       <header className="w-full max-w-5xl mx-auto flex items-center justify-between gap-3 py-1">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full overflow-hidden border border-amber-600/80 dark:border-amber-500/80 bg-[#F4F1EA] shrink-0 flex items-center justify-center shadow-sm">
+          <div className="w-9 h-9 rounded-full overflow-hidden border border-amber-600 dark:border-amber-500 bg-[#F4F1EA] shrink-0 flex items-center justify-center shadow-sm">
             <img
               src="/logo-badge.png"
               onError={(e) => {
@@ -216,11 +216,11 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
           <button
             type="button"
             onClick={onOpenPresentation}
-            className="min-h-[40px] px-3 rounded-xl glass-surface border border-white/60 dark:border-white/15 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-500/45 flex items-center gap-1.5 transition whitespace-nowrap"
+            className="min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-amber-500 shadow-xs flex items-center gap-1.5 transition whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="hidden sm:inline">
-              {isEn ? 'Overview' : isAr ? 'العرض التقديمي' : 'Présentation'}
+            <span>
+              {isEn ? 'Overview' : isAr ? 'العرض' : 'Présentation'}
             </span>
           </button>
 
@@ -232,7 +232,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                 ? tr('Passer en mode jour', 'Switch to light mode', 'التبديل إلى الوضع الفاتح')
                 : tr('Passer en mode nuit', 'Switch to dark mode', 'التبديل إلى الوضع الداكن')
             }
-            className="w-10 h-10 rounded-xl glass-surface border border-white/60 dark:border-white/15 text-slate-700 dark:text-slate-200 flex items-center justify-center transition"
+            className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-500 shadow-xs flex items-center justify-center transition"
           >
             {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -242,13 +242,13 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
               type="button"
               onClick={() => setLangOpen((v) => !v)}
               aria-expanded={langOpen}
-              className="min-h-[40px] px-2.5 rounded-xl glass-surface border border-white/60 dark:border-white/15 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[40px] px-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 hover:border-amber-500 shadow-xs flex items-center gap-1.5 whitespace-nowrap"
             >
               <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="font-mono">{currentLangOption.shortCode}</span>
             </button>
             {langOpen && (
-              <div className="absolute top-full mt-1.5 end-0 w-40 glass-modal border border-white/70 dark:border-white/15 rounded-2xl p-1.5 z-50 space-y-1">
+              <div className="absolute top-full mt-1.5 end-0 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl rounded-2xl p-1.5 z-50 space-y-1">
                 {LANGUAGE_OPTIONS.map((opt) => (
                   <button
                     key={opt.code}
@@ -259,8 +259,8 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                     }}
                     className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 ${
                       lang === opt.code
-                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10'
+                        ? 'bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-300 font-bold'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     <span>{opt.nativeName}</span>
@@ -323,15 +323,15 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                     onClick={() => setSelectedType(item.id)}
                     className={`w-full min-h-[72px] p-3.5 sm:p-4 rounded-2xl border text-start flex items-start gap-3.5 transition-all active:scale-[0.99] ${
                       isSelected
-                        ? 'glass-card border-amber-500 ring-2 ring-amber-500/30 shadow-md'
-                        : 'glass-surface border-white/60 dark:border-white/12 hover:border-amber-500/45'
+                        ? 'bg-white dark:bg-slate-900 border-amber-500 ring-1 ring-amber-500 shadow-md'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-amber-500 shadow-xs'
                     }`}
                   >
                     <div
                       className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                         isSelected
                           ? 'copper-gradient text-slate-950 shadow-sm'
-                          : 'bg-slate-900/5 dark:bg-white/10 text-slate-700 dark:text-slate-200'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <Icon className="w-5 h-5" />
@@ -372,10 +372,10 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
           </section>
 
           {/* Right Column: Identification & Contextual Entry */}
-          <section className="lg:col-span-6 glass-card rounded-3xl p-4 sm:p-6 border border-white/70 dark:border-white/15 flex flex-col justify-between space-y-5">
+          <section className="lg:col-span-6 bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-lg flex flex-col justify-between space-y-5">
             {authUser ? (
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/70 dark:border-white/10">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-3 min-w-0">
                     <img
                       src={sanitizeImageUrl(authUser.photoURL || user.avatar, {
@@ -403,7 +403,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                   <button
                     type="button"
                     onClick={() => void onSignOut()}
-                    className="min-h-[40px] px-3 rounded-xl glass-surface border border-white/60 dark:border-white/12 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-400/50 flex items-center gap-1.5 shrink-0"
+                    className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-rose-500 flex items-center gap-1.5 shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span className="hidden sm:inline">
@@ -416,7 +416,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 block">
                     {tr('Espace sélectionné pour cette session', 'Selected profile space', 'المساحة المختارة لهذه الجلسة')}
                   </span>
-                  <div className="p-3.5 rounded-2xl glass-surface border border-amber-500/35 space-y-1">
+                  <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-slate-800 border border-amber-300 dark:border-amber-600 space-y-1">
                     <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900 dark:text-white">
                       {React.createElement(PROFILE_ICON_MAP[selectedType], {
                         className: 'w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0',
@@ -447,7 +447,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                       <select
                         value={storeType}
                         onChange={(e) => setStoreType(e.target.value as StoreCategory)}
-                        className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       >
                         {STORE_CATEGORIES_META.map((cat) => (
                           <option key={cat.id} value={cat.id} className="bg-white dark:bg-slate-900">
@@ -465,7 +465,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         maxLength={80}
                         value={homeCity}
                         onChange={(e) => setHomeCity(e.target.value)}
-                        className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
                   </div>
@@ -480,7 +480,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                       <select
                         value={proSpecialty}
                         onChange={(e) => setProSpecialty(e.target.value as ProfessionalSpecialty)}
-                        className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       >
                         {PRO_SPECIALTIES.map((sp) => (
                           <option key={sp.id} value={sp.id} className="bg-white dark:bg-slate-900">
@@ -499,7 +499,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         value={anpnLicense}
                         onChange={(e) => setAnpnLicense(e.target.value)}
                         placeholder="Ex: ANPN-2026-041"
-                        className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
                   </div>
@@ -571,7 +571,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder={namePlaceholder}
-                      className="w-full min-h-[44px] px-3.5 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
                     />
                   </div>
 
@@ -588,7 +588,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                           value={homeCity}
                           onChange={(e) => setHomeCity(e.target.value)}
                           placeholder="Libreville, Gabon"
-                          className="w-full min-h-[44px] ps-8 pe-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                          className="w-full min-h-[44px] ps-8 pe-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                         />
                       </div>
                     </div>
@@ -601,7 +601,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         <select
                           value={favoritePark}
                           onChange={(e) => setFavoritePark(e.target.value)}
-                          className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                          className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                         >
                           {GABON_SITES_CATALOG.map((site) => (
                             <option key={site.id} value={site.name} className="bg-white dark:bg-slate-900">
@@ -620,7 +620,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         <select
                           value={storeType}
                           onChange={(e) => setStoreType(e.target.value as StoreCategory)}
-                          className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                          className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                         >
                           {STORE_CATEGORIES_META.map((cat) => (
                             <option key={cat.id} value={cat.id} className="bg-white dark:bg-slate-900">
@@ -639,7 +639,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         <select
                           value={proSpecialty}
                           onChange={(e) => setProSpecialty(e.target.value as ProfessionalSpecialty)}
-                          className="w-full min-h-[44px] px-3 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                          className="w-full min-h-[44px] px-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                         >
                           {PRO_SPECIALTIES.map((sp) => (
                             <option key={sp.id} value={sp.id} className="bg-white dark:bg-slate-900">
@@ -666,7 +666,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                         value={anpnLicense}
                         onChange={(e) => setAnpnLicense(e.target.value)}
                         placeholder="Ex: ANPN-GUIDE-241"
-                        className="w-full min-h-[44px] px-3.5 rounded-xl glass-surface text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                        className="w-full min-h-[44px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                       />
                     </div>
                   )}
@@ -696,7 +696,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
                   <button
                     type="button"
                     onClick={handlePreviewAction}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl glass-surface border border-white/60 dark:border-white/15 hover:border-amber-500/45 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2 transition"
+                    className="w-full min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-amber-500 text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2 transition"
                   >
                     <span>
                       {tr(
@@ -711,7 +711,7 @@ export const AccessIdentificationScreen: React.FC<AccessIdentificationScreenProp
               </div>
             )}
 
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200/60 dark:border-white/10 leading-relaxed">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200 dark:border-slate-800 leading-relaxed">
               {tr(
                 'Vous pourrez modifier votre catégorie de profil ou vérifier votre identité à tout moment depuis votre espace Profil.',
                 'You can update your profile category or verify your phone & ID anytime from your Profile tab.',
