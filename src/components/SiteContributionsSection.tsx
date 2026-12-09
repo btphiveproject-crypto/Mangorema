@@ -22,15 +22,21 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  PublicExplorerProfile,
   SiteContribution,
   SiteContributionType,
+  TotemAnimalId,
   UserProfile,
 } from '../types';
 import { GABON_SITES_CATALOG, resolveGabonSiteByParkNameOrId } from '../data/gabonSites';
+import { localizeTotemAnimal, resolveTotemAnimal } from '../data/totemAnimals';
+import { TotemMedallion3D } from './TotemMedallion3D';
+import type { ExplorerDetailTarget } from './ExplorerProfileModal';
 import { MediaCaptureBox } from './MediaCaptureBox';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
 import { localizeGabonSite } from '../i18n/catalogTranslations';
+import { formatActivityPointsLabel, getContributionPoints } from '../data/activityPoints';
 
 interface AuthUserSummary {
   uid: string;
@@ -54,6 +60,12 @@ interface SiteContributionsSectionProps {
   contributions: SiteContribution[];
   authUser: AuthUserSummary | null;
   userProfile: UserProfile;
+  publicProfiles?: PublicExplorerProfile[];
+  selfTotem?: {
+    animalId: TotemAnimalId;
+    nickname?: string;
+    stage: 1 | 2 | 3 | 4 | 5;
+  };
   activeParkFilter?: string;
   onParkFilterChange?: (parkId: string) => void;
   filterOnlyOwnUserId?: string;
@@ -63,6 +75,7 @@ interface SiteContributionsSectionProps {
   onPublishContribution: (input: SiteContributionDraftInput) => Promise<void>;
   onDeleteContribution: (item: SiteContribution) => Promise<void>;
   onStartPrivateChat?: (target: { uid: string; displayName: string; avatarUrl?: string; subtitle?: string }) => void;
+  onInspectMember?: (member: ExplorerDetailTarget) => void;
   verifiedUserIds?: Set<string>;
 }
 
@@ -80,6 +93,8 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
   contributions,
   authUser,
   userProfile,
+  publicProfiles = [],
+  selfTotem,
   activeParkFilter = 'all',
   onParkFilterChange,
   filterOnlyOwnUserId,
@@ -89,6 +104,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
   onPublishContribution,
   onDeleteContribution,
   onStartPrivateChat,
+  onInspectMember,
   verifiedUserIds,
 }) => {
   const { lang, t, tr } = useLanguage();
@@ -98,6 +114,15 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
   const effectiveParkFilter = onParkFilterChange ? activeParkFilter : localParkFilter;
 
   const [isComposerOpen, setIsComposerOpen] = useState(false);
+  const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({});
+
+  const publicProfilesByUid = useMemo(() => {
+    const map = new Map<string, PublicExplorerProfile>();
+    for (const p of publicProfiles) {
+      if (p.uid) map.set(p.uid, p);
+    }
+    return map;
+  }, [publicProfiles]);
   const [selectedSiteId, setSelectedSiteId] = useState<string>(() =>
     effectiveParkFilter !== 'all' ? effectiveParkFilter : (GABON_SITES_CATALOG[0]?.id || 'mondah')
   );
@@ -234,7 +259,10 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
             {effectiveTitle}
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-            {effectiveSubtitle}
+            {effectiveSubtitle}{' '}
+            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              · {formatActivityPointsLabel(getContributionPoints(false), lang)} / {formatActivityPointsLabel(getContributionPoints(true), lang)}
+            </span>
           </p>
         </div>
 
@@ -317,12 +345,50 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {scopedContributions.map((item) => {
             const safePhoto = !brokenImages[item.id] ? sanitizeImageUrl(item.photoUrl) : undefined;
-            const safeAvatar = sanitizeImageUrl(item.authorAvatar);
+            const isOwn = Boolean(authUser && authUser.uid === item.userId);
+            const authorPub = publicProfilesByUid.get(item.userId);
+            const safeAvatar = !brokenAvatars[item.id]
+              ? sanitizeImageUrl(
+                  authorPub?.avatarUrl ||
+                    (isOwn ? userProfile.avatar || authUser?.photoURL : undefined) ||
+                    item.authorAvatar
+                )
+              : undefined;
+            const authorTotemAnimal =
+              authorPub?.totemAnimal || (isOwn ? selfTotem?.animalId : undefined);
+            const authorTotemStage: 1 | 2 | 3 | 4 | 5 =
+              authorPub?.totemStage || (isOwn ? selfTotem?.stage : undefined) || 1;
+            const authorTotemNickname =
+              authorPub?.totemNickname || (isOwn ? selfTotem?.nickname : undefined);
+            const localizedTotem = authorTotemAnimal
+              ? localizeTotemAnimal(resolveTotemAnimal(authorTotemAnimal), lang)
+              : null;
             const siteMeta = localizeGabonSite(resolveGabonSiteByParkNameOrId(item.parkId), lang);
             const displayImage = safePhoto || siteMeta.coverImage;
             const typeText = t.contributions.types[item.contributionType] || t.contributions.types.PHOTO;
             const TypeIcon = CONTRIBUTION_TYPE_ICONS[item.contributionType] || Camera;
-            const isOwn = Boolean(authUser && authUser.uid === item.userId);
+
+            const handleOpenAuthorCard = () => {
+              if (!onInspectMember) return;
+              onInspectMember({
+                uid: item.userId,
+                displayName: authorPub?.displayName || item.authorName,
+                accountType: authorPub?.accountType,
+                roleLabel: authorPub?.role,
+                city: authorPub?.homeCity,
+                favoritePark: authorPub?.favoritePark || siteMeta.shortName,
+                bio: authorPub?.bio,
+                avatarUrl: safeAvatar,
+                totemAnimal: authorTotemAnimal,
+                totemNickname: authorTotemNickname,
+                totemStage: authorTotemStage,
+                ecoPoints: authorPub?.ecoPoints,
+                contributionsCount: authorPub?.contributionsCount,
+                isVerified: Boolean(
+                  authorPub?.identityVerified || verifiedUserIds?.has(item.userId)
+                ),
+              });
+            };
 
             return (
               <article
@@ -386,23 +452,45 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                   </p>
 
                   <div className="pt-2.5 border-t border-slate-200/50 dark:border-white/10 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {safeAvatar ? (
-                        <img
-                          src={safeAvatar}
-                          alt={item.authorName}
-                          referrerPolicy="no-referrer"
-                          className="w-7 h-7 rounded-full object-cover border border-white/40 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-7 h-7 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center shrink-0">
-                          {item.authorName.slice(0, 1).toUpperCase()}
-                        </div>
-                      )}
+                    <button
+                      type="button"
+                      disabled={!onInspectMember}
+                      onClick={handleOpenAuthorCard}
+                      className={`flex items-center gap-2 min-w-0 text-start ${
+                        onInspectMember ? 'hover:opacity-85 transition cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      <div className="flex items-center shrink-0">
+                        {safeAvatar ? (
+                          <img
+                            src={safeAvatar}
+                            alt={item.authorName}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenAvatars((prev) => ({ ...prev, [item.id]: true }))
+                            }
+                            className="w-8 h-8 rounded-full object-cover border border-amber-500/45 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center border border-emerald-500/35 shrink-0">
+                            {item.authorName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        {authorTotemAnimal && (
+                          <div className="-ms-2 shrink-0">
+                            <TotemMedallion3D
+                              animalId={authorTotemAnimal}
+                              stage={authorTotemStage}
+                              size="xs"
+                              className="!w-7 !h-7"
+                            />
+                          </div>
+                        )}
+                      </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
-                          <span className="truncate">{item.authorName}</span>
-                          {verifiedUserIds?.has(item.userId) && (
+                          <span className="truncate">{authorPub?.displayName || item.authorName}</span>
+                          {(authorPub?.identityVerified || verifiedUserIds?.has(item.userId)) && (
                             <ShieldCheck
                               className="w-3.5 h-3.5 text-emerald-500 shrink-0"
                               aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
@@ -411,9 +499,16 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                         </p>
                         <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                           {item.createdAtLabel}
+                          {localizedTotem && (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                              {' '}
+                              · {authorTotemNickname || localizedTotem.name} ({tr('Niv.', 'Lv.', 'م')}{' '}
+                              {authorTotemStage})
+                            </span>
+                          )}
                         </p>
                       </div>
-                    </div>
+                    </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {!isOwn && onStartPrivateChat && (
@@ -422,7 +517,7 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                           onClick={() =>
                             onStartPrivateChat({
                               uid: item.userId,
-                              displayName: item.authorName,
+                              displayName: authorPub?.displayName || item.authorName,
                               avatarUrl: safeAvatar,
                               subtitle: `${t.contributions.contributedOnPrefix} ${siteMeta.shortName}`,
                             })
@@ -468,7 +563,10 @@ export const SiteContributionsSection: React.FC<SiteContributionsSectionProps> =
                   {t.contributions.modalTitle}
                 </h4>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {t.contributions.modalSubtitlePrefix} <span className="font-semibold">{userProfile.name}</span> · {t.contributions.modalSubtitleSuffix}
+                  {t.contributions.modalSubtitlePrefix} <span className="font-semibold">{userProfile.name}</span> · {t.contributions.modalSubtitleSuffix}{' '}
+                  <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    · {formatActivityPointsLabel(getContributionPoints(Boolean(photoBlob)), lang)}
+                  </span>
                 </p>
               </div>
               <button

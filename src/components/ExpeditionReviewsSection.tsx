@@ -24,6 +24,7 @@ import { CategoryIcon } from './CategoryIcon';
 import { sanitizeImageUrl, sanitizeStoredMediaUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
 import { localizeEvent, localizePhoto, localizeReview } from '../i18n/catalogTranslations';
+import { ACTIVITY_POINT_REWARDS, formatActivityPointsLabel } from '../data/activityPoints';
 
 interface ExpeditionReviewsSectionProps {
   events: ExpeditionEvent[];
@@ -238,7 +239,10 @@ export const ExpeditionReviewsSection: React.FC<ExpeditionReviewsSectionProps> =
                 'Notes 1–5 étoiles et retours de terrain synchronisés avec Firestore',
                 '1–5 star ratings and field reports synced to the cloud',
                 'تقييمات من 1 إلى 5 نجوم وتقارير ميدانية متزامنة سحابيًا'
-              )}
+              )}{' '}
+              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                · {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.EXPEDITION_REVIEW, lang)}
+              </span>
             </p>
           </div>
         </div>

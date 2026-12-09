@@ -23,22 +23,33 @@ import {
   Sprout,
   CheckCircle2,
   Clock,
+  Building2,
+  Home,
 } from 'lucide-react';
 import {
   SubmittedSite,
   SubmittedSiteDifficulty,
   SubmittedSiteType,
+  TouristZoneType,
   UserProfile,
 } from '../types';
 import { MediaCaptureBox } from './MediaCaptureBox';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
+import {
+  TOURIST_ZONE_PRESETS,
+  formatTouristZoneTypeLabel,
+  isSiteEligibleInTouristZone,
+} from '../data/activitySites';
+import { formatActivityPointsLabel, getSiteSubmissionPoints } from '../data/activityPoints';
 
 export interface SubmittedSiteDraftInput {
   siteName: string;
   siteType: SubmittedSiteType;
   province: string;
   locationLabel?: string;
+  touristZoneType?: TouristZoneType;
+  touristZoneName?: string;
   difficulty: SubmittedSiteDifficulty;
   description: string;
   photoBlob?: Blob | null;
@@ -113,7 +124,17 @@ export const SITE_TYPE_META: Record<
   ECOLODGE_CAMP: {
     icon: Tent,
     labels: { fr: 'Écolodge / Bivouac', en: 'Ecolodge / Camp', ar: 'نزل بيئي ومخيم' },
-    hints: { fr: 'Hébergement nature', en: 'Nature camp or lodge', ar: 'مخيم أو نزل طبيعي' },
+    hints: { fr: 'Réserve ou zone touristique', en: 'Reserve or tourist zone', ar: 'محمية أو منطقة سياحية' },
+  },
+  HOTEL: {
+    icon: Building2,
+    labels: { fr: 'Hôtel', en: 'Hotel', ar: 'فندق' },
+    hints: { fr: 'Réserve / Zone touristique', en: 'Reserve / Tourist zone', ar: 'محمية أو منطقة سياحية' },
+  },
+  MAISON_DHOTES: {
+    icon: Home,
+    labels: { fr: 'Maison d’hôtes', en: 'Guest House', ar: 'بيت ضيافة' },
+    hints: { fr: 'Réserve / Zone touristique', en: 'Reserve / Tourist zone', ar: 'محمية أو منطقة سياحية' },
   },
   SITE_CULTUREL: {
     icon: Landmark,
@@ -142,6 +163,13 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
   const [siteType, setSiteType] = useState<SubmittedSiteType>('CASCADE_CHUTE');
   const [province, setProvince] = useState<string>('Estuaire');
   const [locationLabel, setLocationLabel] = useState('');
+  const [touristZoneType, setTouristZoneType] = useState<TouristZoneType>('RESERVE');
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(
+    TOURIST_ZONE_PRESETS[0]?.id || 'custom'
+  );
+  const [touristZoneName, setTouristZoneName] = useState<string>(
+    TOURIST_ZONE_PRESETS[0]?.nameFr || ''
+  );
   const [difficulty, setDifficulty] = useState<SubmittedSiteDifficulty>('Modéré');
   const [description, setDescription] = useState('');
   const [photoBlob, setPhotoBlob] = useState<Blob | null>(null);
@@ -150,6 +178,40 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<'ALL' | SubmittedSiteType>('ALL');
+
+  const isAccommodationSiteType =
+    siteType === 'ECOLODGE_CAMP' || siteType === 'HOTEL' || siteType === 'MAISON_DHOTES';
+
+  const matchingZonePresets = useMemo(
+    () => TOURIST_ZONE_PRESETS.filter((preset) => preset.type === touristZoneType),
+    [touristZoneType]
+  );
+
+  const handleZoneTypeChange = (nextType: TouristZoneType) => {
+    setTouristZoneType(nextType);
+    const firstMatching = TOURIST_ZONE_PRESETS.find((p) => p.type === nextType);
+    if (firstMatching) {
+      setSelectedPresetId(firstMatching.id);
+      setTouristZoneName(
+        lang === 'en' ? firstMatching.nameEn : lang === 'ar' ? firstMatching.nameAr : firstMatching.nameFr
+      );
+    } else {
+      setSelectedPresetId('custom');
+      setTouristZoneName('');
+    }
+  };
+
+  const handlePresetChange = (presetId: string) => {
+    setSelectedPresetId(presetId);
+    if (presetId === 'custom') {
+      setTouristZoneName('');
+      return;
+    }
+    const found = TOURIST_ZONE_PRESETS.find((p) => p.id === presetId);
+    if (found) {
+      setTouristZoneName(lang === 'en' ? found.nameEn : lang === 'ar' ? found.nameAr : found.nameFr);
+    }
+  };
 
   useEffect(() => {
     if (openComposerSignal > 0) {
@@ -191,20 +253,31 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
         publishedStatus: 'Published',
         byPrefix: 'Submitted by',
         deleteLabel: 'Delete',
+        touristZoneTitle: 'Eligible Tourist Zone (Required) *',
+        touristZoneNote:
+          'Only hotels, guest houses, and ecolodges inside a reserve or designated tourist activity zone are accepted.',
+        reserveLabel: 'Reserve / National Park',
+        activityZoneLabel: 'Tourist Activity Zone',
+        presetLabel: 'Recognized Zone',
+        customPreset: 'Other recognized reserve or tourist zone',
+        zoneNameLabel: 'Reserve or Tourist Zone Name *',
+        zoneNamePlaceholder: 'e.g. Pointe-Denis Tourist Zone, Pongara Reserve',
+        errTouristZone:
+          'This accommodation must belong to a reserve or designated tourist activity zone (urban non-touristic areas are rejected).',
       };
     }
     if (lang === 'ar') {
       return {
         sectionTitle: 'اقتراح موقع طبيعي',
         sectionSubtitle:
-          'أضف شلالاً أو مساراً أو شاطئاً أو نزلاً بيئياً في الغابون وحدد نوع الموقع بدقة.',
+          'أضف شلالاً أو مساراً أو شاطئاً أو فندقاً أو بيت ضيافة داخل منطقة سياحية في الغابون.',
         submitBtn: 'إرسال موقع',
         modalTitle: 'إرسال موقع جديد',
         modalSubtitle: 'اقترح موقعاً وحدد نوعه والمقاطعة',
         authPrompt: 'سجّل الدخول عبر Google لإرسال موقع جديد وحفظه.',
         connectGoogle: 'تسجيل الدخول عبر Google',
         siteNameLabel: 'اسم الموقع *',
-        siteNamePlaceholder: 'مثال: شلالات بوبارا، شاطئ إكواتا...',
+        siteNamePlaceholder: 'مثال: شلالات بوبارا، نزل بوانت دوني...',
         siteTypeLabel: 'تحديد نوع الموقع *',
         provinceLabel: 'المقاطعة *',
         zoneLabel: 'المنطقة / المعلم',
@@ -225,19 +298,30 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
         publishedStatus: 'منشور',
         byPrefix: 'أرسله',
         deleteLabel: 'حذف',
+        touristZoneTitle: 'المنطقة السياحية المعتمدة (إلزامي) *',
+        touristZoneNote:
+          'تُقبل فقط الفنادق وبيوت الضيافة والنزل البيئية الواقعة داخل محمية أو منطقة نشاط سياحي.',
+        reserveLabel: 'محمية / منتزه وطني',
+        activityZoneLabel: 'منطقة نشاط سياحي',
+        presetLabel: 'منطقة معتمدة',
+        customPreset: 'محمية أو منطقة سياحية أخرى معتمدة',
+        zoneNameLabel: 'اسم المحمية أو المنطقة السياحية *',
+        zoneNamePlaceholder: 'مثال: المنطقة السياحية بوانت دوني',
+        errTouristZone:
+          'يجب أن يقع هذا الإيواء داخل محمية طبيعية أو منطقة نشاط سياحي معتمدة.',
       };
     }
     return {
       sectionTitle: 'Soumettre un Site',
       sectionSubtitle:
-        'Proposez un nouveau site au Gabon (cascade, plage, sentier, réserve, écolodge...) et définissez son type de site.',
+        'Proposez un site au Gabon (cascade, plage, sentier, réserve, hôtel ou maison d’hôtes en zone touristique).',
       submitBtn: 'Soumettre site',
       modalTitle: 'Soumettre un nouveau site',
       modalSubtitle: 'Définissez le type de site, la province et les points forts',
       authPrompt: 'Connectez votre compte Google pour soumettre un nouveau site sur MANGOREMA.',
       connectGoogle: 'Se connecter avec Google',
       siteNameLabel: 'Nom du site *',
-      siteNamePlaceholder: 'Ex : Chutes de Poubara, Plage d’Ekwata...',
+      siteNamePlaceholder: 'Ex : Chutes de Poubara, Maison d’hôtes de Nyonié...',
       siteTypeLabel: 'Définir le type de site *',
       provinceLabel: 'Province *',
       zoneLabel: 'Zone / Repère précis',
@@ -258,6 +342,17 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
       publishedStatus: 'Validé',
       byPrefix: 'Soumis par',
       deleteLabel: 'Supprimer',
+      touristZoneTitle: 'Zone Touristique Éligible (Obligatoire) *',
+      touristZoneNote:
+        'Seuls les hôtels, maisons d’hôtes et écolodges situés en réserve ou zone d’activité touristique sont acceptés.',
+      reserveLabel: 'Réserve / Parc National',
+      activityZoneLabel: 'Zone d’activité touristique',
+      presetLabel: 'Zone reconnue',
+      customPreset: 'Autre réserve ou zone d’activité touristique',
+      zoneNameLabel: 'Nom de la réserve ou zone touristique *',
+      zoneNamePlaceholder: 'Ex : Zone Touristique de Pointe-Denis, Réserve de Pongara',
+      errTouristZone:
+        'Cet hébergement doit être situé dans une réserve ou une zone d’activité touristique (hors quartiers urbains ordinaires).',
     };
   }, [lang]);
 
@@ -281,6 +376,18 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
       setFormError(labels.errDesc);
       return;
     }
+    if (
+      isAccommodationSiteType &&
+      !isSiteEligibleInTouristZone({
+        touristZoneType,
+        touristZoneName: touristZoneName.trim(),
+        province,
+        parkName: locationLabel.trim(),
+      })
+    ) {
+      setFormError(labels.errTouristZone);
+      return;
+    }
 
     setIsSubmitting(true);
     setUploadProgress(photoBlob ? 5 : null);
@@ -290,6 +397,8 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
         siteType,
         province,
         locationLabel: locationLabel.trim() || undefined,
+        touristZoneType: isAccommodationSiteType ? touristZoneType : undefined,
+        touristZoneName: isAccommodationSiteType ? touristZoneName.trim() : undefined,
         difficulty,
         description: description.trim(),
         photoBlob,
@@ -330,7 +439,10 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
             </h3>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-            {labels.sectionSubtitle}
+            {labels.sectionSubtitle}{' '}
+            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              · {formatActivityPointsLabel(getSiteSubmissionPoints(false), lang)} / {formatActivityPointsLabel(getSiteSubmissionPoints(true), lang)}
+            </span>
           </p>
         </div>
 
@@ -442,6 +554,12 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
                       <span>· {formatDifficultyLabel(site.difficulty)}</span>
                     </p>
 
+                    {site.touristZoneType && site.touristZoneName && (
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 leading-snug">
+                        {formatTouristZoneTypeLabel(site.touristZoneType, lang)} · {site.touristZoneName}
+                      </p>
+                    )}
+
                     <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed line-clamp-3">
                       {site.description}
                     </p>
@@ -490,7 +608,10 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
                   {labels.modalTitle}
                 </h4>
                 <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {userProfile.name} · {labels.modalSubtitle}
+                  {userProfile.name} · {labels.modalSubtitle}{' '}
+                  <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    · {formatActivityPointsLabel(getSiteSubmissionPoints(Boolean(photoBlob)), lang)}
+                  </span>
                 </p>
               </div>
               <button
@@ -577,6 +698,91 @@ export const SubmitSiteSection: React.FC<SubmitSiteSectionProps> = ({
                     })}
                   </div>
                 </div>
+
+                {isAccommodationSiteType && (
+                  <div className="glass-surface border border-emerald-500/35 rounded-2xl p-3.5 space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 dark:text-slate-100">
+                        {labels.touristZoneTitle}
+                      </label>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                        {labels.touristZoneNote}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleZoneTypeChange('RESERVE')}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold text-start transition ${
+                          touristZoneType === 'RESERVE'
+                            ? 'bg-emerald-600 text-white border-emerald-500'
+                            : 'glass-surface border-white/50 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {labels.reserveLabel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleZoneTypeChange('ZONE_ACTIVITE_TOURISTIQUE')}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold text-start transition ${
+                          touristZoneType === 'ZONE_ACTIVITE_TOURISTIQUE'
+                            ? 'bg-emerald-600 text-white border-emerald-500'
+                            : 'glass-surface border-white/50 dark:border-white/10 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {labels.activityZoneLabel}
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        {labels.presetLabel}
+                      </label>
+                      <select
+                        value={selectedPresetId}
+                        onChange={(e) => handlePresetChange(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl glass-surface border border-white/50 dark:border-white/10 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                      >
+                        {matchingZonePresets.map((preset) => (
+                          <option
+                            key={preset.id}
+                            value={preset.id}
+                            className="bg-white dark:bg-slate-900"
+                          >
+                            {lang === 'en'
+                              ? preset.nameEn
+                              : lang === 'ar'
+                              ? preset.nameAr
+                              : preset.nameFr}{' '}
+                            ({preset.province})
+                          </option>
+                        ))}
+                        <option value="custom" className="bg-white dark:bg-slate-900">
+                          {labels.customPreset}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        {labels.zoneNameLabel}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        required={isAccommodationSiteType}
+                        value={touristZoneName}
+                        onChange={(e) => {
+                          setSelectedPresetId('custom');
+                          setTouristZoneName(e.target.value);
+                        }}
+                        placeholder={labels.zoneNamePlaceholder}
+                        className="w-full px-3 py-2 rounded-xl glass-surface border border-white/50 dark:border-white/10 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>

@@ -42,7 +42,7 @@ service cloud.firestore {
           url.matches('^https://[^\\s]+$') ||
           url.matches('^http://localhost(:[0-9]+)?/[^\\s]*$') ||
           url.matches('^http://127\\.0\\.0\\.1(:[0-9]+)?/[^\\s]*$') ||
-          url.matches('^/assets/[a-zA-Z0-9_./\\-]+$')
+          url.matches('^/(src/)?assets/[a-zA-Z0-9_./\\-]+$')
         );
     }
 
@@ -86,6 +86,49 @@ service cloud.firestore {
     // =========================================================================
     // 3. ENTITY VALIDATION BLUEPRINTS
     // =========================================================================
+    function isValidBiometricsMap(b) {
+      return b is map
+        && b.keys().hasOnly(['heightCm', 'weightKg', 'age', 'gender', 'updatedAtLabel'])
+        && (!('heightCm' in b) || (b.heightCm is number && b.heightCm >= 50 && b.heightCm <= 260))
+        && (!('weightKg' in b) || (b.weightKg is number && b.weightKg >= 20 && b.weightKg <= 350))
+        && (!('age' in b) || (b.age is number && b.age >= 10 && b.age <= 120))
+        && (!('gender' in b) || b.gender in ['FEMME', 'HOMME', 'AUTRE', 'NON_PRECISE'])
+        && (!('updatedAtLabel' in b) || (b.updatedAtLabel is string && b.updatedAtLabel.size() <= 64));
+    }
+
+    function isValidGoogleFitMap(gf) {
+      return gf is map
+        && gf.keys().hasOnly([
+          'connected', 'lastSyncedLabel', 'stepsToday', 'stepsWeekly',
+          'distanceKmWeekly', 'activeMinutesWeekly', 'caloriesToday',
+          'heightCmFromFit', 'weightKgFromFit'
+        ])
+        && (!('connected' in gf) || gf.connected is bool)
+        && (!('lastSyncedLabel' in gf) || (gf.lastSyncedLabel is string && gf.lastSyncedLabel.size() <= 64))
+        && (!('stepsToday' in gf) || (gf.stepsToday is number && gf.stepsToday >= 0 && gf.stepsToday <= 500000))
+        && (!('stepsWeekly' in gf) || (gf.stepsWeekly is number && gf.stepsWeekly >= 0 && gf.stepsWeekly <= 3000000))
+        && (!('distanceKmWeekly' in gf) || (gf.distanceKmWeekly is number && gf.distanceKmWeekly >= 0 && gf.distanceKmWeekly <= 5000))
+        && (!('activeMinutesWeekly' in gf) || (gf.activeMinutesWeekly is number && gf.activeMinutesWeekly >= 0 && gf.activeMinutesWeekly <= 10080))
+        && (!('caloriesToday' in gf) || (gf.caloriesToday is number && gf.caloriesToday >= 0 && gf.caloriesToday <= 50000))
+        && (!('heightCmFromFit' in gf) || (gf.heightCmFromFit is number && gf.heightCmFromFit >= 50 && gf.heightCmFromFit <= 260))
+        && (!('weightKgFromFit' in gf) || (gf.weightKgFromFit is number && gf.weightKgFromFit >= 20 && gf.weightKgFromFit <= 350));
+    }
+
+    function isValidSocialLinksMap(sl) {
+      return sl is map
+        && sl.keys().hasOnly([
+          'facebookConnected', 'facebookHandle', 'facebookProfileUrl',
+          'tiktokConnected', 'tiktokHandle', 'tiktokProfileUrl', 'autoHashtags'
+        ])
+        && (!('facebookConnected' in sl) || sl.facebookConnected is bool)
+        && (!('facebookHandle' in sl) || (sl.facebookHandle is string && sl.facebookHandle.size() <= 80))
+        && (!('facebookProfileUrl' in sl) || (sl.facebookProfileUrl is string && sl.facebookProfileUrl.size() <= 300 && (sl.facebookProfileUrl == '' || isSafeStoredUrl(sl.facebookProfileUrl))))
+        && (!('tiktokConnected' in sl) || sl.tiktokConnected is bool)
+        && (!('tiktokHandle' in sl) || (sl.tiktokHandle is string && sl.tiktokHandle.size() <= 80))
+        && (!('tiktokProfileUrl' in sl) || (sl.tiktokProfileUrl is string && sl.tiktokProfileUrl.size() <= 300 && (sl.tiktokProfileUrl == '' || isSafeStoredUrl(sl.tiktokProfileUrl))))
+        && (!('autoHashtags' in sl) || (sl.autoHashtags is string && sl.autoHashtags.size() <= 160));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid', 'name', 'email', 'totalKm', 'totalAscent', 'stepsCount', 'subscription', 'createdAt', 'updatedAt'
@@ -97,6 +140,10 @@ service cloud.firestore {
           'favoritePhotoIds', 'topThreePhotoIds',
           'ecoPoints', 'zeroWasteExpeditionsCount', 'unlockedBadgeIds',
           'phoneVerified', 'identityVerified', 'verificationStatus',
+          'biometrics', 'totemAnimal', 'totemNickname', 'googleFit', 'socialLinks',
+          'followedFriendUids', 'adFreeUntilMs',
+          'referralCode', 'referredByUid', 'referredByCode',
+          'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
@@ -137,6 +184,22 @@ service cloud.firestore {
           data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
           && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
         ))
+        && (!('biometrics' in data) || isValidBiometricsMap(data.biometrics))
+        && (!('totemAnimal' in data) || data.totemAnimal in ['panthere_gabon', 'elephant_foret', 'gorille_plaines', 'tortue_luth', 'calao_casque', 'perroquet_gris'])
+        && (!('totemNickname' in data) || (data.totemNickname is string && data.totemNickname.size() <= 32))
+        && (!('googleFit' in data) || isValidGoogleFitMap(data.googleFit))
+        && (!('socialLinks' in data) || isValidSocialLinksMap(data.socialLinks))
+        && (!('followedFriendUids' in data) || (
+          data.followedFriendUids is list && data.followedFriendUids.size() <= 50 &&
+          (data.followedFriendUids.size() == 0 || (data.followedFriendUids[0] is string && isValidId(data.followedFriendUids[0])))
+        ))
+        && (!('adFreeUntilMs' in data) || (data.adFreeUntilMs is number && data.adFreeUntilMs >= 0 && data.adFreeUntilMs <= 9999999999999))
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 32))
+        && (!('referredByUid' in data) || isValidId(data.referredByUid))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 32))
+        && (!('monthlyEcoPoints' in data) || (data.monthlyEcoPoints is number && data.monthlyEcoPoints >= 0 && data.monthlyEcoPoints <= 1000000))
+        && (!('monthlyKey' in data) || (data.monthlyKey is string && data.monthlyKey.size() <= 16))
+        && (!('monthlyContributionsCount' in data) || (data.monthlyContributionsCount is int && data.monthlyContributionsCount >= 0 && data.monthlyContributionsCount <= 100000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -295,7 +358,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'authorName', 'authorAvatar', 'parkName', 'activityType',
-          'title', 'description', 'photoUrl', 'distanceKm', 'elevationM',
+          'title', 'description', 'photoUrl', 'storagePath', 'distanceKm', 'elevationM',
           'visibility', 'createdAtLabel', 'createdAt'
         ])
         && data.id is string && data.id == activityId && isValidId(data.id)
@@ -307,6 +370,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
         && data.description is string && data.description.size() >= 3 && data.description.size() <= 600
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && isSafeStoredUrl(data.photoUrl)))
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() >= 3 && data.storagePath.size() <= 300 && !data.storagePath.matches('.*\\.\\..*')))
         && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500))
         && (!('elevationM' in data) || (data.elevationM is int && data.elevationM >= 0 && data.elevationM <= 10000))
         && data.visibility is string && data.visibility == 'PUBLIC'
@@ -371,7 +435,9 @@ service cloud.firestore {
           'itemsSubtotal', 'deliveryFee', 'depositTotal', 'platformCommission',
           'vendorNetAmount', 'grandTotalCharged', 'paymentMethod', 'paymentStatus',
           'fulfillmentStatus', 'payerLabel', 'deliveryAddress', 'timestamp', 'receiptHash',
-          'refundReason', 'refundedAtLabel', 'createdAt', 'updatedAt'
+          'refundReason', 'refundedAtLabel',
+          'pointsDiscountXaf', 'pointsRedeemed', 'pointsTierId',
+          'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == orderId && isValidId(data.id)
         && data.userId is string && data.userId == userId && isValidId(data.userId)
@@ -397,6 +463,9 @@ service cloud.firestore {
         && data.receiptHash is string && data.receiptHash.size() >= 6 && data.receiptHash.size() <= 128
         && (!('refundReason' in data) || (data.refundReason is string && data.refundReason.size() <= 200))
         && (!('refundedAtLabel' in data) || (data.refundedAtLabel is string && data.refundedAtLabel.size() <= 64))
+        && (!('pointsDiscountXaf' in data) || (data.pointsDiscountXaf is number && data.pointsDiscountXaf >= 0 && data.pointsDiscountXaf <= 1000000))
+        && (!('pointsRedeemed' in data) || (data.pointsRedeemed is number && data.pointsRedeemed >= 0 && data.pointsRedeemed <= 1000000))
+        && (!('pointsTierId' in data) || (data.pointsTierId is string && data.pointsTierId.size() <= 48))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -650,8 +719,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'role', 'accountType', 'bio', 'homeCity', 'favoritePark',
-          'avatarUrl', 'ecoPoints', 'contributionsCount', 'isDiscoverable',
+          'avatarUrl', 'totemAnimal', 'totemNickname', 'totemStage',
+          'ecoPoints', 'contributionsCount', 'isDiscoverable',
           'identityVerified', 'verificationStatus',
+          'referralCode', 'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
           'visibility', 'createdAt', 'updatedAt'
         ])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
@@ -662,6 +733,9 @@ service cloud.firestore {
         && (!('homeCity' in data) || (data.homeCity is string && data.homeCity.size() <= 80))
         && (!('favoritePark' in data) || (data.favoritePark is string && data.favoritePark.size() <= 100))
         && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000 && (data.avatarUrl == '' || isSafeStoredUrl(data.avatarUrl))))
+        && (!('totemAnimal' in data) || data.totemAnimal in ['panthere_gabon', 'elephant_foret', 'gorille_plaines', 'tortue_luth', 'calao_casque', 'perroquet_gris'])
+        && (!('totemNickname' in data) || (data.totemNickname is string && data.totemNickname.size() <= 32))
+        && (!('totemStage' in data) || (data.totemStage is int && data.totemStage >= 1 && data.totemStage <= 5))
         && data.ecoPoints is number && data.ecoPoints >= 0 && data.ecoPoints <= 1000000
         && data.contributionsCount is int && data.contributionsCount >= 0 && data.contributionsCount <= 100000
         && data.isDiscoverable is bool
@@ -673,6 +747,10 @@ service cloud.firestore {
           data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
           && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
         ))
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 32))
+        && (!('monthlyEcoPoints' in data) || (data.monthlyEcoPoints is number && data.monthlyEcoPoints >= 0 && data.monthlyEcoPoints <= 1000000))
+        && (!('monthlyKey' in data) || (data.monthlyKey is string && data.monthlyKey.size() <= 16))
+        && (!('monthlyContributionsCount' in data) || (data.monthlyContributionsCount is int && data.monthlyContributionsCount >= 0 && data.monthlyContributionsCount <= 100000))
         && data.visibility is string && data.visibility == 'PUBLIC'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -716,6 +794,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'userId', 'authorName', 'authorAvatar',
           'siteName', 'siteType', 'province', 'locationLabel',
+          'touristZoneType', 'touristZoneName',
           'difficulty', 'description', 'photoUrl', 'storagePath',
           'status', 'visibility', 'createdAtLabel', 'createdAt'
         ])
@@ -733,10 +812,18 @@ service cloud.firestore {
           'SENTIER_FORET',
           'MANGROVE_ZONE_HUMIDE',
           'ECOLODGE_CAMP',
+          'HOTEL',
+          'MAISON_DHOTES',
           'SITE_CULTUREL'
         ]
         && data.province is string && data.province.size() >= 2 && data.province.size() <= 80
         && (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 120))
+        && (!('touristZoneType' in data) || data.touristZoneType in ['RESERVE', 'ZONE_ACTIVITE_TOURISTIQUE'])
+        && (!('touristZoneName' in data) || (data.touristZoneName is string && data.touristZoneName.size() >= 2 && data.touristZoneName.size() <= 120))
+        && (!(data.siteType in ['ECOLODGE_CAMP', 'HOTEL', 'MAISON_DHOTES']) || (
+          ('touristZoneType' in data) && data.touristZoneType in ['RESERVE', 'ZONE_ACTIVITE_TOURISTIQUE']
+          && ('touristZoneName' in data) && data.touristZoneName is string && data.touristZoneName.size() >= 2 && data.touristZoneName.size() <= 120
+        ))
         && data.difficulty in ['Facile', 'Modéré', 'Difficile']
         && data.description is string && data.description.size() >= 5 && data.description.size() <= 800
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && isSafeStoredUrl(data.photoUrl)))
@@ -843,6 +930,382 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidActivityLiveLocation(data, locationId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'activityId', 'activityTitle', 'parkName',
+          'lat', 'lng', 'status', 'updatedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userName', 'userAvatar', 'activityId', 'activityTitle',
+          'parkName', 'lat', 'lng', 'accuracyM', 'speedKmh', 'headingDeg',
+          'status', 'note', 'updatedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == locationId && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId) && data.userId.size() <= 62
+        && data.activityId is string && isValidId(data.activityId) && data.activityId.size() <= 64
+        && data.id == data.userId + '__' + data.activityId
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000 && (data.userAvatar == '' || isSafeStoredUrl(data.userAvatar))))
+        && data.activityTitle is string && data.activityTitle.size() >= 1 && data.activityTitle.size() <= 120
+        && data.parkName is string && data.parkName.size() >= 1 && data.parkName.size() <= 120
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('accuracyM' in data) || (data.accuracyM is number && data.accuracyM >= 0 && data.accuracyM <= 50000))
+        && (!('speedKmh' in data) || (data.speedKmh is number && data.speedKmh >= 0 && data.speedKmh <= 500))
+        && (!('headingDeg' in data) || (data.headingDeg is number && data.headingDeg >= 0 && data.headingDeg <= 360))
+        && data.status in ['ACTIVE', 'PAUSED', 'SOS', 'ENDED']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.updatedAtLabel is string && data.updatedAtLabel.size() >= 1 && data.updatedAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserLocationPrivacy(data, userId, configId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'visibilityMode', 'selectedFriendUids',
+          'ghostMode', 'ghostDuration', 'ghostUntilMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'visibilityMode', 'selectedFriendUids',
+          'ghostMode', 'ghostDuration', 'ghostUntilMs', 'updatedAtLabel',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == configId && configId == 'config'
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.visibilityMode in ['ALL_FRIENDS', 'SELECTED_FRIENDS', 'NONE']
+        && data.selectedFriendUids is list && data.selectedFriendUids.size() <= 50
+        && data.ghostMode is bool
+        && data.ghostDuration in ['2H', '4H', '24H', 'INDEFINITE']
+        && data.ghostUntilMs is int && data.ghostUntilMs >= 0 && data.ghostUntilMs <= 9999999999999
+        && (!('updatedAtLabel' in data) || (data.updatedAtLabel is string && data.updatedAtLabel.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendLocation(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'lat', 'lng', 'visibilityMode',
+          'ghostActive', 'visibleToUids', 'lastContextType',
+          'updatedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'userAvatar', 'lat', 'lng', 'accuracyM',
+          'visibilityMode', 'ghostActive', 'visibleToUids',
+          'lastContextType', 'lastContextTitle', 'updatedAtLabel',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000 && (data.userAvatar == '' || isSafeStoredUrl(data.userAvatar))))
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('accuracyM' in data) || (data.accuracyM is number && data.accuracyM >= 0 && data.accuracyM <= 50000))
+        && data.visibilityMode in ['ALL_FRIENDS', 'SELECTED_FRIENDS', 'NONE']
+        && data.ghostActive is bool
+        && data.visibleToUids is list
+        && data.visibleToUids.size() <= 50
+        && (!(data.visibilityMode == 'NONE' || data.ghostActive == true) || data.visibleToUids.size() == 0)
+        && data.lastContextType in ['PARCOURS', 'ACTIVITE', 'CHALLENGE', 'MANUAL']
+        && (!('lastContextTitle' in data) || (data.lastContextTitle is string && data.lastContextTitle.size() <= 140))
+        && data.updatedAtLabel is string && data.updatedAtLabel.size() >= 1 && data.updatedAtLabel.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrailPoint(pt) {
+      return pt is map
+        && pt.keys().hasAll(['lat', 'lng'])
+        && pt.keys().hasOnly(['lat', 'lng'])
+        && pt.lat is number && pt.lat >= -90 && pt.lat <= 90
+        && pt.lng is number && pt.lng >= -180 && pt.lng <= 180;
+    }
+
+    function isValidCommunityTrail(data, trailId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'authorName', 'parkId', 'parkName', 'name',
+          'difficulty', 'distanceKm', 'description', 'points', 'color',
+          'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'authorName', 'authorAvatar', 'parkId', 'parkName',
+          'name', 'difficulty', 'distanceKm', 'elevationM', 'description',
+          'points', 'color', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == trailId && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 1000 && (data.authorAvatar == '' || isSafeStoredUrl(data.authorAvatar))))
+        && data.parkId is string && isValidId(data.parkId)
+        && data.parkName is string && data.parkName.size() >= 2 && data.parkName.size() <= 120
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.difficulty in ['Facile', 'Modéré', 'Sportif']
+        && data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500
+        && (!('elevationM' in data) || (data.elevationM is number && data.elevationM >= 0 && data.elevationM <= 6000))
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 800
+        && data.points is list && data.points.size() >= 2 && data.points.size() <= 80
+        && isValidTrailPoint(data.points[0])
+        && isValidTrailPoint(data.points[1])
+        && isValidTrailPoint(data.points[data.points.size() - 1])
+        && data.color is string && data.color.size() >= 4 && data.color.size() <= 16
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMapFieldMarker(data, markerId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'authorName', 'kind', 'parkId', 'parkName',
+          'title', 'description', 'lat', 'lng', 'visibility',
+          'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'authorName', 'authorAvatar', 'kind',
+          'parkId', 'parkName', 'title', 'subLabel', 'description',
+          'lat', 'lng', 'photoUrl', 'storagePath', 'visibility',
+          'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == markerId && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 1000 && (data.authorAvatar == '' || isSafeStoredUrl(data.authorAvatar))))
+        && data.kind in ['RIVER', 'WILDLIFE', 'TREE']
+        && data.parkId is string && isValidId(data.parkId)
+        && data.parkName is string && data.parkName.size() >= 2 && data.parkName.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && (!('subLabel' in data) || (data.subLabel is string && data.subLabel.size() <= 120))
+        && data.description is string && data.description.size() >= 2 && data.description.size() <= 800
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && isSafeStoredUrl(data.photoUrl)))
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300 && data.storagePath.matches('^site-contributions/' + data.userId + '/[a-zA-Z0-9_.\\-]+$') && !data.storagePath.matches('.*\\.\\..*')))
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRangerChatMessage(data, userId, messageId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'channelId', 'senderRole', 'senderName',
+          'topic', 'text', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'channelId', 'senderRole', 'senderName',
+          'senderBadge', 'topic', 'text', 'suggestedPrompts',
+          'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.channelId in ['dispatch', 'mondah', 'ivindo', 'pongara', 'cristal', 'loango', 'lope']
+        && data.senderRole in ['USER', 'RANGER_AGENT', 'HUMAN_RANGER']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && (!('senderBadge' in data) || (data.senderBadge is string && data.senderBadge.size() <= 64))
+        && data.topic in ['WEATHER', 'TRAIL', 'WILDLIFE', 'EMERGENCY', 'GENERAL']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
+        && (!('suggestedPrompts' in data) || (
+          data.suggestedPrompts is list && data.suggestedPrompts.size() <= 4 &&
+          (data.suggestedPrompts.size() == 0 || (data.suggestedPrompts[0] is string && data.suggestedPrompts[0].size() <= 80))
+        ))
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCoordsPair(pair) {
+      return pair is list
+        && pair.size() == 2
+        && pair[0] is number && pair[0] >= -90 && pair[0] <= 90
+        && pair[1] is number && pair[1] >= -180 && pair[1] <= 180;
+    }
+
+    function isValidShuttleSchedule(data, shuttleId) {
+      return data.keys().hasAll([
+          'id', 'ownerUserId', 'type', 'model', 'departurePoint', 'destination',
+          'pickupStops', 'pickupStopsDetailJson', 'routeCoordsJson',
+          'departureTime', 'returnTime', 'price', 'totalSeats', 'bookedSeats',
+          'driverName', 'driverPhone', 'vehicleStatus', 'isProvincialRoute',
+          'gpsTrackingEnabled', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUserId', 'type', 'model', 'departurePoint', 'destination',
+          'departureHub', 'destinationHub', 'pickupStops', 'pickupStopsDetailJson',
+          'routeCoordsJson', 'departureCoords', 'destinationCoords',
+          'departureTime', 'returnTime', 'departureDateIso', 'price',
+          'totalSeats', 'bookedSeats', 'driverName', 'driverPhone',
+          'vehicleStatus', 'partnerOwnerId', 'partnerName',
+          'isProvincialRoute', 'gpsTrackingEnabled', 'visibility',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == shuttleId && isValidId(data.id)
+        && data.ownerUserId is string && isValidId(data.ownerUserId)
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 60
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.departurePoint is string && data.departurePoint.size() >= 1 && data.departurePoint.size() <= 100
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 100
+        && (!('departureHub' in data) || (data.departureHub is string && data.departureHub.size() <= 80))
+        && (!('destinationHub' in data) || (data.destinationHub is string && data.destinationHub.size() <= 80))
+        && data.pickupStops is list && data.pickupStops.size() <= 12
+        && (data.pickupStops.size() == 0 || (data.pickupStops[0] is string && data.pickupStops[0].size() <= 100))
+        && data.pickupStopsDetailJson is string && data.pickupStopsDetailJson.size() <= 12000
+        && data.routeCoordsJson is string && data.routeCoordsJson.size() <= 6000
+        && (!('departureCoords' in data) || isValidCoordsPair(data.departureCoords))
+        && (!('destinationCoords' in data) || isValidCoordsPair(data.destinationCoords))
+        && data.departureTime is string && data.departureTime.size() <= 24
+        && data.returnTime is string && data.returnTime.size() <= 24
+        && (!('departureDateIso' in data) || (data.departureDateIso is string && data.departureDateIso.size() <= 20))
+        && data.price is number && data.price >= 0 && data.price <= 5000000
+        && data.totalSeats is int && data.totalSeats >= 1 && data.totalSeats <= 80
+        && data.bookedSeats is int && data.bookedSeats >= 0 && data.bookedSeats <= data.totalSeats
+        && data.driverName is string && data.driverName.size() <= 80
+        && data.driverPhone is string && data.driverPhone.size() <= 32
+        && data.vehicleStatus in ['Confirmé', 'Dernières places', 'Complet']
+        && (!('partnerOwnerId' in data) || isValidId(data.partnerOwnerId))
+        && (!('partnerName' in data) || (data.partnerName is string && data.partnerName.size() <= 80))
+        && data.isProvincialRoute is bool
+        && data.gpsTrackingEnabled is bool
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShuttleLiveLocation(data, shuttleId) {
+      return data.keys().hasAll([
+          'shuttleId', 'ownerUserId', 'driverUserId', 'driverName', 'routeLabel',
+          'lat', 'lng', 'status', 'updatedAtLabel', 'updatedAtMs',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shuttleId', 'ownerUserId', 'driverUserId', 'driverName', 'routeLabel',
+          'lat', 'lng', 'speedKmh', 'headingDeg', 'status',
+          'departureTimestampMs', 'updatedAtLabel', 'updatedAtMs',
+          'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.shuttleId is string && data.shuttleId == shuttleId && isValidId(data.shuttleId)
+        && data.ownerUserId is string && isValidId(data.ownerUserId)
+        && data.driverUserId is string && data.driverUserId == data.ownerUserId && isValidId(data.driverUserId)
+        && data.driverName is string && data.driverName.size() >= 1 && data.driverName.size() <= 80
+        && data.routeLabel is string && data.routeLabel.size() <= 100
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('speedKmh' in data) || (data.speedKmh is number && data.speedKmh >= 0 && data.speedKmh <= 500))
+        && (!('headingDeg' in data) || (data.headingDeg is number && data.headingDeg >= 0 && data.headingDeg <= 360))
+        && data.status in ['WAITING', 'BOARDING', 'EN_ROUTE', 'ARRIVED']
+        && (!('departureTimestampMs' in data) || (data.departureTimestampMs is number && data.departureTimestampMs >= 0 && data.departureTimestampMs <= 9999999999999))
+        && data.updatedAtLabel is string && data.updatedAtLabel.size() >= 1 && data.updatedAtLabel.size() <= 40
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 9999999999999
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSafetyCheckin(data, userId, sessionId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'trailName', 'parkName', 'deadlineAtMs',
+          'deadlineLabel', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userId', 'trailName', 'parkName', 'deadlineAtMs',
+          'deadlineLabel', 'status', 'lastLat', 'lastLng', 'notes',
+          'notifiedContactCount', 'alertedAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == sessionId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.trailName is string && data.trailName.size() >= 1 && data.trailName.size() <= 140
+        && data.parkName is string && data.parkName.size() >= 1 && data.parkName.size() <= 120
+        && data.deadlineAtMs is number && data.deadlineAtMs >= 0 && data.deadlineAtMs <= 9999999999999
+        && data.deadlineLabel is string && data.deadlineLabel.size() <= 64
+        && data.status in ['ACTIVE', 'CHECKED_IN', 'OVERDUE_ALERTED', 'CANCELLED']
+        && (!('lastLat' in data) || (data.lastLat is number && data.lastLat >= -90 && data.lastLat <= 90))
+        && (!('lastLng' in data) || (data.lastLng is number && data.lastLng >= -180 && data.lastLng <= 180))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('notifiedContactCount' in data) || (data.notifiedContactCount is int && data.notifiedContactCount >= 0 && data.notifiedContactCount <= 50))
+        && (!('alertedAtLabel' in data) || (data.alertedAtLabel is string && data.alertedAtLabel.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoardingCheckin(data, checkinId) {
+      return data.keys().hasAll([
+          'id', 'refNumber', 'eventTitle', 'passengerLabel', 'validatedByUid',
+          'validatedByName', 'method', 'validatedAtLabel', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'refNumber', 'targetOwnerId', 'shuttleId', 'eventTitle',
+          'passengerLabel', 'validatedByUid', 'validatedByName', 'method',
+          'validatedAtLabel', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == checkinId && isValidId(data.id)
+        && data.refNumber is string && data.refNumber.size() >= 2 && data.refNumber.size() <= 64
+        && (!('targetOwnerId' in data) || isValidId(data.targetOwnerId))
+        && (!('shuttleId' in data) || isValidId(data.shuttleId))
+        && data.eventTitle is string && data.eventTitle.size() >= 1 && data.eventTitle.size() <= 160
+        && data.passengerLabel is string && data.passengerLabel.size() >= 1 && data.passengerLabel.size() <= 80
+        && data.validatedByUid is string && isValidId(data.validatedByUid)
+        && data.validatedByName is string && data.validatedByName.size() >= 1 && data.validatedByName.size() <= 80
+        && data.method in ['QR_CAMERA', 'MANUAL_REF', 'OFFLINE_SYNC']
+        && data.validatedAtLabel is string && data.validatedAtLabel.size() >= 1 && data.validatedAtLabel.size() <= 64
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRentalInspection(data, inspectionId) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'refNumber', 'itemRefId', 'itemTitle', 'ownerUserId',
+          'renterUserId', 'depositAmount', 'depositStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderId', 'refNumber', 'itemRefId', 'itemTitle', 'ownerUserId',
+          'renterUserId', 'depositAmount', 'depositStatus', 'retainedAmount',
+          'pickupPhotoUrl', 'pickupStoragePath', 'pickupNotes', 'pickupAtLabel',
+          'returnPhotoUrl', 'returnStoragePath', 'returnNotes', 'returnAtLabel',
+          'resolutionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == inspectionId && isValidId(data.id)
+        && data.orderId is string && isValidId(data.orderId)
+        && data.refNumber is string && data.refNumber.size() >= 2 && data.refNumber.size() <= 64
+        && data.itemRefId is string && isValidId(data.itemRefId)
+        && data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 140
+        && data.ownerUserId is string && isValidId(data.ownerUserId)
+        && data.renterUserId is string && isValidId(data.renterUserId)
+        && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= 50000000
+        && data.depositStatus in ['HELD', 'RELEASED', 'PARTIAL_RETAINED']
+        && (!('retainedAmount' in data) || (data.retainedAmount is number && data.retainedAmount >= 0 && data.retainedAmount <= data.depositAmount))
+        && (!('pickupPhotoUrl' in data) || (data.pickupPhotoUrl is string && data.pickupPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.pickupPhotoUrl)))
+        && (!('pickupStoragePath' in data) || (data.pickupStoragePath is string && data.pickupStoragePath.size() <= 300 && data.pickupStoragePath.matches('^rental-inspections/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_.\\-]+$') && !data.pickupStoragePath.matches('.*\\.\\..*')))
+        && (!('pickupNotes' in data) || (data.pickupNotes is string && data.pickupNotes.size() <= 400))
+        && (!('pickupAtLabel' in data) || (data.pickupAtLabel is string && data.pickupAtLabel.size() <= 64))
+        && (!('returnPhotoUrl' in data) || (data.returnPhotoUrl is string && data.returnPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.returnPhotoUrl)))
+        && (!('returnStoragePath' in data) || (data.returnStoragePath is string && data.returnStoragePath.size() <= 300 && data.returnStoragePath.matches('^rental-inspections/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_.\\-]+$') && !data.returnStoragePath.matches('.*\\.\\..*')))
+        && (!('returnNotes' in data) || (data.returnNotes is string && data.returnNotes.size() <= 400))
+        && (!('returnAtLabel' in data) || (data.returnAtLabel is string && data.returnAtLabel.size() <= 64))
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralClaim(data, claimId) {
+      return data.keys().hasAll([
+          'id', 'inviteeUid', 'inviteeName', 'sponsorUid', 'sponsorName',
+          'sponsorCode', 'rewardPoints', 'status', 'createdAtLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'inviteeUid', 'inviteeName', 'sponsorUid', 'sponsorName',
+          'sponsorCode', 'rewardPoints', 'status', 'createdAtLabel', 'rewardedAtLabel',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == claimId && isValidId(data.id)
+        && data.inviteeUid is string && data.inviteeUid == claimId && isValidId(data.inviteeUid)
+        && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 80
+        && data.sponsorUid is string && data.sponsorUid != data.inviteeUid && isValidId(data.sponsorUid)
+        && data.sponsorName is string && data.sponsorName.size() >= 1 && data.sponsorName.size() <= 80
+        && data.sponsorCode is string && data.sponsorCode.size() >= 4 && data.sponsorCode.size() <= 32
+        && data.rewardPoints is int && data.rewardPoints == 150
+        && data.status in ['PENDING_FIRST_OUTING', 'REWARDED']
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && (!('rewardedAtLabel' in data) || (data.rewardedAtLabel is string && data.rewardedAtLabel.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // 4. COLLECTION MATCH BLOCKS
     // =========================================================================
@@ -874,7 +1337,12 @@ service cloud.firestore {
               'totalKm', 'totalAscent', 'stepsCount', 'subscription',
               'favoritePhotoIds', 'topThreePhotoIds',
               'ecoPoints', 'zeroWasteExpeditionsCount', 'unlockedBadgeIds',
-              'phoneVerified', 'verificationStatus', 'updatedAt'
+              'phoneVerified', 'verificationStatus',
+              'biometrics', 'totemAnimal', 'totemNickname', 'googleFit', 'socialLinks',
+              'followedFriendUids', 'adFreeUntilMs',
+              'referralCode', 'referredByUid', 'referredByCode',
+              'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
+              'updatedAt'
             ])
             && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
           ) ||
@@ -1074,6 +1542,82 @@ service cloud.firestore {
           ]);
 
         allow delete: if isValidId(userId) && settingId in ['professional', 'store'] && isOwner(userId);
+      }
+
+      // Subcollection: Private Map Location Privacy & Ghost Mode Settings
+      match /location_privacy/{configId} {
+        allow get: if isValidId(userId) && configId == 'config' && isOwner(userId) && userExists(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && configId == 'config'
+          && isOwner(userId)
+          && isValidUserLocationPrivacy(incoming(), userId, configId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isValidId(userId) && configId == 'config'
+          && isOwner(userId)
+          && isValidUserLocationPrivacy(incoming(), userId, configId)
+          && userExists(userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'visibilityMode', 'selectedFriendUids', 'ghostMode',
+            'ghostDuration', 'ghostUntilMs', 'updatedAtLabel', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && configId == 'config' && isOwner(userId);
+      }
+
+      // Subcollection: Real-Time Park Ranger & Support Agent Messaging
+      match /ranger_messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin()) && userExists(userId);
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && existing().userId == userId;
+
+        allow create: if isValidId(userId) && isValidId(messageId)
+          && isSignedIn()
+          && userExists(userId)
+          && isValidRangerChatMessage(incoming(), userId, messageId)
+          && incoming().createdAt == request.time
+          && (
+            (isOwner(userId) && incoming().senderRole in ['USER', 'RANGER_AGENT']) ||
+            (isAdmin() && incoming().senderRole == 'HUMAN_RANGER')
+          );
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Subcollection: Automatic Trail Safety Check-Ins
+      match /safety_checkins/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && userExists(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidSafetyCheckin(incoming(), userId, sessionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isValidId(userId) && isValidId(sessionId)
+          && isOwner(userId)
+          && isValidSafetyCheckin(incoming(), userId, sessionId)
+          && userExists(userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'trailName', 'parkName', 'deadlineAtMs', 'deadlineLabel',
+            'status', 'lastLat', 'lastLng', 'notes',
+            'notifiedContactCount', 'alertedAtLabel', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
       }
     }
 
@@ -1334,7 +1878,9 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'role', 'accountType', 'bio', 'homeCity', 'favoritePark',
-              'avatarUrl', 'ecoPoints', 'contributionsCount', 'isDiscoverable',
+              'avatarUrl', 'totemAnimal', 'totemNickname', 'totemStage',
+              'ecoPoints', 'contributionsCount', 'isDiscoverable',
+              'referralCode', 'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
               'verificationStatus', 'updatedAt'
             ])
             && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
@@ -1384,7 +1930,15 @@ service cloud.firestore {
 
     // Collection: 1-to-1 Private Chats (Strict Participant Containment)
     match /direct_chats/{chatId} {
-      allow get: if isValidId(chatId) && isSignedIn() && request.auth.uid in existing().participantUids;
+      allow get: if isValidId(chatId)
+        && isSignedIn()
+        && (
+          (resource != null && request.auth.uid in existing().participantUids) ||
+          (resource == null && (
+            chatId.matches('^dm_' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$') ||
+            chatId.matches('^dm_[a-zA-Z0-9_\\-]+__' + request.auth.uid + '$')
+          ))
+        );
       allow list: if isSignedIn() && request.auth.uid in existing().participantUids;
 
       allow create: if isValidId(chatId)
@@ -1500,7 +2054,11 @@ service cloud.firestore {
       allow get: if visitId.size() <= 160
         && visitId.matches('^[a-zA-Z0-9_\\-]+$')
         && isSignedIn()
-        && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid || isAdmin());
+        && (
+          isAdmin() ||
+          (resource != null && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid)) ||
+          (resource == null && visitId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '_\\d{4}-\\d{2}-\\d{2}$'))
+        );
 
       allow list: if isSignedIn()
         && (existing().storeOwnerId == request.auth.uid || existing().visitorUid == request.auth.uid || isAdmin());
@@ -1539,7 +2097,11 @@ service cloud.firestore {
       allow get: if likeId.size() <= 200
         && likeId.matches('^[a-zA-Z0-9_\\-]+$')
         && isSignedIn()
-        && (existing().storeOwnerId == request.auth.uid || existing().userId == request.auth.uid || isAdmin());
+        && (
+          isAdmin() ||
+          (resource != null && (existing().storeOwnerId == request.auth.uid || existing().userId == request.auth.uid)) ||
+          (resource == null && likeId.matches('^[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$'))
+        );
 
       allow list: if isSignedIn()
         && (existing().storeOwnerId == request.auth.uid || existing().userId == request.auth.uid || isAdmin());
@@ -1606,6 +2168,351 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(offerId) && isSignedIn() && (existing().storeOwnerId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Participant Real-Time GPS Tracking During Activities (Owner + Superadmin Only)
+    match /activity_live_locations/{locationId} {
+      allow get: if isValidId(locationId)
+        && isSignedIn()
+        && (
+          isAdmin() ||
+          (resource != null && existing().userId == request.auth.uid) ||
+          (resource == null && locationId.matches('^' + request.auth.uid + '__[a-zA-Z0-9_\\-]+$'))
+        );
+
+      allow list: if isSignedIn()
+        && (isAdmin() || existing().userId == request.auth.uid);
+
+      allow create: if isValidId(locationId)
+        && isSignedIn()
+        && isValidActivityLiveLocation(incoming(), locationId)
+        && incoming().userId == request.auth.uid
+        && userExists(request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(locationId)
+        && isSignedIn()
+        && isValidActivityLiveLocation(incoming(), locationId)
+        && incoming().id == existing().id
+        && incoming().userId == existing().userId
+        && incoming().activityId == existing().activityId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'userName', 'userAvatar', 'activityTitle', 'parkName',
+              'lat', 'lng', 'accuracyM', 'speedKmh', 'headingDeg',
+              'status', 'note', 'updatedAtLabel', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'note', 'updatedAtLabel', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(locationId)
+        && isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Friend-Scoped Location Sharing With Ghost Mode Enforcement
+    match /friend_locations/{userId} {
+      allow get: if isValidId(userId)
+        && isSignedIn()
+        && (isOwner(userId) || request.auth.uid in existing().visibleToUids);
+
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().visibleToUids;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidFriendLocation(incoming(), userId)
+        && userExists(userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidFriendLocation(incoming(), userId)
+        && userExists(userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'userName', 'userAvatar', 'lat', 'lng', 'accuracyM',
+          'visibilityMode', 'ghostActive', 'visibleToUids',
+          'lastContextType', 'lastContextTitle', 'updatedAtLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Collection: Community Custom Trails (/community_trails)
+    match /community_trails/{trailId} {
+      allow get: if isValidId(trailId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+
+      allow create: if isValidId(trailId)
+        && isSignedIn()
+        && isValidCommunityTrail(incoming(), trailId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+      allow delete: if isValidId(trailId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Map Field Sightings — Rivers, Wildlife & Notable Trees (/map_field_markers)
+    match /map_field_markers/{markerId} {
+      allow get: if isValidId(markerId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+
+      allow create: if isValidId(markerId)
+        && isSignedIn()
+        && isValidMapFieldMarker(incoming(), markerId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+      allow delete: if isValidId(markerId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Partner Shuttle Schedules & Real-Time Seats (/shuttle_schedules)
+    match /shuttle_schedules/{shuttleId} {
+      allow get: if isValidId(shuttleId)
+        && isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().ownerUserId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().ownerUserId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(shuttleId)
+        && isSignedIn()
+        && isValidShuttleSchedule(incoming(), shuttleId)
+        && incoming().ownerUserId == request.auth.uid
+        && (!('partnerOwnerId' in incoming()) || incoming().partnerOwnerId == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if isValidId(shuttleId)
+        && isSignedIn()
+        && isValidShuttleSchedule(incoming(), shuttleId)
+        && incoming().id == existing().id
+        && incoming().ownerUserId == existing().ownerUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Partner owner or admin updates shuttle route/schedule
+          (
+            (existing().ownerUserId == request.auth.uid || isAdmin())
+            && (!('partnerOwnerId' in existing()) || incoming().partnerOwnerId == existing().partnerOwnerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'type', 'model', 'departurePoint', 'destination',
+              'departureHub', 'destinationHub', 'pickupStops', 'pickupStopsDetailJson',
+              'routeCoordsJson', 'departureCoords', 'destinationCoords',
+              'departureTime', 'returnTime', 'departureDateIso', 'price',
+              'totalSeats', 'bookedSeats', 'driverName', 'driverPhone',
+              'vehicleStatus', 'partnerName', 'isProvincialRoute',
+              'gpsTrackingEnabled', 'visibility', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Passenger books seats atomically (monotonic increment up to totalSeats)
+          (
+            userExists(request.auth.uid)
+            && incoming().bookedSeats >= existing().bookedSeats
+            && incoming().bookedSeats <= existing().totalSeats
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bookedSeats', 'vehicleStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(shuttleId)
+        && isSignedIn()
+        && (existing().ownerUserId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Live Driver H-30 Shuttle GPS Locations (/shuttle_live_locations)
+    match /shuttle_live_locations/{shuttleId} {
+      allow get: if isValidId(shuttleId)
+        && isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().ownerUserId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().ownerUserId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(shuttleId)
+        && isSignedIn()
+        && isValidShuttleLiveLocation(incoming(), shuttleId)
+        && incoming().ownerUserId == request.auth.uid
+        && incoming().driverUserId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if isValidId(shuttleId)
+        && isSignedIn()
+        && isValidShuttleLiveLocation(incoming(), shuttleId)
+        && (existing().ownerUserId == request.auth.uid || existing().driverUserId == request.auth.uid || isAdmin())
+        && incoming().shuttleId == existing().shuttleId
+        && incoming().ownerUserId == existing().ownerUserId
+        && incoming().driverUserId == existing().driverUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'driverName', 'routeLabel', 'lat', 'lng', 'speedKmh', 'headingDeg',
+          'status', 'departureTimestampMs', 'updatedAtLabel', 'updatedAtMs',
+          'visibility', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(shuttleId)
+        && isSignedIn()
+        && (existing().ownerUserId == request.auth.uid || existing().driverUserId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Boarding QR Check-Ins (/boarding_checkins)
+    match /boarding_checkins/{checkinId} {
+      allow get: if isValidId(checkinId)
+        && isSignedIn()
+        && (resource == null || existing().visibility == 'PUBLIC' || existing().validatedByUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().validatedByUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(checkinId)
+        && isSignedIn()
+        && isValidBoardingCheckin(incoming(), checkinId)
+        && incoming().validatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if isValidId(checkinId)
+        && isSignedIn()
+        && isValidBoardingCheckin(incoming(), checkinId)
+        && (existing().validatedByUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().refNumber == existing().refNumber
+        && incoming().validatedByUid == existing().validatedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'shuttleId', 'eventTitle', 'passengerLabel', 'validatedByName',
+          'method', 'validatedAtLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(checkinId)
+        && isSignedIn()
+        && (existing().validatedByUid == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Rental Equipment Photo Inspections & Deposit Tracking (/rental_inspections)
+    match /rental_inspections/{inspectionId} {
+      allow get: if isValidId(inspectionId)
+        && isSignedIn()
+        && (isAdmin() || resource == null || existing().renterUserId == request.auth.uid || existing().ownerUserId == request.auth.uid);
+
+      allow list: if isSignedIn()
+        && (existing().renterUserId == request.auth.uid || existing().ownerUserId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(inspectionId)
+        && isSignedIn()
+        && isValidRentalInspection(incoming(), inspectionId)
+        && (incoming().renterUserId == request.auth.uid || incoming().ownerUserId == request.auth.uid || isAdmin())
+        && incoming().depositStatus == 'HELD'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if isValidId(inspectionId)
+        && isSignedIn()
+        && isValidRentalInspection(incoming(), inspectionId)
+        && incoming().id == existing().id
+        && incoming().orderId == existing().orderId
+        && incoming().refNumber == existing().refNumber
+        && incoming().itemRefId == existing().itemRefId
+        && incoming().ownerUserId == existing().ownerUserId
+        && incoming().renterUserId == existing().renterUserId
+        && incoming().depositAmount == existing().depositAmount
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Store owner or admin records photos/notes or resolves/releases deposit
+          (
+            (existing().ownerUserId == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pickupPhotoUrl', 'pickupStoragePath', 'pickupNotes', 'pickupAtLabel',
+              'returnPhotoUrl', 'returnStoragePath', 'returnNotes', 'returnAtLabel',
+              'depositStatus', 'retainedAmount', 'resolutionNote', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Renter uploads pickup/return photos & notes while deposit is still HELD
+          (
+            existing().renterUserId == request.auth.uid
+            && existing().depositStatus == 'HELD'
+            && incoming().depositStatus == 'HELD'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'pickupPhotoUrl', 'pickupStoragePath', 'pickupNotes', 'pickupAtLabel',
+              'returnPhotoUrl', 'returnStoragePath', 'returnNotes', 'returnAtLabel',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(inspectionId)
+        && isSignedIn()
+        && (existing().ownerUserId == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Explorer Referral Claims (/referral_claims)
+    match /referral_claims/{claimId} {
+      allow get: if isValidId(claimId)
+        && isSignedIn()
+        && (
+          isAdmin() ||
+          claimId == request.auth.uid ||
+          (resource != null && (existing().inviteeUid == request.auth.uid || existing().sponsorUid == request.auth.uid))
+        );
+
+      allow list: if isSignedIn()
+        && (existing().inviteeUid == request.auth.uid || existing().sponsorUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(claimId)
+        && isSignedIn()
+        && claimId == request.auth.uid
+        && isValidReferralClaim(incoming(), claimId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && userExists(request.auth.uid)
+        && userExists(incoming().sponsorUid);
+
+      allow update: if isValidId(claimId)
+        && isSignedIn()
+        && isValidReferralClaim(incoming(), claimId)
+        && existing().status == 'PENDING_FIRST_OUTING'
+        && incoming().status == 'REWARDED'
+        && (existing().inviteeUid == request.auth.uid || existing().sponsorUid == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().inviteeUid == existing().inviteeUid
+        && incoming().sponsorUid == existing().sponsorUid
+        && incoming().sponsorCode == existing().sponsorCode
+        && incoming().rewardPoints == existing().rewardPoints
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'rewardedAtLabel', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(claimId) && isSignedIn() && isAdmin();
     }
   }
 }

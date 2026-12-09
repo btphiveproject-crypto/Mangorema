@@ -4,7 +4,16 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { CartItemKind, ExpeditionEvent, RentalItem, ShuttleService, StoreProduct, UnifiedCartItem } from '../types';
+import {
+  CartItemKind,
+  ExpeditionEvent,
+  GabonActivitySite,
+  RentalItem,
+  ShuttleService,
+  ShuttleStopOption,
+  StoreProduct,
+  UnifiedCartItem,
+} from '../types';
 import { PLATFORM_COMMISSION_RATE } from '../data/marketplaceData';
 import {
   DEFAULT_GABON_ZONE_ID,
@@ -67,11 +76,28 @@ interface CartContextValue {
       };
     }
   ) => void;
-  addShuttleToCart: (shuttle: ShuttleService, seats?: number) => void;
+  addShuttleToCart: (
+    shuttle: ShuttleService,
+    seats?: number,
+    selectedStop?: ShuttleStopOption
+  ) => void;
+  addAccommodationToCart: (
+    site: GabonActivitySite,
+    options: {
+      checkInDate: string;
+      checkOutDate: string;
+      nights: number;
+      rooms?: number;
+      guestsCount?: number;
+      linkedShuttleId?: string;
+    }
+  ) => void;
   updateItemQuantity: (cartItemId: string, quantity: number) => void;
   toggleItemFulfillment: (cartItemId: string, mode: 'PICKUP' | 'DELIVERY') => void;
   removeItem: (cartItemId: string) => void;
   clearCart: () => void;
+  selectedPointsTierId: string | null;
+  setSelectedPointsTierId: (tierId: string | null) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -81,6 +107,10 @@ function computeItemLineTotal(item: UnifiedCartItem): number {
   if (item.kind === 'rental') {
     const days = Math.max(1, item.rentalDays || 1);
     return item.unitPrice * days * qty;
+  }
+  if (item.kind === 'accommodation') {
+    const nights = Math.max(1, Math.min(30, item.rentalDays || item.meta?.nights || 1));
+    return item.unitPrice * nights * qty;
   }
   if (item.kind === 'activity') {
     let addons = 0;
@@ -111,6 +141,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return DEFAULT_GABON_ZONE_ID;
     }
   });
+  const [selectedPointsTierId, setSelectedPointsTierId] = useState<string | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   const setDeliveryZoneId = useCallback((zoneId: string) => {
@@ -275,17 +306,72 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const addShuttleToCart = useCallback(
-    (shuttle: ShuttleService, seats = 1) => {
+    (shuttle: ShuttleService, seats = 1, selectedStop?: ShuttleStopOption) => {
+      const stopName = selectedStop?.name || shuttle.departurePoint;
+      const stopTime = selectedStop?.pickupTime || shuttle.departureTime;
+      const stopPrice =
+        selectedStop && typeof selectedStop.segmentPrice === 'number'
+          ? selectedStop.segmentPrice
+          : shuttle.price;
+
       addItem({
-        cartItemId: `cart-shut-${shuttle.id}-${Date.now()}`,
+        cartItemId: `cart-shut-${shuttle.id}-${selectedStop?.id || 'hub'}-${Date.now()}`,
         kind: 'shuttle',
         refId: shuttle.id,
-        title: `Navette ${shuttle.type} → ${shuttle.destination}`,
-        subtitle: `Départ ${shuttle.departureTime} · ${shuttle.departurePoint}`,
-        unitPrice: shuttle.price,
+        title: `Navette ${shuttle.type} · ${stopName} → ${shuttle.destination}`,
+        subtitle: `Embarquement ${stopName} (${stopTime}) · ${shuttle.model}`,
+        unitPrice: stopPrice,
         quantity: Math.max(1, Math.min(10, seats)),
         fulfillmentMode: 'IN_PERSON',
-        pickupLocation: shuttle.departurePoint,
+        pickupLocation: stopName,
+        meta: {
+          boardingStopId: selectedStop?.id,
+          boardingStopName: stopName,
+          boardingStopTime: stopTime,
+          boardingStopCoords: selectedStop?.coords,
+        },
+      });
+    },
+    [addItem]
+  );
+
+  const addAccommodationToCart = useCallback(
+    (
+      site: GabonActivitySite,
+      options: {
+        checkInDate: string;
+        checkOutDate: string;
+        nights: number;
+        rooms?: number;
+        guestsCount?: number;
+        linkedShuttleId?: string;
+      }
+    ) => {
+      const nights = Math.max(1, Math.min(30, Math.round(options.nights || 1)));
+      const rooms = Math.max(1, Math.min(10, Math.round(options.rooms || 1)));
+      const nightPrice = Math.max(0, Number(site.pricePerNightXaf || 25000));
+      addItem({
+        cartItemId: `cart-acc-${site.id}-${options.checkInDate}-${options.checkOutDate}-${Date.now()}`,
+        kind: 'accommodation',
+        refId: site.id,
+        title: site.name,
+        subtitle: `${options.checkInDate} → ${options.checkOutDate} (${nights} nuit${nights > 1 ? 's' : ''}) · ${site.parkName}`,
+        unitPrice: nightPrice,
+        quantity: rooms,
+        rentalDays: nights,
+        startDate: options.checkInDate,
+        fulfillmentMode: 'IN_PERSON',
+        pickupLocation: site.touristZoneName || site.parkName,
+        meta: {
+          parkName: site.parkName,
+          checkInDate: options.checkInDate,
+          checkOutDate: options.checkOutDate,
+          nights,
+          guestsCount: options.guestsCount || 2,
+          touristZoneName: site.touristZoneName,
+          linkedShuttleId: options.linkedShuttleId,
+          eventDate: `${options.checkInDate} → ${options.checkOutDate} (${nights}n)`,
+        },
       });
     },
     [addItem]
@@ -306,7 +392,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const toggleItemFulfillment = useCallback((cartItemId: string, mode: 'PICKUP' | 'DELIVERY') => {
     setItems((prev) =>
       prev.map((item) =>
-        item.cartItemId === cartItemId && item.kind !== 'activity' && item.kind !== 'shuttle'
+        item.cartItemId === cartItemId &&
+        item.kind !== 'activity' &&
+        item.kind !== 'shuttle' &&
+        item.kind !== 'accommodation'
           ? { ...item, fulfillmentMode: mode }
           : item
       )
@@ -319,6 +408,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const clearCart = useCallback(() => {
     setItems([]);
+    setSelectedPointsTierId(null);
   }, []);
 
   const selectedDeliveryZone = useMemo(() => resolveDeliveryZone(deliveryZoneId), [deliveryZoneId]);
@@ -371,10 +461,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addProductToCart,
     addRentalToCart,
     addShuttleToCart,
+    addAccommodationToCart,
     updateItemQuantity,
     toggleItemFulfillment,
     removeItem,
     clearCart,
+    selectedPointsTierId,
+    setSelectedPointsTierId,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

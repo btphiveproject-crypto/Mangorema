@@ -78,6 +78,8 @@ interface EquipementViewProps {
   onDismissAd?: (adId: string) => void;
   onUpgradeAdFree?: () => void;
   onNavigateTab?: (tab: TabType) => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
 }
 
 const STORE_CATEGORY_IDS: Array<'all' | StoreProductCategory> = [
@@ -134,6 +136,8 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   onDismissAd,
   onUpgradeAdFree,
   onNavigateTab,
+  userEcoPoints = 0,
+  onRedeemAdFreePass,
 }) => {
   const { addProductToCart, addRentalToCart, totalCount, setIsCartOpen } = useCart();
   const { lang, locale, t, tr } = useLanguage();
@@ -325,10 +329,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
         placement="equipement"
         compact
         isFreeTier={isFreeTier}
-        isDismissed={dismissedAdIds.includes('ad-equipement-outdoor')}
+        dismissedAdIds={dismissedAdIds}
         onDismiss={onDismissAd}
         onNavigateTab={onNavigateTab}
         onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints}
+        onRedeemAdFreePass={onRedeemAdFreePass}
       />
 
       {/* Partner Stores Directory Strip */}

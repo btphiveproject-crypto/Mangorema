@@ -48,18 +48,65 @@ import {
   StoreVisitSource,
   ListingLike,
   StoreOffer,
+  ActivityLiveLocation,
+  LiveLocationStatus,
+  LocationRefreshContextType,
+  UserLocationPrivacySettings,
+  FriendLocationShare,
+  CommunityTrail,
+  MapFieldMarker,
+  ShuttleLiveLocation,
+  ShuttleStopOption,
+  BoardingCheckinRecord,
+  BoardingCheckinMethod,
+  RentalConditionInspection,
+  SafetyCheckinSession,
+  ReferralClaimRecord,
 } from './types';
 import type { ProfileSubTab } from './components/views/ProfileView';
 import type { SocialSubTab } from './components/views/SocialView';
 import type { SiteContributionDraftInput } from './components/SiteContributionsSection';
 import type { SubmittedSiteDraftInput } from './components/SubmitSiteSection';
+import type { MapMarkerDraftInput, TrailDraftInput } from './components/MapFieldComposerModal';
 import type { ChatRecipientTarget } from './components/PrivateChatSection';
 import type { SubmitIdentityDraftInput } from './components/ProfileVerificationModal';
+import type {
+  ResolveRentalDepositInput,
+  SaveRentalInspectionPhotoInput,
+} from './components/RentalInspectionPanel';
+import type { StartSafetyCheckinInput } from './components/TrailSafetyCheckinCard';
 import { useLanguage } from './contexts/LanguageContext';
 import { useCart } from './contexts/CartContext';
 import { TRANSLATIONS } from './i18n/translations';
 import { INITIAL_EVENTS, INITIAL_SHUTTLES, INITIAL_INCIDENTS, INITIAL_USER, INITIAL_EXPEDITION_PHOTOS, INITIAL_EXPERTS, INITIAL_RENTALS, INITIAL_EXPEDITION_REVIEWS } from './data/mockData';
 import { ECO_CHALLENGES_CATALOG, computeEcoProgress, getEcoChallengeByEventId } from './data/ecoChallenges';
+import {
+  ACTIVITY_POINT_REWARDS,
+  AD_FREE_PASS_DAYS,
+  AD_FREE_PASS_DURATION_MS,
+  AD_FREE_PASS_POINTS_COST,
+  REFERRAL_INVITEE_BONUS,
+  REFERRAL_SPONSOR_BONUS,
+  buildExplorerReferralCode,
+  computeUpdatedEcoPoints,
+  formatActivityPointsLabel,
+  getCommunityPostPoints,
+  getContributionPoints,
+  getCurrentMonthKey,
+  getEventActivityPoints,
+  getMapMarkerPoints,
+  getMarketplaceOrderActivityPoints,
+  getSiteSubmissionPoints,
+  getTrailActivityPoints,
+  isAdFreeUnlocked,
+  normalizeReferralCodeInput,
+} from './data/activityPoints';
+import {
+  computeTotemProgression,
+  loadLastSeenTotemStage,
+  saveLastSeenTotemStage,
+  shouldTriggerTotemLevelUp,
+} from './data/totemAnimals';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
 import { HomeView } from './components/views/HomeView';
@@ -154,7 +201,35 @@ const StoreModerationModal = React.lazy(() =>
 const GlobalSearchModal = React.lazy(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
-import { WifiOff, CheckCircle2, BellRing, X, ArrowRight } from 'lucide-react';
+const SuperadminLiveTrackingModal = React.lazy(() =>
+  import('./components/SuperadminLiveTrackingModal').then((m) => ({
+    default: m.SuperadminLiveTrackingModal,
+  }))
+);
+const MapPrivacySettingsModal = React.lazy(() =>
+  import('./components/MapPrivacySettingsModal').then((m) => ({
+    default: m.MapPrivacySettingsModal,
+  }))
+);
+const TotemLevelUpModal = React.lazy(() =>
+  import('./components/TotemLevelUpModal').then((m) => ({
+    default: m.TotemLevelUpModal,
+  }))
+);
+import {
+  WifiOff,
+  CheckCircle2,
+  BellRing,
+  X,
+  ArrowRight,
+  Radio,
+  Pause,
+  Play,
+  AlertTriangle,
+  Square,
+} from 'lucide-react';
+import { useLiveActivityTracking } from './hooks/useLiveActivityTracking';
+import { SUPERADMIN_EMAIL, sortActivityLiveLocations } from './utils/liveLocation';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   getStoredNotifications,
@@ -207,11 +282,13 @@ import {
   deleteTrustedContactFromFirestore,
   subscribeTrustedContacts,
   publishCommunityActivity,
+  uploadCommunityActivityPhoto,
   deleteCommunityActivity,
   subscribeCommunityActivities,
   sendCommunityChatMessage,
   deleteCommunityChatMessage,
   subscribeCommunityChatMessages,
+  updateFollowedFriendUidsInFirestore,
   clearGoogleAccessToken,
   saveMarketplaceOrderToFirestore,
   updateMarketplaceOrderStatusInFirestore,
@@ -263,9 +340,60 @@ import {
   updateStoreOfferStatusInFirestore,
   subscribeStoreOffersForOwner,
   subscribeMyReceivedStoreOffers,
+  adminUpdateActivityLiveLocationStatus,
+  deleteActivityLiveLocation,
+  subscribeAllActivityLiveLocations,
+  saveUserLocationPrivacyToFirestore,
+  subscribeUserLocationPrivacy,
+  syncFriendLocationVisibilityOnly,
+  upsertFriendLocationShare,
+  subscribeVisibleFriendLocations,
+  uploadMapFieldMarkerPhoto,
+  saveCommunityTrailToFirestore,
+  deleteCommunityTrailFromFirestore,
+  subscribeCommunityTrails,
+  saveMapFieldMarkerToFirestore,
+  deleteMapFieldMarkerFromFirestore,
+  subscribeMapFieldMarkers,
+  upsertShuttleScheduleInFirestore,
+  deleteShuttleScheduleInFirestore,
+  incrementShuttleBookedSeatsInFirestore,
+  subscribeShuttleSchedules,
+  upsertShuttleLiveLocationInFirestore,
+  stopShuttleLiveLocationInFirestore,
+  subscribeShuttleLiveLocations,
+  markBookingUsedInFirestore,
+  saveBoardingCheckinToFirestore,
+  subscribeBoardingCheckins,
+  uploadRentalInspectionPhoto,
+  upsertRentalInspectionInFirestore,
+  subscribeRenterRentalInspections,
+  subscribeOwnerRentalInspections,
+  upsertSafetyCheckinInFirestore,
+  subscribeUserSafetyCheckins,
+  createReferralClaimInFirestore,
+  markReferralClaimRewardedInFirestore,
+  subscribeMyReferralClaim,
+  subscribeSponsorReferralClaims,
 } from './firebase';
+import {
+  extractRefFromQrInput,
+  isRefCheckedIn,
+  normalizeCheckinDocId,
+} from './utils/qrCheckin';
+import {
+  buildRentalInspectionId,
+  mergeRentalInspections,
+} from './utils/rentalInspections';
+import {
+  buildOverdueAlertPayload,
+  computeDeadlineTimestamp,
+  formatDeadlineClockLabel,
+  isSafetySessionOverdue,
+} from './utils/safetyCheckin';
 import { getGuestOrderControlToken } from './utils/guestOrderTokens';
 import {
+  calculateTrailDistanceKm,
   getStoredActivityLocationsEnabled,
   saveStoredActivityLocationsEnabled,
   getStoredUserGpsCoords,
@@ -274,10 +402,28 @@ import {
   isValidCoords,
 } from './utils/activityLocation';
 import {
+  FOLLOWED_FRIENDS_UPDATED_EVENT,
+  isGhostModeCurrentlyActive,
+  loadFollowedFriendUids,
+  loadStoredLocationPrivacy,
+  mergeFollowedFriendUids,
+  resolveEffectiveGhostSettings,
+  saveFollowedFriendUids,
+  saveStoredLocationPrivacy,
+} from './utils/locationPrivacy';
+import {
+  blobToCompressedDataUrl,
+  dataUrlToBlob,
   enqueueOfflineAction,
   getOfflineQueue,
+  loadOfflinePassesCache,
   removeOfflineQueueItem,
+  saveOfflinePassesCache,
 } from './utils/offlineSyncQueue';
+import {
+  computeShuttleSegmentPrice,
+  resolveShuttleStopOption,
+} from './utils/shuttleFilters';
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -347,18 +493,23 @@ export default function App() {
 
   const [events] = useState<ExpeditionEvent[]>(INITIAL_EVENTS);
   const [shuttles, setShuttles] = useState<ShuttleService[]>(INITIAL_SHUTTLES);
+  const [shuttleLiveLocations, setShuttleLiveLocations] = useState<ShuttleLiveLocation[]>([]);
+  const [activeDriverTrackingShuttleId, setActiveDriverTrackingShuttleId] = useState<string | null>(null);
+  const driverGpsWatchIdRef = React.useRef<number | null>(null);
   const [incidents, setIncidents] = useState<SafetyIncident[]>(INITIAL_INCIDENTS);
   const [user, setUser] = useState<UserProfile>(() => ({
     ...INITIAL_USER,
     accountType: selectedAccountTypeRef.current,
   }));
+  const userRef = React.useRef(user);
+  userRef.current = user;
   const [bookings, setBookings] = useState<Booking[]>([
     {
       id: 'bk-default-1',
       refNumber: 'MANG-AIRTEL-782194',
       eventId: 'evt-1',
       eventTitle: 'Bivouac & Canopée Mondah',
-      eventDate: 'Samedi 14 Nov 2026',
+      eventDate: 'Samedi 12 Déc 2026',
       location: 'Parc Nat. Mondah',
       shuttleIncluded: true,
       shuttleDetail: 'Navette Charbonnages 06h30',
@@ -367,7 +518,7 @@ export default function App() {
       totalAmount: 22500,
       paymentMethod: 'AIRTEL',
       payerPhone: '+241 74 12 34 56',
-      timestamp: '07 Nov 2026, 14:32',
+      timestamp: '06 Déc 2026, 14:32',
       status: 'CONFIRMED',
       qrCodeSeed: 'MANGOREMA-PASS:MANG-AIRTEL-782194:22500:GABON',
     },
@@ -383,6 +534,8 @@ export default function App() {
   const [communityChatMessages, setCommunityChatMessages] = useState<CommunityChatMessage[]>([]);
   const [siteContributions, setSiteContributions] = useState<SiteContribution[]>([]);
   const [submittedSites, setSubmittedSites] = useState<SubmittedSite[]>([]);
+  const [communityTrails, setCommunityTrails] = useState<CommunityTrail[]>([]);
+  const [mapFieldMarkers, setMapFieldMarkers] = useState<MapFieldMarker[]>([]);
   const [publicProfiles, setPublicProfiles] = useState<PublicExplorerProfile[]>([]);
   const [directChats, setDirectChats] = useState<DirectChat[]>([]);
   const [profileSubTab, setProfileSubTab] = useState<ProfileSubTab>('apercu');
@@ -406,6 +559,10 @@ export default function App() {
   const [allIdentityVerifications, setAllIdentityVerifications] = useState<IdentityVerification[]>([]);
   const [isVerificationModalOpen, setIsVerificationModalOpen] = useState(false);
   const [isStoreModerationModalOpen, setIsStoreModerationModalOpen] = useState(false);
+  const [isSuperadminLiveModalOpen, setIsSuperadminLiveModalOpen] = useState(false);
+  const [liveLocationsFirestore, setLiveLocationsFirestore] = useState<ActivityLiveLocation[]>([]);
+  const [liveLocationsWsMap, setLiveLocationsWsMap] = useState<Record<string, ActivityLiveLocation>>({});
+  const [liveWsConnected, setLiveWsConnected] = useState(false);
   const [marketplaceOrders, setMarketplaceOrders] = useState<MarketplaceOrder[]>([]);
   const [vendorListings, setVendorListings] = useState<VendorListing[]>([]);
   const [liveStockMap, setLiveStockMap] = useState<Record<string, number>>({});
@@ -417,6 +574,37 @@ export default function App() {
   const [myReceivedStoreOffers, setMyReceivedStoreOffers] = useState<StoreOffer[]>([]);
   const storeVisitThrottleRef = React.useRef<Map<string, number>>(new Map());
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => getOfflineQueue().length);
+  const [boardingCheckins, setBoardingCheckins] = useState<BoardingCheckinRecord[]>(() => {
+    return getOfflineQueue()
+      .filter((q) => q.kind === 'QR_BOARDING_CHECKIN')
+      .map((q) => ({
+        id: normalizeCheckinDocId(q.payload.refNumber),
+        refNumber: q.payload.refNumber,
+        shuttleId: q.payload.shuttleId,
+        eventTitle: q.payload.eventTitle,
+        passengerLabel: q.payload.passengerLabel,
+        validatedByUid: 'local',
+        validatedByName: 'Équipe Pro (hors-ligne)',
+        method: 'OFFLINE_SYNC' as BoardingCheckinMethod,
+        validatedAtLabel: q.payload.validatedAtLabel,
+        createdAtMs: q.createdAtMs,
+      }));
+  });
+  const [renterRentalInspections, setRenterRentalInspections] = useState<RentalConditionInspection[]>([]);
+  const [ownerRentalInspections, setOwnerRentalInspections] = useState<RentalConditionInspection[]>([]);
+  const rentalInspections = useMemo(
+    () => mergeRentalInspections(renterRentalInspections, ownerRentalInspections),
+    [renterRentalInspections, ownerRentalInspections]
+  );
+  const [safetyCheckins, setSafetyCheckins] = useState<SafetyCheckinSession[]>([]);
+  const activeSafetyCheckin = useMemo(
+    () =>
+      safetyCheckins.find((s) => s.status === 'ACTIVE' || s.status === 'OVERDUE_ALERTED') || null,
+    [safetyCheckins]
+  );
+  const [myReferralClaim, setMyReferralClaim] = useState<ReferralClaimRecord | null>(null);
+  const [sponsorReferralClaims, setSponsorReferralClaims] = useState<ReferralClaimRecord[]>([]);
+  const overdueProcessingRef = React.useRef<Set<string>>(new Set());
   const [proProfiles, setProProfiles] = useState<ProfessionalProfile[]>(() => {
     try {
       const raw = localStorage.getItem('mangorema_preview_pro_profile_v1');
@@ -461,6 +649,27 @@ export default function App() {
   );
   const [isLocatingUser, setIsLocatingUser] = useState(false);
   const [focusedMapEventId, setFocusedMapEventId] = useState<string | null>(null);
+  const [isMapPrivacyModalOpen, setIsMapPrivacyModalOpen] = useState(false);
+  const [followedFriendUids, setFollowedFriendUids] = useState<string[]>(() =>
+    loadFollowedFriendUids(null)
+  );
+  const [locationPrivacy, setLocationPrivacy] = useState<UserLocationPrivacySettings>(() =>
+    loadStoredLocationPrivacy(null)
+  );
+  const [visibleFriendLocations, setVisibleFriendLocations] = useState<FriendLocationShare[]>([]);
+  const [isRefreshingFriendPosition, setIsRefreshingFriendPosition] = useState(false);
+  const [lastOwnFriendLocation, setLastOwnFriendLocation] = useState<{
+    lat: number;
+    lng: number;
+    lastContextType: LocationRefreshContextType;
+    lastContextTitle?: string;
+    updatedAtLabel: string;
+  } | null>(null);
+  const locationPrivacyRef = React.useRef(locationPrivacy);
+  locationPrivacyRef.current = locationPrivacy;
+  const followedFriendUidsRef = React.useRef(followedFriendUids);
+  followedFriendUidsRef.current = followedFriendUids;
+  const lastFriendGpsRefreshRef = React.useRef<{ key: string; at: number } | null>(null);
   const [favoriteEventIds, setFavoriteEventIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('mangorema_favorite_events_v1');
@@ -533,6 +742,88 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
   const [googleAuthIssue, setGoogleAuthIssue] = useState<GoogleAuthIssueInfo | null>(null);
+  const lastPublicTotemSyncSigRef = React.useRef<string>('');
+
+  const ownContributionsCount = useMemo(
+    () =>
+      firebaseUser?.uid
+        ? siteContributions.filter((c) => c.userId === firebaseUser.uid).length
+        : 0,
+    [firebaseUser?.uid, siteContributions]
+  );
+
+  const currentTotemProgression = useMemo(
+    () =>
+      computeTotemProgression({
+        user,
+        bookingsCount: bookings.length,
+        ecoChallengesCount: ecoChallenges.length,
+        ecoLogsCount: ecoLogs.length,
+        contributionsCount: ownContributionsCount,
+      }),
+    [user, bookings.length, ecoChallenges.length, ecoLogs.length, ownContributionsCount]
+  );
+
+  const [totemLevelUpModalState, setTotemLevelUpModalState] = useState<{
+    isOpen: boolean;
+    previousStage: 1 | 2 | 3 | 4 | 5;
+  }>({ isOpen: false, previousStage: 1 });
+  const totemLevelHydratedRef = React.useRef<{ uid: string; readyAtMs: number } | null>(null);
+  const lastObservedTotemStageRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    const uidKey = firebaseUser?.uid || 'guest';
+    const currentStage = currentTotemProgression.stageInfo.stage;
+
+    if (!totemLevelHydratedRef.current || totemLevelHydratedRef.current.uid !== uidKey) {
+      const storedStage = loadLastSeenTotemStage(firebaseUser?.uid || null);
+      lastObservedTotemStageRef.current = storedStage ?? currentStage;
+      totemLevelHydratedRef.current = { uid: uidKey, readyAtMs: Date.now() + 1800 };
+      saveLastSeenTotemStage(firebaseUser?.uid || null, currentStage);
+      return;
+    }
+
+    const prevStage = lastObservedTotemStageRef.current;
+    if (
+      Date.now() >= totemLevelHydratedRef.current.readyAtMs &&
+      shouldTriggerTotemLevelUp(prevStage, currentStage)
+    ) {
+      const safePrev =
+        prevStage && prevStage >= 1 && prevStage <= 5 ? (prevStage as 1 | 2 | 3 | 4 | 5) : 1;
+      setTotemLevelUpModalState({
+        isOpen: true,
+        previousStage: safePrev,
+      });
+    }
+    lastObservedTotemStageRef.current = currentStage;
+    saveLastSeenTotemStage(firebaseUser?.uid || null, currentStage);
+  }, [firebaseUser?.uid, currentTotemProgression.stageInfo.stage]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    const sig = [
+      firebaseUser.uid,
+      user.totemAnimal || 'panthere_gabon',
+      user.totemNickname || '',
+      currentTotemProgression.stageInfo.stage,
+      user.avatar || firebaseUser.photoURL || '',
+      user.ecoPoints ?? 0,
+    ].join('|');
+    if (lastPublicTotemSyncSigRef.current === sig) return;
+    lastPublicTotemSyncSigRef.current = sig;
+    void syncPublicExplorerProfile(
+      firebaseUser.uid,
+      user,
+      ownContributionsCount,
+      currentTotemProgression.stageInfo.stage
+    ).catch(() => undefined);
+  }, [
+    firebaseUser,
+    authReady,
+    user,
+    ownContributionsCount,
+    currentTotemProgression.stageInfo.stage,
+  ]);
 
   useEffect(() => {
     void consumeGoogleRedirectResult().then(({ user: redirectedUser, error }) => {
@@ -656,11 +947,31 @@ export default function App() {
             }
           }
 
+          const localFollowed = loadFollowedFriendUids(fbUser.uid);
+          const mergedFollowed = mergeFollowedFriendUids(
+            syncedProfile.followedFriendUids,
+            localFollowed,
+            fbUser.uid
+          );
+          const syncedProfileWithFollows: UserProfile = {
+            ...syncedProfile,
+            followedFriendUids: mergedFollowed,
+          };
+          setFollowedFriendUids(mergedFollowed);
+          saveFollowedFriendUids(fbUser.uid, mergedFollowed);
+          const cloudOnly = syncedProfile.followedFriendUids || [];
+          if (
+            mergedFollowed.length !== cloudOnly.length ||
+            mergedFollowed.some((id, idx) => cloudOnly[idx] !== id)
+          ) {
+            void updateFollowedFriendUidsInFirestore(fbUser.uid, mergedFollowed).catch(() => undefined);
+          }
+
           if (pendingDraft) {
             pendingIdentificationDraftRef.current = null;
-            await applyIdentificationDraft(pendingDraft, fbUser, syncedProfile);
+            await applyIdentificationDraft(pendingDraft, fbUser, syncedProfileWithFollows);
           } else {
-            setUser(syncedProfile);
+            setUser(syncedProfileWithFollows);
           }
 
           unsubBookings = subscribeUserBookings(
@@ -692,7 +1003,7 @@ export default function App() {
               const progress = computeEcoProgress(cloudChallenges);
               setUser((prev) => ({
                 ...prev,
-                ecoPoints: progress.ecoPoints,
+                ecoPoints: Math.max(prev.ecoPoints ?? 0, progress.ecoPoints),
                 zeroWasteExpeditionsCount: progress.zeroWasteExpeditionsCount,
                 unlockedBadgeIds: progress.unlockedBadgeIds,
               }));
@@ -961,6 +1272,7 @@ export default function App() {
       setCommunityChatMessages([]);
       setMarketplaceOrders([]);
       setVendorListings([]);
+      setBoardingCheckins([]);
       setVendorOrders([]);
       setPublicProfiles([]);
       setSiteContributions([]);
@@ -969,6 +1281,10 @@ export default function App() {
       setMyIdentityVerification(null);
       setAllIdentityVerifications([]);
       setInitialChatRecipient(null);
+      setVisibleFriendLocations([]);
+      setLastOwnFriendLocation(null);
+      setLocationPrivacy(loadStoredLocationPrivacy(null));
+      setFollowedFriendUids(loadFollowedFriendUids(null));
       showToast(
         tr('Déconnecté', 'Signed Out', 'تم تسجيل الخروج'),
         tr(
@@ -993,12 +1309,39 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const awardActivityPoints = (delta: number): number => {
+    const safeDelta = Math.round(delta);
+    if (!Number.isFinite(safeDelta) || safeDelta === 0) return userRef.current.ecoPoints ?? 0;
+    const nextPoints = computeUpdatedEcoPoints(userRef.current.ecoPoints ?? 0, safeDelta);
+    const monthKey = getCurrentMonthKey();
+    const isSameMonth = userRef.current.monthlyKey === monthKey;
+    const prevMonthlyPts = isSameMonth ? Math.max(0, Math.round(userRef.current.monthlyEcoPoints ?? 0)) : 0;
+    const prevMonthlyCount = isSameMonth ? Math.max(0, Math.floor(userRef.current.monthlyContributionsCount ?? 0)) : 0;
+    const updatedProfile: UserProfile = {
+      ...userRef.current,
+      ecoPoints: nextPoints,
+      monthlyKey: monthKey,
+      monthlyEcoPoints: safeDelta > 0 ? prevMonthlyPts + safeDelta : prevMonthlyPts,
+      monthlyContributionsCount: safeDelta > 0 ? prevMonthlyCount + 1 : prevMonthlyCount,
+    };
+    userRef.current = updatedProfile;
+    setUser(updatedProfile);
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      void updateUserProfileFields(firebaseUser.uid, updatedProfile).catch((err) =>
+        console.error('Erreur mise à jour points activité Firestore:', err)
+      );
+    }
+    return nextPoints;
+  };
+
   const handlePublishCommunityActivity = async (payload: {
     parkName: string;
     activityType: CommunityActivityType;
     title: string;
     description: string;
     photoUrl?: string;
+    photoBlob?: Blob | null;
+    onUploadProgress?: (pct: number) => void;
     distanceKm?: number;
     elevationM?: number;
   }) => {
@@ -1019,31 +1362,51 @@ export default function App() {
       minute: '2-digit',
     });
 
+    let resolvedPhotoUrl = payload.photoUrl;
+    let resolvedStoragePath: string | undefined;
+    if (payload.photoBlob) {
+      const uploaded = await uploadCommunityActivityPhoto(
+        firebaseUser.uid,
+        activityId,
+        payload.photoBlob,
+        payload.onUploadProgress
+      );
+      resolvedPhotoUrl = uploaded.downloadUrl;
+      resolvedStoragePath = uploaded.storagePath;
+    }
+
     await publishCommunityActivity(firebaseUser.uid, {
       id: activityId,
-      authorName: firebaseUser.displayName || user.name,
-      authorAvatar: firebaseUser.photoURL || user.avatar,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
       parkName: payload.parkName,
       activityType: payload.activityType,
       title: payload.title,
       description: payload.description,
-      photoUrl: payload.photoUrl,
+      photoUrl: resolvedPhotoUrl,
+      storagePath: resolvedStoragePath,
       distanceKm: payload.distanceKm,
       elevationM: payload.elevationM,
       createdAtLabel,
     });
+    const pts = getCommunityPostPoints(Boolean(resolvedPhotoUrl));
+    awardActivityPoints(pts);
     showToast(
-      tr('Activité Publiée !', 'Activity Published!', 'تم نشر النشاط!'),
       tr(
-        'Votre sortie est désormais visible et ouverte aux commentaires.',
-        'Your outing is now live and open for comments.',
-        'أصبحت رحلتك مرئية الآن ومفتوحة للتعليقات.'
+        `Activité Publiée ! (${formatActivityPointsLabel(pts, lang)})`,
+        `Activity Published! (${formatActivityPointsLabel(pts, lang)})`,
+        `تم نشر النشاط! (${formatActivityPointsLabel(pts, lang)})`
+      ),
+      tr(
+        'Votre sortie est visible sur le fil et vos points ont été ajoutés.',
+        'Your outing is live on the feed and your points have been added.',
+        'أصبحت رحلتك مرئية الآن وتمت إضافة نقاطك.'
       )
     );
   };
 
-  const handleDeleteCommunityActivity = async (activityId: string) => {
-    await deleteCommunityActivity(activityId);
+  const handleDeleteCommunityActivity = async (activityId: string, storagePath?: string) => {
+    await deleteCommunityActivity(activityId, storagePath);
     showToast(
       tr('Activité Supprimée', 'Activity Deleted', 'تم حذف النشاط'),
       tr(
@@ -1077,8 +1440,8 @@ export default function App() {
       id: messageId,
       roomId: payload.roomId,
       userId: firebaseUser.uid,
-      authorName: firebaseUser.displayName || user.name,
-      authorAvatar: firebaseUser.photoURL || user.avatar,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
       text: payload.text,
       createdAtLabel,
       createdAtMs: Date.now(),
@@ -1117,20 +1480,26 @@ export default function App() {
     await saveExpeditionReviewToFirestore(firebaseUser.uid, {
       id: reviewId,
       eventId: payload.eventId,
-      authorName: firebaseUser.displayName || user.name,
-      authorAvatar: firebaseUser.photoURL || user.avatar,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
       rating: payload.rating,
       comment: payload.comment,
       photoUrl: payload.photoUrl,
       createdAtLabel,
     });
 
+    const reviewPts = ACTIVITY_POINT_REWARDS.EXPEDITION_REVIEW;
+    awardActivityPoints(reviewPts);
     showToast(
-      tr('Avis Publié !', 'Review Published!', 'تم نشر التقييم!'),
       tr(
-        'Votre note et votre commentaire ont été synchronisés avec Firestore.',
-        'Your rating and review have been saved.',
-        'تمت مزامنة تقييمك وتعليقك بنجاح.'
+        `Avis Publié ! (${formatActivityPointsLabel(reviewPts, lang)})`,
+        `Review Published! (${formatActivityPointsLabel(reviewPts, lang)})`,
+        `تم نشر التقييم! (${formatActivityPointsLabel(reviewPts, lang)})`
+      ),
+      tr(
+        'Votre note, commentaire et points ont été synchronisés avec Firestore.',
+        'Your rating, review, and points have been saved.',
+        'تمت مزامنة تقييمك ونقاطك بنجاح.'
       )
     );
   };
@@ -1187,17 +1556,28 @@ export default function App() {
       completedAtLabel,
     };
 
+    const existingMatch = ecoChallenges.find((c) => c.id === newCompletion.id);
     const nextList = [
       newCompletion,
       ...ecoChallenges.filter((c) => c.id !== newCompletion.id),
     ];
-
-    await saveEcoChallengeAndSyncProfile(firebaseUser.uid, newCompletion, nextList);
     const progress = computeEcoProgress(nextList);
+    const deltaPts = existingMatch ? 0 : newCompletion.ecoPoints;
+    const nextTotalPoints = Math.max(
+      progress.ecoPoints,
+      computeUpdatedEcoPoints(userRef.current.ecoPoints ?? 0, deltaPts)
+    );
+
+    await saveEcoChallengeAndSyncProfile(
+      firebaseUser.uid,
+      newCompletion,
+      nextList,
+      nextTotalPoints
+    );
     setEcoChallenges(nextList);
     setUser((prev) => ({
       ...prev,
-      ecoPoints: progress.ecoPoints,
+      ecoPoints: nextTotalPoints,
       zeroWasteExpeditionsCount: progress.zeroWasteExpeditionsCount,
       unlockedBadgeIds: progress.unlockedBadgeIds,
     }));
@@ -1210,14 +1590,14 @@ export default function App() {
       ),
       payload.proofPhotoUrl
         ? tr(
-            `+${payload.challenge.ecoPoints} pts éco + preuve photo synchronisés sur Firebase.`,
-            `+${payload.challenge.ecoPoints} eco pts + photo proof synced to Firebase.`,
-            `+${payload.challenge.ecoPoints} نقطة بيئية + إثبات الصورة تمت مزامنتها.`
+            `+${payload.challenge.ecoPoints} pts + preuve photo synchronisés sur Firebase.`,
+            `+${payload.challenge.ecoPoints} pts + photo proof synced to Firebase.`,
+            `+${payload.challenge.ecoPoints} نقطة + إثبات الصورة تمت مزامنتها.`
           )
         : tr(
-            `+${payload.challenge.ecoPoints} pts éco synchronisés avec votre profil Firebase.`,
-            `+${payload.challenge.ecoPoints} eco pts synced with your Firebase profile.`,
-            `+${payload.challenge.ecoPoints} نقطة بيئية تمت مزامنتها مع ملفك.`
+            `+${payload.challenge.ecoPoints} pts synchronisés avec votre profil Firebase.`,
+            `+${payload.challenge.ecoPoints} pts synced with your Firebase profile.`,
+            `+${payload.challenge.ecoPoints} نقطة تمت مزامنتها مع ملفك.`
           )
     );
   };
@@ -1235,17 +1615,22 @@ export default function App() {
 
     const target = ecoChallenges.find((c) => c.id === challengeId);
     const remaining = ecoChallenges.filter((c) => c.id !== challengeId);
+    const progress = computeEcoProgress(remaining);
+    const nextTotalPoints = Math.max(
+      progress.ecoPoints,
+      computeUpdatedEcoPoints(userRef.current.ecoPoints ?? 0, -(target?.ecoPoints ?? 0))
+    );
     await deleteEcoChallengeAndSyncProfile(
       firebaseUser.uid,
       challengeId,
       remaining,
-      target?.proofStoragePath
+      target?.proofStoragePath,
+      nextTotalPoints
     );
-    const progress = computeEcoProgress(remaining);
     setEcoChallenges(remaining);
     setUser((prev) => ({
       ...prev,
-      ecoPoints: progress.ecoPoints,
+      ecoPoints: nextTotalPoints,
       zeroWasteExpeditionsCount: progress.zeroWasteExpeditionsCount,
       unlockedBadgeIds: progress.unlockedBadgeIds,
     }));
@@ -1309,8 +1694,14 @@ export default function App() {
       ...entry,
       id: logId,
     });
+    const logPts = ACTIVITY_POINT_REWARDS.ECO_LOG;
+    awardActivityPoints(logPts);
     showToast(
-      tr('Observation Enregistrée', 'Observation Saved', 'تم حفظ الملاحظة'),
+      tr(
+        `Observation Enregistrée (${formatActivityPointsLabel(logPts, lang)})`,
+        `Observation Saved (${formatActivityPointsLabel(logPts, lang)})`,
+        `تم حفظ الملاحظة (${formatActivityPointsLabel(logPts, lang)})`
+      ),
       tr(
         `"${entry.speciesName}" ajoutée à votre Carnet Éco-Log.`,
         `"${entry.speciesName}" added to your Eco-Logbook.`,
@@ -1488,10 +1879,77 @@ export default function App() {
   }, [firebaseUser, authReady, activeTab, isCommunityModalOpen]);
 
   useEffect(() => {
+    const uid = firebaseUser?.uid || null;
+    setLocationPrivacy(loadStoredLocationPrivacy(uid));
+    setFollowedFriendUids(loadFollowedFriendUids(uid));
+
+    const handleFollowedSync = () => {
+      setFollowedFriendUids(loadFollowedFriendUids(uid));
+    };
+    window.addEventListener(FOLLOWED_FRIENDS_UPDATED_EVENT, handleFollowedSync);
+
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      setVisibleFriendLocations([]);
+      return () => {
+        window.removeEventListener(FOLLOWED_FRIENDS_UPDATED_EVENT, handleFollowedSync);
+      };
+    }
+
+    const unsubPrivacy = subscribeUserLocationPrivacy(
+      firebaseUser.uid,
+      (cloudPrivacy) => {
+        if (cloudPrivacy) {
+          setLocationPrivacy(cloudPrivacy);
+          saveStoredLocationPrivacy(firebaseUser.uid, cloudPrivacy);
+        }
+      },
+      (err) => console.error('Firestore location privacy sync error:', err)
+    );
+
+    const unsubFriendsLoc = subscribeVisibleFriendLocations(
+      firebaseUser.uid,
+      (locations) => setVisibleFriendLocations(locations),
+      (err) => console.error('Firestore friend locations sync error:', err)
+    );
+
+    return () => {
+      window.removeEventListener(FOLLOWED_FRIENDS_UPDATED_EVENT, handleFollowedSync);
+      unsubPrivacy();
+      unsubFriendsLoc();
+    };
+  }, [firebaseUser, authReady]);
+
+  useEffect(() => {
+    const checkGhostExpiry = () => {
+      const current = locationPrivacyRef.current;
+      const resolved = resolveEffectiveGhostSettings(current);
+      if (current.ghostMode && !resolved.ghostMode) {
+        setLocationPrivacy(resolved);
+        saveStoredLocationPrivacy(firebaseUser?.uid || null, resolved);
+        if (firebaseUser && firebaseUser.emailVerified && authReady) {
+          void saveUserLocationPrivacyToFirestore(firebaseUser.uid, resolved).catch(() => undefined);
+          void syncFriendLocationVisibilityOnly(firebaseUser.uid, {
+            settings: resolved,
+            allFriendUids: followedFriendUidsRef.current,
+            userName: user.name || firebaseUser.displayName || 'Explorateur',
+            userAvatar: user.avatar || firebaseUser.photoURL || undefined,
+          }).catch(() => undefined);
+        }
+      }
+    };
+
+    checkGhostExpiry();
+    const timer = setInterval(checkGhostExpiry, 30_000);
+    return () => clearInterval(timer);
+  }, [firebaseUser, authReady, user.name, user.avatar]);
+
+  useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
     const needsDirectory =
       activeTab === 'social' ||
+      activeTab === 'explorer' ||
       activeTab === 'profil' ||
+      isMapPrivacyModalOpen ||
       workspaceMode === 'store' ||
       workspaceMode === 'professional';
     if (!needsDirectory) return;
@@ -1500,7 +1958,7 @@ export default function App() {
       (err) => console.error('Firestore public profiles sync error:', err)
     );
     return () => unsub();
-  }, [firebaseUser, authReady, activeTab, workspaceMode]);
+  }, [firebaseUser, authReady, activeTab, workspaceMode, isMapPrivacyModalOpen]);
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
@@ -1516,6 +1974,329 @@ export default function App() {
     );
     return () => unsub();
   }, [firebaseUser, authReady, activeTab]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'explorer' && activeTab !== 'safety') return;
+    const unsubTrails = subscribeCommunityTrails(
+      (cloudTrails) => setCommunityTrails(cloudTrails),
+      (err) => console.error('Firestore community trails sync error:', err)
+    );
+    const unsubMarkers = subscribeMapFieldMarkers(
+      (cloudMarkers) => setMapFieldMarkers(cloudMarkers),
+      (err) => console.error('Firestore map field markers sync error:', err)
+    );
+    return () => {
+      unsubTrails();
+      unsubMarkers();
+    };
+  }, [firebaseUser, authReady, activeTab]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    const unsubShuttles = subscribeShuttleSchedules(
+      (cloudShuttles) => {
+        setShuttles((prev) => {
+          const fsMap = new Map(cloudShuttles.map((s) => [s.id, s]));
+          const mergedInitial = INITIAL_SHUTTLES.map((base) => {
+            const remote = fsMap.get(base.id);
+            if (remote) return remote;
+            const existingLocal = prev.find((p) => p.id === base.id);
+            return existingLocal || base;
+          });
+          const customRemote = cloudShuttles.filter(
+            (s) => !INITIAL_SHUTTLES.some((b) => b.id === s.id)
+          );
+          return [...customRemote, ...mergedInitial];
+        });
+
+        void getCurrentIdToken().then((idToken) => {
+          if (!idToken) return;
+          cloudShuttles.forEach((s) => {
+            if (
+              s.partnerOwnerId === firebaseUser.uid ||
+              firebaseUser.email === SUPERADMIN_EMAIL
+            ) {
+              void fetch('/api/shuttles/register', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({
+                  id: s.id,
+                  title: `Navette ${s.type} -> ${s.destination}`,
+                  ownerName: s.partnerName || s.driverName,
+                  partnerOwnerId: s.partnerOwnerId || firebaseUser.uid,
+                  price: s.price,
+                  totalSeats: s.totalSeats,
+                  pickupStopsDetail: s.pickupStopsDetail || [],
+                }),
+              }).catch(() => {});
+            }
+          });
+        });
+      },
+      (err) => console.error('Firestore shuttle schedules sync error:', err)
+    );
+    const unsubShuttleGps = subscribeShuttleLiveLocations(
+      (locations) => setShuttleLiveLocations(locations),
+      (err) => console.error('Firestore shuttle live locations sync error:', err)
+    );
+    const unsubBoardingCheckins = subscribeBoardingCheckins(
+      (cloudCheckins) => {
+        const offlinePending = getOfflineQueue()
+          .filter((q) => q.kind === 'QR_BOARDING_CHECKIN')
+          .map((q) => ({
+            id: normalizeCheckinDocId(q.payload.refNumber),
+            refNumber: q.payload.refNumber,
+            shuttleId: q.payload.shuttleId,
+            eventTitle: q.payload.eventTitle,
+            passengerLabel: q.payload.passengerLabel,
+            validatedByUid: firebaseUser.uid,
+            validatedByName: userRef.current.name || 'Guide / Transporteur',
+            method: 'OFFLINE_SYNC' as BoardingCheckinMethod,
+            validatedAtLabel: q.payload.validatedAtLabel,
+            createdAtMs: q.createdAtMs,
+          }));
+        const seenIds = new Set(cloudCheckins.map((c) => c.id));
+        const merged = [...offlinePending.filter((o) => !seenIds.has(o.id)), ...cloudCheckins];
+        setBoardingCheckins(merged);
+      },
+      (err) => console.error('Firestore boarding checkins sync error:', err)
+    );
+    const unsubRenterInspections = subscribeRenterRentalInspections(
+      firebaseUser.uid,
+      (list) => setRenterRentalInspections(list),
+      (err) => console.error('Firestore renter inspections sync error:', err)
+    );
+    const unsubOwnerInspections = subscribeOwnerRentalInspections(
+      firebaseUser.uid,
+      (list) => setOwnerRentalInspections(list),
+      (err) => console.error('Firestore owner inspections sync error:', err)
+    );
+    const unsubSafetyCheckins = subscribeUserSafetyCheckins(
+      firebaseUser.uid,
+      (sessions) => setSafetyCheckins(sessions),
+      (err) => console.error('Firestore safety checkins sync error:', err)
+    );
+    const unsubMyReferralClaim = subscribeMyReferralClaim(
+      firebaseUser.uid,
+      (claim) => setMyReferralClaim(claim),
+      (err) => console.error('Firestore my referral claim sync error:', err)
+    );
+    const unsubSponsorReferralClaims = subscribeSponsorReferralClaims(
+      firebaseUser.uid,
+      (claims) => setSponsorReferralClaims(claims),
+      (err) => console.error('Firestore sponsor referral claims sync error:', err)
+    );
+    return () => {
+      unsubShuttles();
+      unsubShuttleGps();
+      unsubBoardingCheckins();
+      unsubRenterInspections();
+      unsubOwnerInspections();
+      unsubSafetyCheckins();
+      unsubMyReferralClaim();
+      unsubSponsorReferralClaims();
+    };
+  }, [firebaseUser, authReady]);
+
+  // Monitor active Trail Safety Check-in deadlines & auto-dispatch GPS alert when overdue
+  useEffect(() => {
+    if (!activeSafetyCheckin || activeSafetyCheckin.status !== 'ACTIVE') return;
+    const checkOverdue = () => {
+      if (!isSafetySessionOverdue(activeSafetyCheckin)) return;
+      if (overdueProcessingRef.current.has(activeSafetyCheckin.id)) return;
+      overdueProcessingRef.current.add(activeSafetyCheckin.id);
+
+      const coords: [number, number] =
+        userGpsCoords && isValidCoords(userGpsCoords)
+          ? userGpsCoords
+          : typeof activeSafetyCheckin.lastLat === 'number' &&
+            typeof activeSafetyCheckin.lastLng === 'number'
+          ? [activeSafetyCheckin.lastLat, activeSafetyCheckin.lastLng]
+          : [0.4162, 9.4673];
+
+      const alertedAtLabel = new Date().toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const updatedSession: SafetyCheckinSession = {
+        ...activeSafetyCheckin,
+        status: 'OVERDUE_ALERTED',
+        lastLat: coords[0],
+        lastLng: coords[1],
+        notifiedContactCount: trustedContacts.length,
+        alertedAtLabel,
+      };
+      setSafetyCheckins((prev) =>
+        prev.map((s) => (s.id === updatedSession.id ? updatedSession : s))
+      );
+
+      if (firebaseUser && firebaseUser.emailVerified && authReady) {
+        void upsertSafetyCheckinInFirestore(firebaseUser.uid, updatedSession).catch((err) =>
+          console.error('Erreur mise à jour alerte check-in Firestore:', err)
+        );
+      }
+
+      const payload = buildOverdueAlertPayload({
+        session: updatedSession,
+        explorerName: user.name || firebaseUser?.displayName || 'Explorateur MANGOREMA',
+        lastCoords: coords,
+      });
+
+      handleAddIncident({
+        title: payload.incidentTitle,
+        description: payload.incidentDescription,
+        type: 'medical',
+        severity: 'high',
+        coords,
+        verifiedByANPN: false,
+      });
+
+      setActiveAlertBanner({
+        title: tr(
+          'Alerte Check-in Sentier Dépassé',
+          'Overdue Trail Check-in Alert',
+          'تنبيه تأخر العودة من المسار'
+        ),
+        body: payload.incidentDescription,
+      });
+      showToast(
+        tr('Alerte sécurité déclenchée', 'Safety Alert Dispatched', 'تم إرسال تنبيه السلامة'),
+        tr(
+          `Dernier point GPS partagé (${trustedContacts.length} proche(s) + Écogardes 1404).`,
+          `Last GPS shared (${trustedContacts.length} contact(s) + Rangers 1404).`,
+          `تمت مشاركة آخر GPS (${trustedContacts.length} جهات + 1404).`
+        )
+      );
+    };
+
+    checkOverdue();
+    const timer = window.setInterval(checkOverdue, 15000);
+    return () => window.clearInterval(timer);
+  }, [activeSafetyCheckin, authReady, firebaseUser, trustedContacts.length, user.name, userGpsCoords]);
+
+  // Auto-reward invitee & sponsor referrals upon first confirmed outing or order
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    const hasConfirmedOuting =
+      bookings.length > 0 ||
+      marketplaceOrders.some((o) => o.paymentStatus === 'CONFIRMED') ||
+      communityTrails.some((tItem) => tItem.userId === firebaseUser.uid);
+
+    if (myReferralClaim && myReferralClaim.status === 'PENDING_FIRST_OUTING' && hasConfirmedOuting) {
+      void markReferralClaimRewardedInFirestore(myReferralClaim.id)
+        .then(() => {
+          awardActivityPoints(REFERRAL_INVITEE_BONUS);
+          showToast(
+            tr('Bonus Parrainage Débloqué !', 'Referral Bonus Unlocked!', 'تم تفعيل مكافأة الإحالة!'),
+            tr(
+              `+${REFERRAL_INVITEE_BONUS} pts offerts suite à votre 1ère sortie confirmée.`,
+              `+${REFERRAL_INVITEE_BONUS} pts awarded for your 1st confirmed outing.`,
+              `تمت إضافة +${REFERRAL_INVITEE_BONUS} نقطة لأول رحلة مؤكدة.`
+            )
+          );
+        })
+        .catch(() => {});
+    }
+
+    if (sponsorReferralClaims.length > 0) {
+      const storageKey = `mangorema_credited_sponsor_claims_${firebaseUser.uid}`;
+      let credited: string[] = [];
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) credited = JSON.parse(raw) as string[];
+      } catch {
+        credited = [];
+      }
+      const creditedSet = new Set(credited);
+      const newlyRewarded = sponsorReferralClaims.filter(
+        (c) => c.status === 'REWARDED' && !creditedSet.has(c.id)
+      );
+      if (newlyRewarded.length > 0) {
+        const totalBonus = newlyRewarded.length * REFERRAL_SPONSOR_BONUS;
+        newlyRewarded.forEach((c) => creditedSet.add(c.id));
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(Array.from(creditedSet)));
+        } catch {
+          // ignore storage quota errors
+        }
+        awardActivityPoints(totalBonus);
+        showToast(
+          tr('Parrainage validé !', 'Referral Rewarded!', 'تمت مكافأة الإحالة!'),
+          tr(
+            `+${totalBonus} pts gagnés grâce à vos filleuls.`,
+            `+${totalBonus} pts earned from your invited explorers.`,
+            `تم كسب +${totalBonus} نقطة من المدعوين.`
+          )
+        );
+      }
+    }
+  }, [
+    authReady,
+    bookings.length,
+    communityTrails,
+    firebaseUser,
+    marketplaceOrders,
+    myReferralClaim,
+    sponsorReferralClaims,
+  ]);
+
+  useEffect(() => {
+    const uidKey = firebaseUser?.uid || 'guest';
+    const snapshot = loadOfflinePassesCache(uidKey);
+    if (!snapshot) return;
+
+    if (snapshot.bookings.length > 0) {
+      setBookings((prev) => {
+        const seen = new Set(prev.map((b) => b.id));
+        const missing = snapshot.bookings.filter((b) => !seen.has(b.id));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
+    }
+    if (snapshot.marketplaceOrders.length > 0) {
+      setMarketplaceOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        const missing = snapshot.marketplaceOrders.filter((o) => !seen.has(o.id));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
+    }
+    if (snapshot.shuttles.length > 0 && !isOnline) {
+      setShuttles((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        const missing = snapshot.shuttles.filter((s) => !seen.has(s.id));
+        return missing.length > 0 ? [...missing, ...prev] : prev;
+      });
+    }
+    if (snapshot.communityTrails.length > 0 && !isOnline) {
+      setCommunityTrails((prev) => {
+        const seen = new Set(prev.map((tItem) => tItem.id));
+        const missing = snapshot.communityTrails.filter((tItem) => !seen.has(tItem.id));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
+    }
+  }, [firebaseUser?.uid, isOnline]);
+
+  useEffect(() => {
+    const uidKey = firebaseUser?.uid || 'guest';
+    saveOfflinePassesCache(uidKey, {
+      bookings,
+      marketplaceOrders,
+      shuttles,
+      communityTrails,
+    });
+  }, [firebaseUser?.uid, bookings, marketplaceOrders, shuttles, communityTrails]);
+
+  useEffect(() => {
+    return () => {
+      if (driverGpsWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(driverGpsWatchIdRef.current);
+        driverGpsWatchIdRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
@@ -1537,14 +2318,21 @@ export default function App() {
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
-    if (activeTab !== 'profil' && !isSOSModalOpen) return;
+    if (
+      activeTab !== 'profil' &&
+      activeTab !== 'safety' &&
+      !isSOSModalOpen &&
+      safetyCheckins.length === 0
+    ) {
+      return;
+    }
     const unsub = subscribeTrustedContacts(
       firebaseUser.uid,
       (cloudContacts) => setTrustedContacts(cloudContacts),
       (err) => console.error('Firestore trusted contacts sync error:', err)
     );
     return () => unsub();
-  }, [firebaseUser, authReady, activeTab, isSOSModalOpen]);
+  }, [firebaseUser, authReady, activeTab, isSOSModalOpen, safetyCheckins.length]);
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
@@ -1624,12 +2412,180 @@ export default function App() {
     return () => unsub();
   }, [firebaseUser, authReady, activeTab, isVerificationModalOpen]);
 
+  const isSuperadmin = Boolean(
+    firebaseUser?.emailVerified && firebaseUser.email === SUPERADMIN_EMAIL
+  );
+
+  // Superadmin-only real-time GPS tracking subscription (Firestore + sub-second WS relay)
+  useEffect(() => {
+    if (!isSuperadmin || !authReady) {
+      setLiveLocationsFirestore([]);
+      setLiveLocationsWsMap({});
+      setLiveWsConnected(false);
+      return;
+    }
+
+    const unsub = subscribeAllActivityLiveLocations(
+      (list) => setLiveLocationsFirestore(list),
+      (err) => console.error('Firestore superadmin live locations sync error:', err)
+    );
+
+    let disposed = false;
+    let ws: WebSocket | null = null;
+
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws/community`);
+
+      ws.onopen = async () => {
+        if (disposed || !ws) return;
+        const token = await getCurrentIdToken();
+        if (!token || disposed || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+          JSON.stringify({
+            type: 'JOIN_TELEMETRY',
+            token,
+            displayName: user.name,
+          })
+        );
+        setLiveWsConnected(true);
+      };
+
+      ws.onmessage = (event) => {
+        if (disposed) return;
+        try {
+          const msg = JSON.parse(event.data) as {
+            type?: string;
+            locations?: ActivityLiveLocation[];
+            location?: ActivityLiveLocation;
+            locationId?: string;
+          };
+          if (msg.type === 'LIVE_LOCATION_SNAPSHOT' && Array.isArray(msg.locations)) {
+            const nextMap: Record<string, ActivityLiveLocation> = {};
+            for (const loc of msg.locations) {
+              if (loc && typeof loc.id === 'string') {
+                nextMap[loc.id] = loc;
+              }
+            }
+            setLiveLocationsWsMap(nextMap);
+          } else if (msg.type === 'LIVE_LOCATION_PING' && msg.location?.id) {
+            const loc = msg.location;
+            setLiveLocationsWsMap((prev) => ({ ...prev, [loc.id]: loc }));
+          } else if (msg.type === 'LIVE_LOCATION_REMOVE' && msg.locationId) {
+            const removedId = msg.locationId;
+            setLiveLocationsWsMap((prev) => {
+              if (!(removedId in prev)) return prev;
+              const copy = { ...prev };
+              delete copy[removedId];
+              return copy;
+            });
+          }
+        } catch {
+          // Ignore malformed telemetry frames
+        }
+      };
+
+      ws.onclose = () => {
+        if (!disposed) setLiveWsConnected(false);
+      };
+      ws.onerror = () => {
+        if (!disposed) setLiveWsConnected(false);
+      };
+    } catch {
+      setLiveWsConnected(false);
+    }
+
+    return () => {
+      disposed = true;
+      unsub();
+      if (ws) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+      setLiveWsConnected(false);
+    };
+  }, [isSuperadmin, authReady, user.name]);
+
+  const mergedSuperadminLiveLocations = useMemo(() => {
+    const byId = new Map<string, ActivityLiveLocation>();
+    for (const item of liveLocationsFirestore) {
+      byId.set(item.id, item);
+    }
+    for (const item of Object.values(liveLocationsWsMap)) {
+      const existing = byId.get(item.id);
+      if (!existing || (item.updatedAtMs || 0) >= (existing.updatedAtMs || 0)) {
+        byId.set(item.id, item);
+      }
+    }
+    return sortActivityLiveLocations(Array.from(byId.values()));
+  }, [liveLocationsFirestore, liveLocationsWsMap]);
+
+  const activeLiveTrackingCount = useMemo(
+    () => mergedSuperadminLiveLocations.filter((l) => l.status !== 'ENDED').length,
+    [mergedSuperadminLiveLocations]
+  );
+
+  const sosLiveTrackingCount = useMemo(
+    () => mergedSuperadminLiveLocations.filter((l) => l.status === 'SOS').length,
+    [mergedSuperadminLiveLocations]
+  );
+
   // Toast feedback
   const [toastMsg, setToastMsg] = useState<{ title: string; desc: string } | null>(null);
 
   const showToast = (title: string, desc: string) => {
     setToastMsg({ title, desc });
     setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const liveTracking = useLiveActivityTracking({
+    uid: firebaseUser?.uid,
+    emailVerified: firebaseUser?.emailVerified,
+    userName: user.name,
+    userAvatar: user.avatar,
+  });
+
+  const handleStartLiveShareForEvent = (evt: ExpeditionEvent) => {
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      showToast(
+        tr('Connexion Google requise', 'Google Sign-In Required', 'تسجيل الدخول عبر Google مطلوب'),
+        tr(
+          'Connectez-vous avec Google pour partager votre position GPS en direct pendant une activité.',
+          'Sign in with Google to share your live GPS location during an activity.',
+          'سجّل الدخول عبر Google لمشاركة موقعك المباشر خلال النشاط.'
+        )
+      );
+      setShowIdentificationGate(true);
+      return;
+    }
+    liveTracking.startSharing({
+      activityId: evt.id,
+      activityTitle: evt.title,
+      parkName: evt.parkName,
+    });
+    showToast(
+      tr('GPS Live activé', 'Live GPS Enabled', 'تم تفعيل GPS المباشر'),
+      tr(
+        `Votre position pendant « ${evt.title} » est désormais visible par la supervision superadmin.`,
+        `Your live position during "${evt.title}" is now visible to superadmin supervision.`,
+        `أصبح موقعك خلال "${evt.title}" مرئيًا الآن لإشراف المشرف الأعلى.`
+      )
+    );
+  };
+
+  const handleStopLiveShare = async () => {
+    await liveTracking.stopSharing();
+    showToast(
+      tr('Partage GPS arrêté', 'Live GPS Stopped', 'تم إيقاف مشاركة GPS'),
+      tr(
+        'Votre localisation en temps réel n’est plus diffusée.',
+        'Your real-time location is no longer being broadcast.',
+        'لم يعد يتم بث موقعك الفوري.'
+      )
+    );
   };
 
   const handleToggleDarkMode = () => {
@@ -1708,37 +2664,66 @@ export default function App() {
         console.error('Erreur sauvegarde billet Firestore:', err)
       );
     }
+    const matchedEvt = dynamicEvents.find(
+      (evt) => evt.id === stampedBooking.eventId || evt.title === stampedBooking.eventTitle
+    );
+    const pts = matchedEvt
+      ? getEventActivityPoints(matchedEvt)
+      : ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING;
+    awardActivityPoints(pts);
     showToast(
-      tr('Réservation Validée !', 'Booking Confirmed!', 'تم تأكيد الحجز!'),
       tr(
-        `Pass ${stampedBooking.refNumber} généré.`,
-        `Pass ${stampedBooking.refNumber} generated.`,
-        `تم إنشاء البطاقة ${stampedBooking.refNumber}.`
+        `Réservation Validée ! (${formatActivityPointsLabel(pts, lang)})`,
+        `Booking Confirmed! (${formatActivityPointsLabel(pts, lang)})`,
+        `تم تأكيد الحجز! (${formatActivityPointsLabel(pts, lang)})`
+      ),
+      tr(
+        `Pass ${stampedBooking.refNumber} généré et points ajoutés à votre profil.`,
+        `Pass ${stampedBooking.refNumber} generated and points added to your profile.`,
+        `تم إنشاء البطاقة ${stampedBooking.refNumber} وإضافة النقاط إلى ملفك.`
       )
     );
   };
 
-  const handleBookShuttle = (shuttle: ShuttleService) => {
+  const applyShuttleBookedSeatsIncrement = (shuttleId: string, qty: number) => {
+    const safeQty = Math.max(1, Math.round(qty));
     setShuttles((prev) =>
-      prev.map((s) =>
-        s.id === shuttle.id ? { ...s, bookedSeats: Math.min(s.totalSeats, s.bookedSeats + 1) } : s
-      )
+      prev.map((s) => {
+        if (s.id !== shuttleId) return s;
+        const nextBooked = Math.min(s.totalSeats, s.bookedSeats + safeQty);
+        const seatsLeft = Math.max(0, s.totalSeats - nextBooked);
+        const nextStatus: ShuttleService['vehicleStatus'] =
+          seatsLeft <= 0 ? 'Complet' : seatsLeft <= 3 ? 'Dernières places' : 'Confirmé';
+        return { ...s, bookedSeats: nextBooked, vehicleStatus: nextStatus };
+      })
     );
+    if (isOnline && firebaseUser && firebaseUser.emailVerified && authReady) {
+      void incrementShuttleBookedSeatsInFirestore(shuttleId, safeQty);
+    }
+  };
+
+  const handleBookShuttle = (shuttle: ShuttleService, selectedStop?: ShuttleStopOption) => {
+    applyShuttleBookedSeatsIncrement(shuttle.id, 1);
 
     const locShuttle = localizeShuttle(shuttle, lang);
+    const resolvedStop = resolveShuttleStopOption(shuttle, selectedStop?.id);
+    const stopName = resolvedStop?.name || locShuttle.departurePoint;
+    const stopPickupTime = resolvedStop?.pickupTime || shuttle.departureTime;
+    const effectiveFare = computeShuttleSegmentPrice(shuttle, resolvedStop?.id);
+
     const ref = `MANG-NAV-${Math.floor(100000 + Math.random() * 900000)}`;
     const shuttleBooking: Booking = {
       id: `bk-shut-${Date.now()}`,
       refNumber: ref,
       eventId: shuttle.id,
       eventTitle: `${tr('Navette', 'Shuttle', 'حافلة')} ${locShuttle.type} → ${locShuttle.destination}`,
-      eventDate: `${tr('Départ', 'Departure', 'المغادرة')} ${shuttle.departureTime}`,
-      location: locShuttle.departurePoint,
+      eventDate: `${tr('Passage', 'Pickup', 'المرور')} ${stopPickupTime} · ${stopName}`,
+      location: `${stopName} → ${locShuttle.destination}`,
       shuttleIncluded: true,
-      shuttleDetail: `${locShuttle.model} (${shuttle.departureTime})`,
+      shuttleDetail: `${locShuttle.model} · ${stopName} (${stopPickupTime})`,
       tentIncluded: false,
       guideIncluded: false,
-      totalAmount: shuttle.price,
+      totalAmount: effectiveFare,
       paymentMethod: 'AIRTEL',
       payerPhone: user.phone,
       timestamp: new Date().toLocaleDateString(locale, {
@@ -1749,7 +2734,7 @@ export default function App() {
         minute: '2-digit',
       }),
       status: 'CONFIRMED',
-      qrCodeSeed: `MANGOREMA-SHUTTLE:${ref}:${shuttle.id}:${shuttle.price}`,
+      qrCodeSeed: `MANGOREMA-SHUTTLE:${ref}:${shuttle.id}:${resolvedStop?.id || 'hub'}:${effectiveFare}`,
       createdAtMs: Date.now(),
     };
 
@@ -1760,12 +2745,18 @@ export default function App() {
       );
     }
 
+    const shuttlePts = ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING;
+    awardActivityPoints(shuttlePts);
     showToast(
-      tr('Navette Confirmée', 'Shuttle Confirmed', 'تم تأكيد الحافلة'),
       tr(
-        `Place réservée (${locShuttle.departurePoint}) · Pass ${ref} ajouté.`,
-        `Seat reserved (${locShuttle.departurePoint}) · Pass ${ref} added.`,
-        `تم حجز المقعد (${locShuttle.departurePoint}) · أُضيفت التذكرة ${ref}.`
+        `Navette Confirmée (${formatActivityPointsLabel(shuttlePts, lang)})`,
+        `Shuttle Confirmed (${formatActivityPointsLabel(shuttlePts, lang)})`,
+        `تم تأكيد الحافلة (${formatActivityPointsLabel(shuttlePts, lang)})`
+      ),
+      tr(
+        `Embarquement à ${stopName} (${stopPickupTime}) · ${effectiveFare.toLocaleString(locale)} F · Pass ${ref}.`,
+        `Boarding at ${stopName} (${stopPickupTime}) · ${effectiveFare.toLocaleString(locale)} F · Pass ${ref}.`,
+        `الصعود من ${stopName} (${stopPickupTime}) · ${effectiveFare.toLocaleString(locale)} F · التذكرة ${ref}.`
       )
     );
   };
@@ -1805,6 +2796,220 @@ export default function App() {
         'تمت مشاركة تنبيه المسار مع حراس ANPN.'
       )
     );
+  };
+
+  const handleSaveRentalInspectionPhoto = async (input: SaveRentalInspectionPhotoInput) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour enregistrer une photo d’état des lieux.',
+          'Sign in with Google to save inspection photos.',
+          'سجّل الدخول عبر Google لحفظ صور فحص الحالة.'
+        )
+      );
+    }
+    const inspectionId = buildRentalInspectionId(input.orderId, input.itemRefId);
+    const existing = rentalInspections.find((ins) => ins.id === inspectionId);
+    const uploaded = await uploadRentalInspectionPhoto(
+      firebaseUser.uid,
+      inspectionId,
+      input.stage,
+      input.photoBlob,
+      input.onProgress
+    );
+    const nowLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const nextInspection: RentalConditionInspection = {
+      id: inspectionId,
+      orderId: input.orderId,
+      refNumber: input.refNumber,
+      itemRefId: input.itemRefId,
+      itemTitle: input.itemTitle,
+      ownerUserId: input.ownerUserId || existing?.ownerUserId || 'mangorema_official',
+      renterUserId: input.renterUserId || existing?.renterUserId || firebaseUser.uid,
+      depositAmount: input.depositAmount,
+      depositStatus: existing?.depositStatus || 'HELD',
+      retainedAmount: existing?.retainedAmount,
+      pickupPhotoUrl: input.stage === 'pickup' ? uploaded.downloadUrl : existing?.pickupPhotoUrl,
+      pickupStoragePath: input.stage === 'pickup' ? uploaded.storagePath : existing?.pickupStoragePath,
+      pickupNotes: input.stage === 'pickup' ? input.notes : existing?.pickupNotes,
+      pickupAtLabel: input.stage === 'pickup' ? nowLabel : existing?.pickupAtLabel,
+      returnPhotoUrl: input.stage === 'return' ? uploaded.downloadUrl : existing?.returnPhotoUrl,
+      returnStoragePath: input.stage === 'return' ? uploaded.storagePath : existing?.returnStoragePath,
+      returnNotes: input.stage === 'return' ? input.notes : existing?.returnNotes,
+      returnAtLabel: input.stage === 'return' ? nowLabel : existing?.returnAtLabel,
+      resolutionNote: existing?.resolutionNote,
+      createdAtMs: existing?.createdAtMs || Date.now(),
+      updatedAtMs: Date.now(),
+    };
+
+    await upsertRentalInspectionInFirestore(nextInspection);
+    showToast(
+      tr('État des lieux enregistré', 'Inspection Saved', 'تم حفظ فحص الحالة'),
+      input.stage === 'pickup'
+        ? tr('Photo retrait matériel enregistrée.', 'Pickup condition photo saved.', 'تم حفظ صورة الاستلام.')
+        : tr('Photo retour matériel enregistrée.', 'Return condition photo saved.', 'تم حفظ صورة الإرجاع.')
+    );
+  };
+
+  const handleResolveRentalDeposit = async (input: ResolveRentalDepositInput) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(tr('Connexion Google requise.', 'Google Sign-In required.', 'مطلوب تسجيل الدخول.'));
+    }
+    const inspectionId = buildRentalInspectionId(input.orderId, input.itemRefId);
+    const existing = rentalInspections.find((ins) => ins.id === inspectionId);
+    const nextInspection: RentalConditionInspection = {
+      id: inspectionId,
+      orderId: input.orderId,
+      refNumber: input.refNumber,
+      itemRefId: input.itemRefId,
+      itemTitle: input.itemTitle,
+      ownerUserId: input.ownerUserId || existing?.ownerUserId || firebaseUser.uid,
+      renterUserId: input.renterUserId || existing?.renterUserId || firebaseUser.uid,
+      depositAmount: input.depositAmount,
+      depositStatus: input.depositStatus,
+      retainedAmount: input.retainedAmount ?? 0,
+      pickupPhotoUrl: existing?.pickupPhotoUrl,
+      pickupStoragePath: existing?.pickupStoragePath,
+      pickupNotes: existing?.pickupNotes,
+      pickupAtLabel: existing?.pickupAtLabel,
+      returnPhotoUrl: existing?.returnPhotoUrl,
+      returnStoragePath: existing?.returnStoragePath,
+      returnNotes: existing?.returnNotes,
+      returnAtLabel: existing?.returnAtLabel,
+      resolutionNote: input.resolutionNote,
+      createdAtMs: existing?.createdAtMs || Date.now(),
+      updatedAtMs: Date.now(),
+    };
+    await upsertRentalInspectionInFirestore(nextInspection);
+    showToast(
+      tr('Décision caution enregistrée', 'Deposit Decision Saved', 'تم تحديث قرار التأمين'),
+      input.depositStatus === 'RELEASED'
+        ? tr('Caution restituée à 100% au locataire.', 'Deposit 100% released to renter.', 'تم رد التأمين 100%.')
+        : tr('Retenue partielle enregistrée sur la caution.', 'Partial deposit retention recorded.', 'تم تسجيل اقتطاع جزئي.')
+    );
+  };
+
+  const handleStartSafetyCheckin = async (input: StartSafetyCheckinInput) => {
+    const deadlineAtMs =
+      input.customDeadlineAtMs || computeDeadlineTimestamp(input.durationMinutes);
+    const deadlineLabel = formatDeadlineClockLabel(deadlineAtMs);
+    const coords =
+      userGpsCoords && isValidCoords(userGpsCoords) ? userGpsCoords : [0.4162, 9.4673];
+    const sessionId = `chk-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const session: SafetyCheckinSession = {
+      id: sessionId,
+      userId: firebaseUser?.uid || 'guest',
+      trailName: input.trailName,
+      parkName: input.parkName,
+      deadlineAtMs,
+      deadlineLabel,
+      status: 'ACTIVE',
+      lastLat: coords[0],
+      lastLng: coords[1],
+      notes: input.notes,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+    };
+    setSafetyCheckins((prev) => [session, ...prev]);
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await upsertSafetyCheckinInFirestore(firebaseUser.uid, session);
+    }
+    showToast(
+      tr('Check-in sécurité activé', 'Safety Check-In Active', 'تم تفعيل متابعة السلامة'),
+      tr(
+        `Heure limite fixée à ${deadlineLabel}.`,
+        `Return deadline set for ${deadlineLabel}.`,
+        `تم تحديد موعد العودة الساعة ${deadlineLabel}.`
+      )
+    );
+  };
+
+  const handleConfirmSafeReturn = async (session: SafetyCheckinSession) => {
+    const updated: SafetyCheckinSession = {
+      ...session,
+      status: 'CHECKED_IN',
+      updatedAtMs: Date.now(),
+    };
+    setSafetyCheckins((prev) => prev.map((s) => (s.id === session.id ? updated : s)));
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await upsertSafetyCheckinInFirestore(firebaseUser.uid, updated);
+    }
+    showToast(
+      tr('Retour confirmé !', 'Safe Return Confirmed!', 'تم تأكيد العودة بأمان!'),
+      tr('Vos proches sont rassurés. Bonne récupération.', 'Check-in closed safely.', 'تم إغلاق المتابعة بأمان.')
+    );
+  };
+
+  const handleCancelSafetyCheckin = async (session: SafetyCheckinSession) => {
+    const updated: SafetyCheckinSession = {
+      ...session,
+      status: 'CANCELLED',
+      updatedAtMs: Date.now(),
+    };
+    setSafetyCheckins((prev) => prev.map((s) => (s.id === session.id ? updated : s)));
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await upsertSafetyCheckinInFirestore(firebaseUser.uid, updated);
+    }
+  };
+
+  const handleClaimReferralCode = async (rawCode: string) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr('Connectez-vous avec Google pour appliquer un code de parrainage.', 'Sign in with Google to redeem a referral code.', 'سجّل الدخول عبر Google لتفعيل رمز الإحالة.')
+      );
+    }
+    const cleanCode = normalizeReferralCodeInput(rawCode);
+    const myCode =
+      user.referralCode || buildExplorerReferralCode(firebaseUser.uid, user.name);
+    if (cleanCode === myCode) {
+      throw new Error(tr('Vous ne pouvez pas saisir votre propre code.', 'You cannot redeem your own code.', 'لا يمكنك استخدام رمزك الخاص.'));
+    }
+    const sponsor = publicProfiles.find(
+      (p) =>
+        (p.referralCode || buildExplorerReferralCode(p.uid, p.displayName)).toUpperCase() ===
+        cleanCode
+    );
+    if (!sponsor || sponsor.uid === firebaseUser.uid) {
+      throw new Error(
+        tr(
+          'Code parrain introuvable dans l’annuaire des explorateurs.',
+          'Referral code not found in explorer directory.',
+          'لم يتم العثور على رمز الإحالة.'
+        )
+      );
+    }
+    const hasConfirmedOutingAlready =
+      bookings.length > 0 ||
+      marketplaceOrders.some((o) => o.paymentStatus === 'CONFIRMED') ||
+      communityTrails.some((tItem) => tItem.userId === firebaseUser.uid);
+
+    const claim = await createReferralClaimInFirestore({
+      inviteeUid: firebaseUser.uid,
+      inviteeName: user.name || firebaseUser.displayName || 'Explorateur',
+      sponsorUid: sponsor.uid,
+      sponsorName: sponsor.displayName,
+      sponsorCode: cleanCode,
+      hasConfirmedOutingAlready,
+    });
+    setMyReferralClaim(claim);
+    const nextProfile: UserProfile = {
+      ...userRef.current,
+      referredByUid: sponsor.uid,
+      referredByCode: cleanCode,
+    };
+    userRef.current = nextProfile;
+    setUser(nextProfile);
+    void updateUserProfileFields(firebaseUser.uid, nextProfile).catch(() => {});
+
+    if (hasConfirmedOutingAlready) {
+      awardActivityPoints(REFERRAL_INVITEE_BONUS);
+    }
   };
 
   const handleFinishGPSActivity = (stats: { km: number; ascent: number; durationSeconds: number }) => {
@@ -1984,7 +3189,11 @@ export default function App() {
 
     setUser(updatedProfile);
     if (firebaseUser && firebaseUser.emailVerified && authReady) {
-      await updateUserProfileFields(firebaseUser.uid, updatedProfile);
+      await updateUserProfileFields(
+        firebaseUser.uid,
+        updatedProfile,
+        currentTotemProgression.stageInfo.stage
+      );
     }
     if (patch.accountType && patch.accountType !== user.accountType) {
       handleChangeWorkspaceMode(accountTypeToWorkspaceMode(patch.accountType));
@@ -1995,6 +3204,69 @@ export default function App() {
         'Vos informations et votre fiche publique sont enregistrées.',
         'Your details and public card have been saved.',
         'تم حفظ معلوماتك وبطاقتك العامة.'
+      )
+    );
+  };
+
+  const handleUploadProfileAvatarDirect = async (
+    avatarBlob: Blob,
+    onProgress?: (pct: number) => void
+  ) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour modifier votre photo de profil.',
+          'Sign in with Google to update your profile photo.',
+          'سجّل الدخول عبر Google لتحديث صورة ملفك الشخصي.'
+        )
+      );
+    }
+    const uploaded = await uploadProfileAvatarPhoto(
+      firebaseUser.uid,
+      avatarBlob,
+      onProgress
+    );
+    const updatedProfile: UserProfile = {
+      ...user,
+      avatar: uploaded.downloadUrl,
+    };
+    setUser(updatedProfile);
+    await updateUserProfileFields(
+      firebaseUser.uid,
+      updatedProfile,
+      currentTotemProgression.stageInfo.stage
+    );
+    showToast(
+      tr('Photo de profil mise à jour', 'Profile Photo Updated', 'تم تحديث صورة الملف الشخصي'),
+      tr(
+        'Votre nouvelle photo est visible dans votre profil et votre espace social.',
+        'Your new photo is now visible on your profile and in Social.',
+        'صورتك الجديدة ظاهرة الآن في ملفك الشخصي والمجتمع.'
+      )
+    );
+  };
+
+  const handleUpdateAccountEnhancements = async (
+    patch: Partial<Pick<UserProfile, 'biometrics' | 'totemAnimal' | 'totemNickname' | 'googleFit' | 'socialLinks'>>
+  ) => {
+    const nextProfile: UserProfile = {
+      ...user,
+      ...patch,
+    };
+    setUser(nextProfile);
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await updateUserProfileFields(
+        firebaseUser.uid,
+        nextProfile,
+        currentTotemProgression.stageInfo.stage
+      );
+    }
+    showToast(
+      tr('Paramètres enregistrés', 'Settings Saved', 'تم حفظ الإعدادات'),
+      tr(
+        'Vos préférences de compte ont été mises à jour.',
+        'Your account settings have been updated.',
+        'تم تحديث إعدادات حسابك.'
       )
     );
   };
@@ -2194,7 +3466,7 @@ export default function App() {
     );
   };
 
-  const isFreeTier = user.subscription === 'Gratuit (0 F)';
+  const isFreeTier = user.subscription === 'Gratuit (0 F)' && !isAdFreeUnlocked(user);
 
   const handleDismissAd = (adId: string) => {
     setDismissedAdIds((prev) => (prev.includes(adId) ? prev : [...prev, adId]));
@@ -2205,6 +3477,44 @@ export default function App() {
     setProfileSubTab('parametres');
     setActiveTab('profil');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRedeemAdFreePass = async () => {
+    const currentPoints = userRef.current.ecoPoints ?? 0;
+    if (currentPoints < AD_FREE_PASS_POINTS_COST) {
+      showToast(
+        tr('Points insuffisants', 'Insufficient points', 'نقاط غير كافية'),
+        tr(
+          `Il vous faut ${AD_FREE_PASS_POINTS_COST} pts pour débloquer ${AD_FREE_PASS_DAYS} jours sans publicité.`,
+          `You need ${AD_FREE_PASS_POINTS_COST} pts to unlock ${AD_FREE_PASS_DAYS} ad-free days.`,
+          `تحتاج إلى ${AD_FREE_PASS_POINTS_COST} نقطة لفتح ${AD_FREE_PASS_DAYS} أيام بدون إعلانات.`
+        )
+      );
+      return;
+    }
+
+    const nextPoints = computeUpdatedEcoPoints(currentPoints, -AD_FREE_PASS_POINTS_COST);
+    const adFreeUntilMs = Date.now() + AD_FREE_PASS_DURATION_MS;
+    const updatedProfile: UserProfile = {
+      ...userRef.current,
+      ecoPoints: nextPoints,
+      adFreeUntilMs,
+    };
+    userRef.current = updatedProfile;
+    setUser(updatedProfile);
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      await updateUserProfileFields(firebaseUser.uid, updatedProfile).catch((err) =>
+        console.error('Erreur activation pass 7 jours sans pub Firestore:', err)
+      );
+    }
+    showToast(
+      tr('Pass 7 jours sans pub activé !', '7-day Ad-Free Pass Active!', 'تم تفعيل 7 أيام بدون إعلانات!'),
+      tr(
+        `${AD_FREE_PASS_POINTS_COST} pts convertis : toutes les publicités sont masquées pendant ${AD_FREE_PASS_DAYS} jours.`,
+        `${AD_FREE_PASS_POINTS_COST} pts redeemed: all ads hidden for ${AD_FREE_PASS_DAYS} days.`,
+        `تم استبدال ${AD_FREE_PASS_POINTS_COST} نقطة: إخفاء جميع الإعلانات لمدة ${AD_FREE_PASS_DAYS} أيام.`
+      )
+    );
   };
 
   const handleChangeSubscription = (nextSub: UserProfile['subscription']) => {
@@ -2273,12 +3583,22 @@ export default function App() {
       createdAtLabel,
     });
 
+    const contribPts = getContributionPoints(Boolean(photoUrl));
+    const nextPts = awardActivityPoints(contribPts);
     const newOwnCount =
       siteContributions.filter((c) => c.userId === firebaseUser.uid).length + 1;
-    void syncPublicExplorerProfile(firebaseUser.uid, user, newOwnCount).catch(() => undefined);
+    void syncPublicExplorerProfile(
+      firebaseUser.uid,
+      { ...userRef.current, ecoPoints: nextPts },
+      newOwnCount
+    ).catch(() => undefined);
 
     showToast(
-      tr('Contribution Publiée', 'Contribution Published', 'تم نشر المساهمة'),
+      tr(
+        `Contribution Publiée (${formatActivityPointsLabel(contribPts, lang)})`,
+        `Contribution Published (${formatActivityPointsLabel(contribPts, lang)})`,
+        `تم نشر المساهمة (${formatActivityPointsLabel(contribPts, lang)})`
+      ),
       tr(
         `Partagée sur ${input.parkName}.`,
         `Shared on ${input.parkName}.`,
@@ -2301,6 +3621,242 @@ export default function App() {
         `"${item.title}" retirée du site.`,
         `"${item.title}" removed from the site.`,
         `تمت إزالة "${item.title}" من الموقع.`
+      )
+    );
+  };
+
+  const handleSaveCommunityTrail = async (input: TrailDraftInput) => {
+    const trailId = `trail-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const distanceKm = calculateTrailDistanceKm(input.coords);
+
+    if (!isOnline) {
+      enqueueOfflineAction({
+        kind: 'COMMUNITY_TRAIL',
+        payload: {
+          parkId: input.parkId,
+          parkName: input.parkName,
+          name: input.name,
+          difficulty: input.difficulty,
+          description: input.description,
+          coords: input.coords,
+          color: input.color,
+        },
+      });
+      setOfflineQueueCount(getOfflineQueue().length);
+      const localTrail: CommunityTrail = {
+        id: trailId,
+        userId: firebaseUser?.uid || 'offline-local',
+        authorName: user.name || firebaseUser?.displayName || 'Explorateur MANGOREMA',
+        authorAvatar: user.avatar || firebaseUser?.photoURL || undefined,
+        parkId: input.parkId,
+        parkName: input.parkName,
+        name: input.name,
+        difficulty: input.difficulty,
+        distanceKm,
+        elevationM: input.elevationM,
+        description: input.description,
+        coords: input.coords,
+        color: input.color,
+        createdAtLabel: tr('En file hors-ligne', 'Offline queue', 'في انتظار الشبكة'),
+        createdAtMs: Date.now(),
+      };
+      setCommunityTrails((prev) => [localTrail, ...prev]);
+      showToast(
+        tr('Sentier mis en file hors-ligne', 'Trail Queued Offline', 'تم حفظ المسار محليًا'),
+        tr(
+          `"${input.name}" (${distanceKm} km) sera publié automatiquement dès le retour du réseau.`,
+          `"${input.name}" (${distanceKm} km) will auto-publish when back online.`,
+          `سيتم نشر "${input.name}" (${distanceKm} كم) تلقائيًا عند عودة الشبكة.`
+        )
+      );
+      return;
+    }
+
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour enregistrer un sentier sur la carte.',
+          'Sign in with Google to save a trail on the map.',
+          'سجّل الدخول عبر Google لحفظ المسار على الخريطة.'
+        )
+      );
+    }
+
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    await saveCommunityTrailToFirestore(firebaseUser.uid, {
+      id: trailId,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      parkId: input.parkId,
+      parkName: input.parkName,
+      name: input.name,
+      difficulty: input.difficulty,
+      distanceKm,
+      elevationM: input.elevationM,
+      description: input.description,
+      coords: input.coords,
+      color: input.color,
+      createdAtLabel,
+    });
+
+    const trailPts = getTrailActivityPoints(distanceKm);
+    awardActivityPoints(trailPts);
+    void refreshFriendLocationForContext('PARCOURS', input.name);
+    showToast(
+      tr(
+        `Sentier publié (${formatActivityPointsLabel(trailPts, lang)})`,
+        `Trail published (${formatActivityPointsLabel(trailPts, lang)})`,
+        `تم نشر المسار (${formatActivityPointsLabel(trailPts, lang)})`
+      ),
+      tr(
+        `"${input.name}" (${distanceKm} km) ajouté à ${input.parkName}.`,
+        `"${input.name}" (${distanceKm} km) added to ${input.parkName}.`,
+        `تمت إضافة "${input.name}" (${distanceKm} كم).`
+      )
+    );
+  };
+
+  const handleDeleteCommunityTrail = async (trail: CommunityTrail) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    await deleteCommunityTrailFromFirestore(trail.id);
+    showToast(
+      tr('Sentier supprimé', 'Trail deleted', 'تم حذف المسار'),
+      tr(
+        `"${trail.name}" retiré de la carte.`,
+        `"${trail.name}" removed from the map.`,
+        `تمت إزالة "${trail.name}" من الخريطة.`
+      )
+    );
+  };
+
+  const handleSaveMapFieldMarker = async (input: MapMarkerDraftInput) => {
+    const markerId = `fmk-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    if (!isOnline) {
+      const photoDataUrl = input.photoBlob
+        ? await blobToCompressedDataUrl(input.photoBlob)
+        : undefined;
+      enqueueOfflineAction({
+        kind: 'MAP_FIELD_MARKER',
+        payload: {
+          markerKind: input.kind,
+          parkId: input.parkId,
+          parkName: input.parkName,
+          title: input.title,
+          subLabel: input.subLabel,
+          description: input.description,
+          coords: input.coords,
+          photoDataUrl,
+        },
+      });
+      setOfflineQueueCount(getOfflineQueue().length);
+      const localMarker: MapFieldMarker = {
+        id: markerId,
+        userId: firebaseUser?.uid || 'offline-local',
+        authorName: user.name || firebaseUser?.displayName || 'Explorateur MANGOREMA',
+        authorAvatar: user.avatar || firebaseUser?.photoURL || undefined,
+        kind: input.kind,
+        parkId: input.parkId,
+        parkName: input.parkName,
+        title: input.title,
+        subLabel: input.subLabel,
+        description: input.description,
+        coords: input.coords,
+        photoUrl: photoDataUrl,
+        createdAtLabel: tr('En file hors-ligne', 'Offline queue', 'في انتظار الشبكة'),
+        createdAtMs: Date.now(),
+      };
+      setMapFieldMarkers((prev) => [localMarker, ...prev]);
+      showToast(
+        tr('Signalement en file hors-ligne', 'Sighting Queued Offline', 'تم حفظ المعلم محليًا'),
+        tr(
+          `"${input.title}" enregistré en local, publication auto dès retour réseau.`,
+          `"${input.title}" saved locally, auto-publishing when online.`,
+          `تم حفظ "${input.title}" محليًا وسيُنشر تلقائيًا عند عودة الشبكة.`
+        )
+      );
+      return;
+    }
+
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Connectez-vous avec Google pour signaler un point terrain.',
+          'Sign in with Google to report a field sighting.',
+          'سجّل الدخول عبر Google للإبلاغ على الخريطة.'
+        )
+      );
+    }
+
+    let photoUrl: string | undefined;
+    let storagePath: string | undefined;
+
+    if (input.photoBlob) {
+      const uploaded = await uploadMapFieldMarkerPhoto(
+        firebaseUser.uid,
+        markerId,
+        input.photoBlob,
+        input.onUploadProgress
+      );
+      photoUrl = uploaded.downloadUrl;
+      storagePath = uploaded.storagePath;
+    }
+
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    await saveMapFieldMarkerToFirestore(firebaseUser.uid, {
+      id: markerId,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      kind: input.kind,
+      parkId: input.parkId,
+      parkName: input.parkName,
+      title: input.title,
+      subLabel: input.subLabel,
+      description: input.description,
+      coords: input.coords,
+      photoUrl,
+      storagePath,
+      createdAtLabel,
+    });
+
+    const markerPts = getMapMarkerPoints(Boolean(photoUrl));
+    awardActivityPoints(markerPts);
+    void refreshFriendLocationForContext('PARCOURS', input.title);
+    showToast(
+      tr(
+        `Signalement ajouté (${formatActivityPointsLabel(markerPts, lang)})`,
+        `Field sighting pinned (${formatActivityPointsLabel(markerPts, lang)})`,
+        `تم نشر المعلم (${formatActivityPointsLabel(markerPts, lang)})`
+      ),
+      tr(
+        `"${input.title}" enregistré sur ${input.parkName}.`,
+        `"${input.title}" pinned in ${input.parkName}.`,
+        `تم حفظ "${input.title}" على الخريطة.`
+      )
+    );
+  };
+
+  const handleDeleteMapFieldMarker = async (marker: MapFieldMarker) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    await deleteMapFieldMarkerFromFirestore(marker.id, marker.storagePath);
+    showToast(
+      tr('Signalement retiré', 'Sighting removed', 'تمت إزالة المعلم'),
+      tr(
+        `"${marker.title}" supprimé de la carte.`,
+        `"${marker.title}" removed from map.`,
+        `تم حذف "${marker.title}" من الخريطة.`
       )
     );
   };
@@ -2344,6 +3900,8 @@ export default function App() {
       siteType: input.siteType,
       province: input.province,
       locationLabel: input.locationLabel,
+      touristZoneType: input.touristZoneType,
+      touristZoneName: input.touristZoneName,
       difficulty: input.difficulty,
       description: input.description,
       photoUrl,
@@ -2352,8 +3910,14 @@ export default function App() {
       createdAtLabel,
     });
 
+    const sitePts = getSiteSubmissionPoints(Boolean(photoUrl));
+    awardActivityPoints(sitePts);
     showToast(
-      tr('Site Soumis', 'Site Submitted', 'تم إرسال الموقع'),
+      tr(
+        `Site Soumis (${formatActivityPointsLabel(sitePts, lang)})`,
+        `Site Submitted (${formatActivityPointsLabel(sitePts, lang)})`,
+        `تم إرسال الموقع (${formatActivityPointsLabel(sitePts, lang)})`
+      ),
       tr(
         `"${input.siteName}" enregistré avec son type de site.`,
         `"${input.siteName}" saved with its site category.`,
@@ -2466,10 +4030,33 @@ export default function App() {
         console.error('Erreur sauvegarde commande unifiée Firestore:', err);
       }
     }
+    const earnedOrderPts =
+      order.paymentStatus === 'CONFIRMED'
+        ? getMarketplaceOrderActivityPoints(order, dynamicEvents)
+        : 0;
+    const redeemedOrderPts =
+      order.paymentStatus === 'CONFIRMED'
+        ? Math.max(0, Math.round(order.pointsRedeemed || 0))
+        : 0;
+    const netDelta = earnedOrderPts - redeemedOrderPts;
+    if (netDelta !== 0) {
+      awardActivityPoints(netDelta);
+    }
+    if (order.paymentStatus === 'CONFIRMED') {
+      order.items.forEach((it) => {
+        if (it.kind === 'shuttle') {
+          applyShuttleBookedSeatsIncrement(it.refId, it.quantity || 1);
+        }
+      });
+    }
     showToast(
       order.paymentStatus === 'PENDING'
         ? tr('Transaction en attente', 'Pending Transaction', 'معاملة قيد الانتظار')
-        : tr('Paiement Vérifié !', 'Payment Verified!', 'تم التحقق من الدفع!'),
+        : tr(
+            `Paiement Vérifié ! (${formatActivityPointsLabel(earnedOrderPts, lang)})`,
+            `Payment Verified! (${formatActivityPointsLabel(earnedOrderPts, lang)})`,
+            `تم التحقق من الدفع! (${formatActivityPointsLabel(earnedOrderPts, lang)})`
+          ),
       tr(
         `Commande ${order.refNumber} enregistrée (${order.grandTotalCharged.toLocaleString(locale)} F).`,
         `Order ${order.refNumber} recorded (${order.grandTotalCharged.toLocaleString(locale)} F).`,
@@ -2511,12 +4098,188 @@ export default function App() {
         fulfillmentStatus: 'CONFIRMED',
       });
     }
+    const confirmedPts = getMarketplaceOrderActivityPoints(updated, dynamicEvents);
+    const redeemedPts = Math.max(0, Math.round(order.pointsRedeemed || 0));
+    const netDelta = confirmedPts - redeemedPts;
+    if (netDelta !== 0) {
+      awardActivityPoints(netDelta);
+    }
+    updated.items.forEach((it) => {
+      if (it.kind === 'shuttle') {
+        applyShuttleBookedSeatsIncrement(it.refId, it.quantity || 1);
+      }
+    });
     showToast(
-      tr('Paiement Confirmé', 'Payment Confirmed', 'تم تأكيد الدفع'),
+      tr(
+        `Paiement Confirmé (${formatActivityPointsLabel(confirmedPts, lang)})`,
+        `Payment Confirmed (${formatActivityPointsLabel(confirmedPts, lang)})`,
+        `تم تأكيد الدفع (${formatActivityPointsLabel(confirmedPts, lang)})`
+      ),
       tr(
         `Commande ${order.refNumber} validée.`,
         `Order ${order.refNumber} confirmed.`,
         `تم اعتماد الطلب ${order.refNumber}.`
+      )
+    );
+  };
+
+  const handleUpsertShuttleSchedule = async (shuttle: ShuttleService) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      showToast(
+        tr('Connexion Google requise', 'Google Sign-In Required', 'تسجيل الدخول عبر Google مطلوب'),
+        tr(
+          'Connectez votre compte partenaire Google pour publier une navette.',
+          'Sign in with Google to publish a shuttle schedule.',
+          'سجل الدخول عبر Google لنشر جدول الحافلة.'
+        )
+      );
+      return;
+    }
+
+    const stamped: ShuttleService = {
+      ...shuttle,
+      partnerOwnerId: shuttle.partnerOwnerId || firebaseUser.uid,
+      partnerName: shuttle.partnerName || myProProfile?.displayName || user.name || shuttle.driverName,
+    };
+
+    await upsertShuttleScheduleInFirestore(firebaseUser.uid, stamped);
+    setShuttles((prev) => [stamped, ...prev.filter((s) => s.id !== stamped.id)]);
+
+    const idToken = await getCurrentIdToken();
+    if (idToken) {
+      void fetch('/api/shuttles/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          id: stamped.id,
+          title: `Navette ${stamped.type} -> ${stamped.destination}`,
+          ownerName: stamped.partnerName || stamped.driverName,
+          partnerOwnerId: stamped.partnerOwnerId,
+          price: stamped.price,
+          totalSeats: stamped.totalSeats,
+          pickupStopsDetail: stamped.pickupStopsDetail || [],
+        }),
+      }).catch(() => {});
+    }
+
+    showToast(
+      tr('Ligne Navette Publiée', 'Shuttle Line Published', 'تم نشر خط الحافلة'),
+      tr(
+        `${stamped.departurePoint} → ${stamped.destination} synchronisée sur la carte et les réservations.`,
+        `${stamped.departurePoint} → ${stamped.destination} synced to map & bookings.`,
+        `${stamped.departurePoint} → ${stamped.destination} متزامنة مع الخريطة والحجوزات.`
+      )
+    );
+  };
+
+  const handleDeleteShuttleSchedule = async (shuttleId: string) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeDriverTrackingShuttleId === shuttleId) {
+      if (driverGpsWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(driverGpsWatchIdRef.current);
+        driverGpsWatchIdRef.current = null;
+      }
+      setActiveDriverTrackingShuttleId(null);
+      await stopShuttleLiveLocationInFirestore(shuttleId).catch(() => {});
+    }
+    await deleteShuttleScheduleInFirestore(shuttleId);
+    setShuttles((prev) => prev.filter((s) => s.id !== shuttleId));
+    showToast(
+      tr('Départ Supprimé', 'Departure Removed', 'تم حذف الرحلة'),
+      tr('Horaire retiré du catalogue des navettes.', 'Schedule removed from shuttle directory.', 'تمت إزالة الموعد.')
+    );
+  };
+
+  const handleToggleShuttleGpsTracking = async (shuttle: ShuttleService, enable: boolean) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+
+    if (driverGpsWatchIdRef.current !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.clearWatch(driverGpsWatchIdRef.current);
+      driverGpsWatchIdRef.current = null;
+    }
+
+    if (!enable) {
+      setActiveDriverTrackingShuttleId(null);
+      await stopShuttleLiveLocationInFirestore(shuttle.id).catch(() => {});
+      await upsertShuttleScheduleInFirestore(firebaseUser.uid, {
+        ...shuttle,
+        gpsTrackingEnabled: false,
+      }).catch(() => {});
+      setShuttles((prev) =>
+        prev.map((s) => (s.id === shuttle.id ? { ...s, gpsTrackingEnabled: false } : s))
+      );
+      showToast(
+        tr('Suivi GPS Chauffeur Arrêté', 'Driver GPS Stopped', 'تم إيقاف تتبع GPS'),
+        tr(
+          `Position temps réel masquée pour ${shuttle.departurePoint} → ${shuttle.destination}.`,
+          `Live position hidden for ${shuttle.departurePoint} → ${shuttle.destination}.`,
+          `تم إخفاء الموقع المباشر.`
+        )
+      );
+      return;
+    }
+
+    const fallbackCoords =
+      shuttle.departureCoords ||
+      shuttle.routeCoords?.[0] ||
+      resolveParkCoords(shuttle.departureHub || shuttle.departurePoint);
+    const routeLabel = `${shuttle.departurePoint} → ${shuttle.destination}`;
+    const publishPosition = (coords: [number, number], speedKmh?: number, headingDeg?: number) => {
+      void upsertShuttleLiveLocationInFirestore(firebaseUser.uid, {
+        shuttleId: shuttle.id,
+        driverName: shuttle.driverName,
+        routeLabel,
+        lat: coords[0],
+        lng: coords[1],
+        speedKmh,
+        headingDeg,
+        status: 'EN_ROUTE',
+        updatedAtLabel: new Date().toLocaleTimeString(locale, {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      });
+    };
+
+    setActiveDriverTrackingShuttleId(shuttle.id);
+    publishPosition(fallbackCoords);
+    await upsertShuttleScheduleInFirestore(firebaseUser.uid, {
+      ...shuttle,
+      gpsTrackingEnabled: true,
+    }).catch(() => {});
+    setShuttles((prev) =>
+      prev.map((s) => (s.id === shuttle.id ? { ...s, gpsTrackingEnabled: true } : s))
+    );
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      driverGpsWatchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const speedKmh =
+            typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
+              ? Math.max(0, Math.round(pos.coords.speed * 3.6))
+              : undefined;
+          const headingDeg =
+            typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
+              ? Math.max(0, Math.min(360, Math.round(pos.coords.heading)))
+              : undefined;
+          publishPosition([pos.coords.latitude, pos.coords.longitude], speedKmh, headingDeg);
+        },
+        () => {
+          // Keep initial departure coordinate active if browser GPS permission is blocked
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+    }
+
+    showToast(
+      tr('Suivi GPS Chauffeur Actif (H-30)', 'Driver GPS Active (T-30m)', 'تتبع السائق المباشر نشط'),
+      tr(
+        `Les passagers suivent désormais la navette vers ${shuttle.destination} en direct sur la carte.`,
+        `Passengers can now track the shuttle to ${shuttle.destination} live on the map.`,
+        `يمكن للركاب الآن تتبع الحافلة مباشرة على الخريطة.`
       )
     );
   };
@@ -2713,6 +4476,73 @@ export default function App() {
               ...item.payload,
               id: `ecolog-sync-${item.createdAtMs}`,
             });
+            awardActivityPoints(ACTIVITY_POINT_REWARDS.ECO_LOG);
+            removeOfflineQueueItem(item.id);
+            syncedCount += 1;
+          } else if (item.kind === 'MAP_FIELD_MARKER') {
+            const markerId = `fmk-sync-${item.createdAtMs}`;
+            let photoUrl: string | undefined;
+            let storagePath: string | undefined;
+            if (item.payload.photoDataUrl) {
+              const restoredBlob = dataUrlToBlob(item.payload.photoDataUrl);
+              if (restoredBlob) {
+                const uploaded = await uploadMapFieldMarkerPhoto(
+                  firebaseUser.uid,
+                  markerId,
+                  restoredBlob
+                );
+                photoUrl = uploaded.downloadUrl;
+                storagePath = uploaded.storagePath;
+              }
+            }
+            await saveMapFieldMarkerToFirestore(firebaseUser.uid, {
+              id: markerId,
+              authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+              authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+              kind: item.payload.markerKind,
+              parkId: item.payload.parkId,
+              parkName: item.payload.parkName,
+              title: item.payload.title,
+              subLabel: item.payload.subLabel,
+              description: item.payload.description,
+              coords: item.payload.coords,
+              photoUrl,
+              storagePath,
+              createdAtLabel: tr('Synchronisé (hors-ligne)', 'Synced (offline)', 'تمت المزامنة (دون اتصال)'),
+            });
+            awardActivityPoints(getMapMarkerPoints(Boolean(photoUrl)));
+            removeOfflineQueueItem(item.id);
+            syncedCount += 1;
+          } else if (item.kind === 'COMMUNITY_TRAIL') {
+            const trailId = `trail-sync-${item.createdAtMs}`;
+            const distanceKm = calculateTrailDistanceKm(item.payload.coords);
+            await saveCommunityTrailToFirestore(firebaseUser.uid, {
+              id: trailId,
+              authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+              authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+              parkId: item.payload.parkId,
+              parkName: item.payload.parkName,
+              name: item.payload.name,
+              difficulty: item.payload.difficulty,
+              distanceKm,
+              description: item.payload.description,
+              coords: item.payload.coords,
+              color: item.payload.color,
+              createdAtLabel: tr('Synchronisé (hors-ligne)', 'Synced (offline)', 'تمت المزامنة (دون اتصال)'),
+            });
+            awardActivityPoints(getTrailActivityPoints(distanceKm));
+            removeOfflineQueueItem(item.id);
+            syncedCount += 1;
+          } else if (item.kind === 'QR_BOARDING_CHECKIN') {
+            await saveBoardingCheckinToFirestore(firebaseUser.uid, {
+              refNumber: item.payload.refNumber,
+              shuttleId: item.payload.shuttleId,
+              eventTitle: item.payload.eventTitle,
+              passengerLabel: item.payload.passengerLabel,
+              validatedByName: userRef.current.name || firebaseUser.displayName || 'Guide / Transporteur',
+              method: 'OFFLINE_SYNC',
+              validatedAtLabel: item.payload.validatedAtLabel,
+            });
             removeOfflineQueueItem(item.id);
             syncedCount += 1;
           }
@@ -2748,6 +4578,145 @@ export default function App() {
       // Ignore storage quota errors
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const effectiveBookings = useMemo(() => {
+    if (boardingCheckins.length === 0) return bookings;
+    return bookings.map((bk) =>
+      bk.status !== 'USED' && isRefCheckedIn(bk.refNumber, boardingCheckins)
+        ? { ...bk, status: 'USED' as const }
+        : bk
+    );
+  }, [bookings, boardingCheckins]);
+
+  const effectiveMarketplaceOrders = useMemo(() => {
+    if (boardingCheckins.length === 0) return marketplaceOrders;
+    return marketplaceOrders.map((ord) =>
+      ord.fulfillmentStatus !== 'COMPLETED' &&
+      ord.paymentStatus !== 'REFUNDED' &&
+      isRefCheckedIn(ord.refNumber, boardingCheckins)
+        ? { ...ord, fulfillmentStatus: 'COMPLETED' as const }
+        : ord
+    );
+  }, [marketplaceOrders, boardingCheckins]);
+
+  const handleValidateBoardingQr = async (payload: {
+    qrOrRef: string;
+    shuttleId?: string;
+    method?: BoardingCheckinMethod;
+    eventTitle?: string;
+    passengerLabel?: string;
+  }): Promise<{ ok: boolean; offline?: boolean; refNumber?: string; message: string }> => {
+    const cleanRef = extractRefFromQrInput(payload.qrOrRef);
+    if (!cleanRef || cleanRef.length < 3) {
+      return {
+        ok: false,
+        message: tr(
+          'Référence QR Pass invalide ou trop courte.',
+          'Invalid or too-short QR Pass reference.',
+          'مرجع بطاقة QR غير صالح أو قصير جداً.'
+        ),
+      };
+    }
+
+    const matchedBooking = bookings.find(
+      (b) => normalizeCheckinDocId(b.refNumber) === normalizeCheckinDocId(cleanRef)
+    );
+    const matchedVendorOrder = vendorOrders.find(
+      (vo) => normalizeCheckinDocId(vo.refNumber) === normalizeCheckinDocId(cleanRef)
+    );
+    const matchedOrder = marketplaceOrders.find(
+      (o) => normalizeCheckinDocId(o.refNumber) === normalizeCheckinDocId(cleanRef)
+    );
+
+    const eventTitle =
+      payload.eventTitle ||
+      matchedBooking?.eventTitle ||
+      matchedVendorOrder?.items.map((it) => `${it.quantity}x ${it.title}`).join(' · ') ||
+      matchedOrder?.items.map((it) => `${it.quantity}x ${it.title}`).join(' · ') ||
+      `Pass ${cleanRef}`;
+    const passengerLabel =
+      payload.passengerLabel ||
+      matchedVendorOrder?.buyerDisplayLabel ||
+      matchedOrder?.payerLabel ||
+      matchedBooking?.payerPhone ||
+      'Voyageur MANGOREMA';
+    const validatedAtLabel = new Date().toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const resolvedShuttleId =
+      payload.shuttleId ||
+      matchedVendorOrder?.items.find((it) => it.kind === 'shuttle')?.refId ||
+      matchedBooking?.eventId;
+
+    if (!isOnline || !firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      enqueueOfflineAction({
+        kind: 'QR_BOARDING_CHECKIN',
+        payload: {
+          refNumber: cleanRef,
+          shuttleId: resolvedShuttleId,
+          eventTitle,
+          passengerLabel,
+          validatedAtLabel,
+        },
+      });
+      setOfflineQueueCount(getOfflineQueue().length);
+      const localRecord: BoardingCheckinRecord = {
+        id: normalizeCheckinDocId(cleanRef),
+        refNumber: cleanRef,
+        shuttleId: resolvedShuttleId,
+        eventTitle,
+        passengerLabel,
+        validatedByUid: firebaseUser?.uid || 'offline-pro',
+        validatedByName: user.name || 'Guide / Transporteur',
+        method: 'OFFLINE_SYNC',
+        validatedAtLabel,
+        createdAtMs: Date.now(),
+      };
+      setBoardingCheckins((prev) => [
+        localRecord,
+        ...prev.filter((c) => c.id !== localRecord.id),
+      ]);
+      const msg = tr(
+        `Embarquement enregistré hors-ligne (${cleanRef}) — billet passé à « Utilisé », sync auto au retour réseau.`,
+        `Offline boarding saved (${cleanRef}) — ticket marked "Used", auto-sync when online.`,
+        `تم تسجيل الصعود دون اتصال (${cleanRef}) — ستتم المزامنة تلقائياً عند توفر الشبكة.`
+      );
+      showToast(tr('QR Pass Validé (Hors-ligne)', 'QR Pass Checked (Offline)', 'تم التحقق (دون اتصال)'), msg);
+      return { ok: true, offline: true, refNumber: cleanRef, message: msg };
+    }
+
+    const saved = await saveBoardingCheckinToFirestore(firebaseUser.uid, {
+      refNumber: cleanRef,
+      targetOwnerId: matchedOrder?.userId,
+      shuttleId: resolvedShuttleId,
+      eventTitle,
+      passengerLabel,
+      validatedByName: user.name || firebaseUser.displayName || 'Guide / Transporteur',
+      method: payload.method || 'MANUAL_REF',
+      validatedAtLabel,
+    });
+
+    if (matchedBooking && matchedBooking.status !== 'USED') {
+      void markBookingUsedInFirestore(firebaseUser.uid, matchedBooking.id).catch(() => undefined);
+      setBookings((prev) =>
+        prev.map((b) => (b.id === matchedBooking.id ? { ...b, status: 'USED' } : b))
+      );
+    }
+
+    if (matchedVendorOrder && matchedVendorOrder.fulfillmentStatus !== 'COMPLETED') {
+      void handleUpdateVendorOrderStatus(matchedVendorOrder.orderId, 'COMPLETED').catch(() => undefined);
+    }
+
+    setBoardingCheckins((prev) => [saved, ...prev.filter((c) => c.id !== saved.id)]);
+    const msg = tr(
+      `Présence validée pour ${passengerLabel} (${cleanRef}) — billet marqué « Utilisé ».`,
+      `Boarding confirmed for ${passengerLabel} (${cleanRef}) — ticket marked "Used".`,
+      `تم تأكيد حضور ${passengerLabel} (${cleanRef}) — التذكرة أصبحت «مستخدمة».`
+    );
+    showToast(tr('QR Pass Validé', 'QR Pass Verified', 'تم التحقق من QR Pass'), msg);
+    return { ok: true, offline: false, refNumber: cleanRef, message: msg };
   };
 
   const applyIdentificationDraft = async (
@@ -3476,6 +5445,277 @@ export default function App() {
     );
   };
 
+  const friendDirectoryOptions = useMemo(() => {
+    const selfUid = firebaseUser?.uid;
+    const map = new Map<
+      string,
+      { uid: string; displayName: string; avatarUrl?: string; roleLabel?: string; isFriend: boolean }
+    >();
+    const followedSet = new Set(followedFriendUids);
+
+    for (const p of publicProfiles) {
+      if (!p.uid || p.uid === selfUid) continue;
+      map.set(p.uid, {
+        uid: p.uid,
+        displayName: p.displayName || 'Explorateur MANGOREMA',
+        avatarUrl: p.avatarUrl,
+        roleLabel: p.role || p.homeCity,
+        isFriend: followedSet.has(p.uid),
+      });
+    }
+
+    for (const chat of directChats) {
+      const otherUid =
+        chat.participantAId === selfUid ? chat.participantBId : chat.participantAId;
+      const otherName =
+        chat.participantAId === selfUid ? chat.participantBName : chat.participantAName;
+      const otherAvatar =
+        chat.participantAId === selfUid ? chat.participantBAvatar : chat.participantAAvatar;
+      if (otherUid && otherUid !== selfUid && !map.has(otherUid)) {
+        map.set(otherUid, {
+          uid: otherUid,
+          displayName: otherName || 'Ami MANGOREMA',
+          avatarUrl: otherAvatar,
+          roleLabel: tr('Discussion privée', 'Direct chat', 'محادثة خاصة'),
+          isFriend: followedSet.has(otherUid),
+        });
+      }
+    }
+
+    for (const fUid of followedFriendUids) {
+      if (fUid && fUid !== selfUid && !map.has(fUid)) {
+        map.set(fUid, {
+          uid: fUid,
+          displayName: `Ami ${fUid.slice(0, 6)}`,
+          isFriend: true,
+        });
+      }
+    }
+
+    return Array.from(map.values());
+  }, [publicProfiles, directChats, followedFriendUids, firebaseUser?.uid, tr]);
+
+  const refreshFriendLocationForContext = (
+    contextType: LocationRefreshContextType,
+    contextTitle?: string,
+    options?: { force?: boolean; showToastOnSuccess?: boolean }
+  ) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (!navigator.geolocation) return;
+
+    const effective = resolveEffectiveGhostSettings(locationPrivacyRef.current);
+    if (effective.ghostMode !== locationPrivacyRef.current.ghostMode) {
+      setLocationPrivacy(effective);
+      saveStoredLocationPrivacy(firebaseUser.uid, effective);
+    }
+
+    if (effective.visibilityMode === 'NONE' || isGhostModeCurrentlyActive(effective)) {
+      if (options?.showToastOnSuccess) {
+        showToast(
+          tr('Partage en pause', 'Sharing Paused', 'المشاركة متوقفة'),
+          isGhostModeCurrentlyActive(effective)
+            ? tr(
+                'Désactivez le Mode Fantôme pour actualiser votre position auprès de vos amis.',
+                'Turn off Ghost Mode to share your refreshed location with friends.',
+                'أوقف وضع الشبح لمشاركة موقعك المحدّث مع أصدقائك.'
+              )
+            : tr(
+                'Votre visibilité est réglée sur « Personne ».',
+                'Your visibility is set to "Nobody".',
+                'تم ضبط ظهورك على «لا أحد».'
+              )
+        );
+      }
+      return;
+    }
+
+    const dedupKey = `${contextType}:${contextTitle || ''}`;
+    const nowMs = Date.now();
+    if (
+      !options?.force &&
+      lastFriendGpsRefreshRef.current &&
+      lastFriendGpsRefreshRef.current.key === dedupKey &&
+      nowMs - lastFriendGpsRefreshRef.current.at < 8_000
+    ) {
+      return;
+    }
+    lastFriendGpsRefreshRef.current = { key: dedupKey, at: nowMs };
+
+    if (options?.showToastOnSuccess) setIsRefreshingFriendPosition(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+        setUserGpsCoords(coords);
+        saveStoredUserGpsCoords(coords);
+        const nowLabel = new Date().toLocaleTimeString(locale, {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setLastOwnFriendLocation({
+          lat: coords[0],
+          lng: coords[1],
+          lastContextType: contextType,
+          lastContextTitle: contextTitle,
+          updatedAtLabel: nowLabel,
+        });
+        void upsertFriendLocationShare(firebaseUser.uid, {
+          userName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+          userAvatar: user.avatar || firebaseUser.photoURL || undefined,
+          lat: coords[0],
+          lng: coords[1],
+          accuracyM: pos.coords.accuracy,
+          settings: effective,
+          allFriendUids: followedFriendUidsRef.current,
+          lastContextType: contextType,
+          lastContextTitle: contextTitle,
+        })
+          .then(() => {
+            if (options?.showToastOnSuccess) {
+              showToast(
+                tr('Position actualisée', 'Position Refreshed', 'تم تحديث الموقع'),
+                tr(
+                  'Vos amis autorisés voient votre dernière position sur la carte.',
+                  'Your allowed friends can now see your updated location on the map.',
+                  'يمكن لأصدقائك المصرح لهم الآن رؤية موقعك المحدّث.'
+                )
+              );
+            }
+          })
+          .catch((err) => console.error('Friend location update error:', err))
+          .finally(() => {
+            if (options?.showToastOnSuccess) setIsRefreshingFriendPosition(false);
+          });
+      },
+      () => {
+        if (options?.showToastOnSuccess) {
+          setIsRefreshingFriendPosition(false);
+          showToast(
+            tr('Accès GPS refusé', 'GPS Access Denied', 'تم رفض الوصول إلى GPS'),
+            tr(
+              'Autorisez la géolocalisation dans votre navigateur pour actualiser votre position.',
+              'Allow geolocation in your browser to refresh your position.',
+              'اسمح بالوصول إلى الموقع في المتصفح لتحديث موقعك.'
+            )
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleSaveLocationPrivacy = async (nextSettings: UserLocationPrivacySettings) => {
+    const clean = resolveEffectiveGhostSettings(nextSettings);
+    setLocationPrivacy(clean);
+    saveStoredLocationPrivacy(firebaseUser?.uid || null, clean);
+
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      try {
+        const saved = await saveUserLocationPrivacyToFirestore(firebaseUser.uid, clean);
+        setLocationPrivacy(saved);
+        saveStoredLocationPrivacy(firebaseUser.uid, saved);
+
+        await syncFriendLocationVisibilityOnly(firebaseUser.uid, {
+          settings: saved,
+          allFriendUids: followedFriendUidsRef.current,
+          userName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+          userAvatar: user.avatar || firebaseUser.photoURL || undefined,
+        });
+
+        const canShareNow =
+          saved.visibilityMode !== 'NONE' && !isGhostModeCurrentlyActive(saved);
+        if (canShareNow) {
+          refreshFriendLocationForContext('MANUAL', 'Carte Explorer', { force: true });
+        }
+      } catch (err) {
+        console.error('Failed saving location privacy settings:', err);
+      }
+    }
+
+    const activeGhost = isGhostModeCurrentlyActive(clean);
+    showToast(
+      activeGhost
+        ? tr('Mode Fantôme activé', 'Ghost Mode Active', 'تم تفعيل وضع الشبح')
+        : clean.visibilityMode === 'NONE'
+        ? tr('Position masquée', 'Location Hidden', 'تم إخفاء الموقع')
+        : tr('Confidentialité mise à jour', 'Privacy Updated', 'تم تحديث الخصوصية'),
+      activeGhost
+        ? tr(
+            'Votre position est masquée pour tous vos amis pendant la durée choisie.',
+            'Your position is hidden from all friends for the selected duration.',
+            'تم إخفاء موقعك عن جميع الأصدقاء طوال المدة المختارة.'
+          )
+        : clean.visibilityMode === 'NONE'
+        ? tr(
+            'Personne ne peut voir votre position sur la carte.',
+            'Nobody can see your location on the map.',
+            'لا يمكن لأحد رؤية موقعك على الخريطة.'
+          )
+        : clean.visibilityMode === 'SELECTED_FRIENDS'
+        ? tr(
+            `Visible uniquement par ${clean.selectedFriendUids.length} ami(s) sélectionné(s).`,
+            `Visible only to ${clean.selectedFriendUids.length} selected friend(s).`,
+            `مرئي فقط لـ ${clean.selectedFriendUids.length} صديق محدد.`
+          )
+        : tr(
+            'Visible par tous vos amis lors de vos parcours, activités et challenges.',
+            'Visible to all your friends across trails, activities, and challenges.',
+            'مرئي لجميع أصدقائك أثناء المسارات والأنشطة والتحديات.'
+          )
+    );
+  };
+
+  const handleToggleFriendFollow = (targetUid: string) => {
+    const exists = followedFriendUids.includes(targetUid);
+    const next = exists
+      ? followedFriendUids.filter((id) => id !== targetUid)
+      : [...followedFriendUids, targetUid];
+    setFollowedFriendUids(next);
+    saveFollowedFriendUids(firebaseUser?.uid || null, next);
+    setUser((prev) => ({
+      ...prev,
+      followedFriendUids: next,
+    }));
+
+    if (firebaseUser && firebaseUser.emailVerified && authReady) {
+      void updateFollowedFriendUidsInFirestore(firebaseUser.uid, next).catch(() => undefined);
+    }
+
+    if (
+      firebaseUser &&
+      firebaseUser.emailVerified &&
+      authReady &&
+      locationPrivacyRef.current.visibilityMode === 'ALL_FRIENDS' &&
+      !isGhostModeCurrentlyActive(locationPrivacyRef.current)
+    ) {
+      void syncFriendLocationVisibilityOnly(firebaseUser.uid, {
+        settings: locationPrivacyRef.current,
+        allFriendUids: next,
+        userName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+        userAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      }).catch(() => undefined);
+    }
+  };
+
+  const openGPSTrackerWithLocationRefresh = (label?: string) => {
+    setIsGPSTrackerOpen(true);
+    refreshFriendLocationForContext('PARCOURS', label || 'Suivi GPS Sentier');
+  };
+
+  const openActivityDetailWithRefresh = (evt: ExpeditionEvent) => {
+    setSelectedEventForDetail(evt);
+    refreshFriendLocationForContext('ACTIVITE', evt.title);
+  };
+
+  const openActivityBookingWithRefresh = (evt: ExpeditionEvent) => {
+    setSelectedEventForCart(evt);
+    refreshFriendLocationForContext('ACTIVITE', evt.title);
+  };
+
+  const openEcoChallengeWithRefresh = (challenge: EcoChallengeDefinition) => {
+    setSelectedEcoChallengeForModal(challenge);
+    refreshFriendLocationForContext('CHALLENGE', challenge.challengeTitle || challenge.eventTitle);
+  };
+
   const handleFocusActivityOnMap = (evt: ExpeditionEvent) => {
     if (evt.locationEnabled === false) {
       showToast(
@@ -3497,6 +5737,7 @@ export default function App() {
       handleChangeWorkspaceMode('explorer');
     }
     setActiveTab('explorer');
+    refreshFriendLocationForContext('PARCOURS', evt.parkName || evt.title);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -4031,6 +6272,10 @@ export default function App() {
         directChatsCount={directChats.length}
         activeAlertsCount={activeAlertsCount}
         isAuthenticated={Boolean(firebaseUser)}
+        isAdmin={isSuperadmin}
+        liveTrackingCount={activeLiveTrackingCount}
+        liveSosCount={sosLiveTrackingCount}
+        onOpenSuperadminLiveTracking={() => setIsSuperadminLiveModalOpen(true)}
       />
 
       {/* Workspace Version Switcher + Gabonese Scenery Switcher */}
@@ -4082,6 +6327,38 @@ export default function App() {
           </div>
         )}
 
+        {/* Superadmin Real-Time SOS Participant Banner */}
+        {isSuperadmin && sosLiveTrackingCount > 0 && (
+          <div className="mx-4 mt-2 p-3 rounded-2xl bg-rose-950/85 border-2 border-rose-500 text-white shadow-xl flex flex-wrap items-center justify-between gap-2 z-40 animate-in slide-in-from-top-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertTriangle className="w-5 h-5 text-rose-300 animate-pulse shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold truncate">
+                  {tr(
+                    `ALERTE SOS PARTICIPANT (${sosLiveTrackingCount})`,
+                    `PARTICIPANT SOS ALERT (${sosLiveTrackingCount})`,
+                    `تنبيه طوارئ مشارك (${sosLiveTrackingCount})`
+                  )}
+                </p>
+                <p className="text-[11px] text-rose-100/90 truncate">
+                  {mergedSuperadminLiveLocations
+                    .filter((l) => l.status === 'SOS')
+                    .map((l) => `${l.userName} · ${l.activityTitle}`)
+                    .join(' | ')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsSuperadminLiveModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-white text-rose-950 font-black text-xs flex items-center gap-1.5 hover:bg-rose-100 transition shrink-0"
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>{tr('Localiser maintenant', 'Locate now', 'تحديد الموقع الآن')}</span>
+            </button>
+          </div>
+        )}
+
         {/* Main View Area */}
         <main className="flex-1 w-full max-w-full min-w-0 overflow-y-auto overflow-x-clip no-scrollbar pb-nav-safe lg:pb-0 px-safe">
           <Suspense
@@ -4113,8 +6390,8 @@ export default function App() {
               proProfile={myProProfile}
               settlementSettings={businessSettings.professional || null}
               myListings={myListings}
-              orders={marketplaceOrders}
-              bookings={bookings}
+              orders={effectiveMarketplaceOrders}
+              bookings={effectiveBookings}
               vendorOrders={vendorOrders}
               onUpdateVendorOrderStatus={handleUpdateVendorOrderStatus}
               onSaveProProfile={handleSaveProProfile}
@@ -4122,6 +6399,15 @@ export default function App() {
               onCreateListing={handleCreateVendorListing}
               onUpdateListing={handleUpdateVendorListing}
               onDeleteListing={handleDeleteVendorListing}
+              shuttles={shuttles}
+              shuttleLiveLocations={shuttleLiveLocations}
+              onUpsertShuttleSchedule={handleUpsertShuttleSchedule}
+              onDeleteShuttleSchedule={handleDeleteShuttleSchedule}
+              onToggleShuttleGpsTracking={handleToggleShuttleGpsTracking}
+              activeTrackingShuttleId={activeDriverTrackingShuttleId}
+              boardingCheckins={boardingCheckins}
+              onValidateBoardingQr={handleValidateBoardingQr}
+              isOnline={isOnline}
             />
           ) : workspaceMode === 'store' ? (
             <StoreWorkspace
@@ -4162,6 +6448,9 @@ export default function App() {
               publicProfiles={publicProfiles}
               onCreateStoreOffer={handleCreateStoreOffer}
               onCancelStoreOffer={handleCancelStoreOffer}
+              rentalInspections={rentalInspections}
+              onSaveRentalInspectionPhoto={handleSaveRentalInspectionPhoto}
+              onResolveRentalDeposit={handleResolveRentalDeposit}
             />
           ) : (
             <>
@@ -4173,9 +6462,9 @@ export default function App() {
                   ecoChallenges={ecoChallenges}
                   ecoPoints={user.ecoPoints ?? 0}
                   communityActivitiesCount={communityActivities.length}
-                  onSelectEvent={(evt) => setSelectedEventForCart(evt)}
+                  onSelectEvent={(evt) => openActivityBookingWithRefresh(evt)}
                   onOpenShuttles={() => setIsShuttleModalOpen(true)}
-                  onOpenGPSTracker={() => setIsGPSTrackerOpen(true)}
+                  onOpenGPSTracker={() => openGPSTrackerWithLocationRefresh()}
                   onOpenChecklist={() => setIsChecklistOpen(true)}
                   onOpenSOS={() => setIsSOSModalOpen(true)}
                   onNavigateTab={(tab) => setActiveTab(tab)}
@@ -4185,9 +6474,9 @@ export default function App() {
                     const next =
                       ECO_CHALLENGES_CATALOG.find((c) => !completedEventIds.has(c.eventId)) ||
                       ECO_CHALLENGES_CATALOG[0];
-                    setSelectedEcoChallengeForModal(next);
+                    openEcoChallengeWithRefresh(next);
                   }}
-                  onOpenChallengeModal={(challenge) => setSelectedEcoChallengeForModal(challenge)}
+                  onOpenChallengeModal={(challenge) => openEcoChallengeWithRefresh(challenge)}
                   onOpenCommunity={(tab) => handleOpenCommunity(tab)}
                   onNotifyBanner={(title, body) => setActiveAlertBanner({ title, body })}
                   onSyncNotificationsCount={() => {
@@ -4198,7 +6487,22 @@ export default function App() {
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
                   onOpenPresentation={() => setShowSplash(true)}
+                  user={user}
+                  bookingsCount={bookings.length}
+                  ecoLogsCount={ecoLogs.length}
+                  contributionsCount={
+                    firebaseUser
+                      ? siteContributions.filter((c) => c.userId === firebaseUser.uid).length
+                      : 0
+                  }
+                  onOpenTotem={() => {
+                    setProfileSubTab('parametres');
+                    setActiveTab('profil');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                 />
               )}
 
@@ -4225,13 +6529,14 @@ export default function App() {
                         }
                       : null
                   }
-                  onSelectEvent={(evt) => setSelectedEventForCart(evt)}
-                  onOpenGPSTracker={() => setIsGPSTrackerOpen(true)}
+                  onSelectEvent={(evt) => openActivityBookingWithRefresh(evt)}
+                  onOpenGPSTracker={() => openGPSTrackerWithLocationRefresh()}
                   onBookExpert={(exp) => setSelectedExpertForBooking(exp)}
                   onSignInGoogle={handleSignInGoogle}
                   onAddReview={handleAddExpeditionReview}
                   onDeleteReview={handleDeleteExpeditionReview}
                   userProfile={user}
+                  publicProfiles={publicProfiles}
                   siteContributions={siteContributions}
                   onPublishSiteContribution={handlePublishSiteContribution}
                   onDeleteSiteContribution={handleDeleteSiteContribution}
@@ -4241,10 +6546,31 @@ export default function App() {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   isFreeTier={isFreeTier}
+                  isAdmin={isSuperadmin}
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                  friendLocations={visibleFriendLocations}
+                  locationPrivacy={locationPrivacy}
+                  onOpenPrivacySettings={() => setIsMapPrivacyModalOpen(true)}
+                  onRefreshTrailContext={(parkId) =>
+                    refreshFriendLocationForContext(
+                      'PARCOURS',
+                      parkId === 'all' ? 'Carte Gabon' : parkId
+                    )
+                  }
+                  communityTrails={communityTrails}
+                  mapFieldMarkers={mapFieldMarkers}
+                  shuttles={shuttles}
+                  shuttleLiveLocations={shuttleLiveLocations}
+                  onSaveCommunityTrail={handleSaveCommunityTrail}
+                  onDeleteCommunityTrail={handleDeleteCommunityTrail}
+                  onSaveMapFieldMarker={handleSaveMapFieldMarker}
+                  onDeleteMapFieldMarker={handleDeleteMapFieldMarker}
+                  onOpenCart={() => setIsCartOpen(true)}
                 />
               )}
 
@@ -4261,8 +6587,8 @@ export default function App() {
                   onActivateUserLocation={handleActivateUserLocation}
                   onLocateOnMap={handleFocusActivityOnMap}
                   onToggleFavorite={handleToggleFavoriteEvent}
-                  onOpenDetail={(evt) => setSelectedEventForDetail(evt)}
-                  onSelectEvent={(evt) => setSelectedEventForCart(evt)}
+                  onOpenDetail={(evt) => openActivityDetailWithRefresh(evt)}
+                  onSelectEvent={(evt) => openActivityBookingWithRefresh(evt)}
                   onQuickAddToCart={(evt) => {
                     addEventToCart(evt, { participants: 1, guideIncluded: true });
                     const locEvt = localizeEvent(evt, lang);
@@ -4277,7 +6603,7 @@ export default function App() {
                   }}
                   onOpenEcoChallenge={(evt) => {
                     const challenge = getEcoChallengeByEventId(evt.id);
-                    if (challenge) setSelectedEcoChallengeForModal(challenge);
+                    if (challenge) openEcoChallengeWithRefresh(challenge);
                   }}
                   onOpenCommunity={(tab) => handleOpenCommunity(tab)}
                   onNavigateShuttles={() => setActiveTab('transports')}
@@ -4285,7 +6611,16 @@ export default function App() {
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                  isAdmin={isSuperadmin}
+                  liveTrackingCount={activeLiveTrackingCount}
+                  liveSosCount={sosLiveTrackingCount}
+                  onOpenSuperadminLiveTracking={() => setIsSuperadminLiveModalOpen(true)}
+                  activeLiveActivityId={liveTracking.activeTarget?.activityId || null}
+                  onStartLiveShare={handleStartLiveShareForEvent}
+                  onStopLiveShare={() => void handleStopLiveShare()}
                 />
               )}
 
@@ -4307,6 +6642,8 @@ export default function App() {
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
                   onNavigateTab={(tab) => setActiveTab(tab)}
                 />
               )}
@@ -4314,6 +6651,7 @@ export default function App() {
               {activeTab === 'transports' && (
                 <TransportsView
                   shuttles={shuttles}
+                  shuttleLiveLocations={shuttleLiveLocations}
                   onOpenBookingModal={(shuttle) => {
                     setFocusedShuttleId(shuttle?.id || null);
                     setIsShuttleModalOpen(true);
@@ -4325,23 +6663,48 @@ export default function App() {
                       msg
                     )
                   }
-                  onShuttleAddedToCart={(shuttle) => {
+                  onShuttleAddedToCart={(shuttle, selectedStop) => {
                     const locShuttle = localizeShuttle(shuttle, lang);
+                    const stopSuffix = selectedStop
+                      ? ` · ${selectedStop.name} (${selectedStop.pickupTime})`
+                      : ` (${shuttle.departureTime})`;
                     showToast(
                       tr('Navette ajoutée au Panier', 'Shuttle Added to Cart', 'تمت إضافة الحافلة إلى السلة'),
                       tr(
-                        `${locShuttle.type} (${shuttle.departureTime}) ajoutée au Panier Unifié.`,
-                        `${locShuttle.type} (${shuttle.departureTime}) added to Unified Cart.`,
-                        `تمت إضافة ${locShuttle.type} (${shuttle.departureTime}) إلى السلة الموحدة.`
+                        `${locShuttle.type}${stopSuffix} ajoutée au Panier Unifié.`,
+                        `${locShuttle.type}${stopSuffix} added to Unified Cart.`,
+                        `تمت إضافة ${locShuttle.type}${stopSuffix} إلى السلة الموحدة.`
                       )
                     );
                   }}
+                  isFreeTier={isFreeTier}
+                  dismissedAdIds={dismissedAdIds}
+                  onDismissAd={handleDismissAd}
+                  onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
+                  onNavigateTab={(tab) => setActiveTab(tab)}
                 />
               )}
 
               {activeTab === 'safety' && (
                 <SafetyView
                   incidents={incidents}
+                  authUser={
+                    firebaseUser && firebaseUser.emailVerified
+                      ? {
+                          uid: firebaseUser.uid,
+                          email: firebaseUser.email,
+                          displayName: firebaseUser.displayName,
+                          photoURL: firebaseUser.photoURL,
+                        }
+                      : null
+                  }
+                  userProfile={user}
+                  communityTrails={communityTrails}
+                  mapFieldMarkers={mapFieldMarkers}
+                  onSignInGoogle={handleSignInGoogle}
+                  onNotifyToast={showToast}
                   onOpenSOS={() => setIsSOSModalOpen(true)}
                   onAddIncident={handleAddIncident}
                   onNotifyBanner={(title, body) => setActiveAlertBanner({ title, body })}
@@ -4349,6 +6712,22 @@ export default function App() {
                     const notifs = getStoredNotifications();
                     setActiveAlertsCount(notifs.filter((n) => n.enabled).length);
                   }}
+                  isFreeTier={isFreeTier}
+                  dismissedAdIds={dismissedAdIds}
+                  onDismissAd={handleDismissAd}
+                  onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
+                  onNavigateTab={(tab) => setActiveTab(tab)}
+                  activeSafetyCheckin={activeSafetyCheckin}
+                  recentSafetyCheckins={safetyCheckins}
+                  trustedContacts={trustedContacts}
+                  userLastCoords={
+                    userGpsCoords && isValidCoords(userGpsCoords) ? userGpsCoords : [0.4162, 9.4673]
+                  }
+                  onStartSafetyCheckin={handleStartSafetyCheckin}
+                  onConfirmSafeReturn={handleConfirmSafeReturn}
+                  onCancelSafetyCheckin={handleCancelSafetyCheckin}
                 />
               )}
 
@@ -4381,6 +6760,8 @@ export default function App() {
                   dismissedAdIds={dismissedAdIds}
                   onDismissAd={handleDismissAd}
                   onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
                   onNavigateTab={(tab) => setActiveTab(tab)}
                 />
               )}
@@ -4418,17 +6799,49 @@ export default function App() {
                   onDeleteSiteContribution={handleDeleteSiteContribution}
                   onSendDirectChatMessage={handleSendDirectChatMessage}
                   onDeleteDirectChatMessage={handleDeleteDirectChatMessage}
+                  totemProgression={currentTotemProgression}
+                  followedFriendUids={followedFriendUids}
+                  onToggleFollowFriend={handleToggleFriendFollow}
+                  onUploadProfileAvatar={handleUploadProfileAvatarDirect}
                   onOpenProfile={() => {
+                    setProfileSubTab('apercu');
                     setActiveTab('profil');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
+                  onOpenTotemSettings={() => {
+                    setProfileSubTab('parametres');
+                    setActiveTab('profil');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  onOpenLevelUpCelebration={() =>
+                    setTotemLevelUpModalState({
+                      isOpen: true,
+                      previousStage: currentTotemProgression.stageInfo.stage,
+                    })
+                  }
+                  isFreeTier={isFreeTier}
+                  dismissedAdIds={dismissedAdIds}
+                  onDismissAd={handleDismissAd}
+                  onUpgradeAdFree={handleUpgradeAdFree}
+                  userEcoPoints={user.ecoPoints ?? 0}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
+                  onOpenReferral={() => {
+                    setProfileSubTab('parametres');
+                    setActiveTab('profil');
+                    window.setTimeout(() => {
+                      document
+                        .getElementById('profile-referral-program')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 120);
+                  }}
+                  onNavigateTab={(tab) => setActiveTab(tab)}
                 />
               )}
 
               {activeTab === 'profil' && (
                 <ProfileView
                   user={user}
-                  bookings={bookings}
+                  bookings={effectiveBookings}
                   photos={photos}
                   events={dynamicEvents}
                   ecoChallenges={ecoChallenges}
@@ -4440,12 +6853,12 @@ export default function App() {
                   onSaveTrustedContact={handleSaveTrustedContact}
                   onUpdateTrustedContact={handleUpdateTrustedContact}
                   onDeleteTrustedContact={handleDeleteTrustedContact}
-                  marketplaceOrders={marketplaceOrders}
+                  marketplaceOrders={effectiveMarketplaceOrders}
                   onOpenVendorPortal={() => setIsVendorPortalOpen(true)}
                   onSwitchWorkspaceMode={(mode) => handleChangeWorkspaceMode(mode)}
                   onConfirmPendingOrder={handleConfirmPendingOrder}
                   onRefundOrder={handleRefundOrder}
-                  onOpenEcoChallengeModal={(challenge) => setSelectedEcoChallengeForModal(challenge)}
+                  onOpenEcoChallengeModal={(challenge) => openEcoChallengeWithRefresh(challenge)}
                   onOpenChecklist={() => setIsChecklistOpen(true)}
                   onOpenCapacitorGuide={() => setIsCapacitorGuideOpen(true)}
                   onReplayOnboarding={() => setShowSplash(true)}
@@ -4511,6 +6924,20 @@ export default function App() {
                   myReceivedStoreOffers={myReceivedStoreOffers}
                   onUseStoreOffer={handleUseStoreOffer}
                   onDeclineStoreOffer={handleDeclineStoreOffer}
+                  liveTrackingCount={activeLiveTrackingCount}
+                  liveSosCount={sosLiveTrackingCount}
+                  onOpenSuperadminLiveTracking={() => setIsSuperadminLiveModalOpen(true)}
+                  onUpdateAccountEnhancements={handleUpdateAccountEnhancements}
+                  onRedeemAdFreePass={handleRedeemAdFreePass}
+                  rentalInspections={rentalInspections}
+                  onSaveRentalInspectionPhoto={handleSaveRentalInspectionPhoto}
+                  myReferralClaim={myReferralClaim}
+                  sponsorReferralClaims={sponsorReferralClaims}
+                  onClaimReferralCode={handleClaimReferralCode}
+                  onNavigateTab={(tab) => {
+                    setActiveTab(tab);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
                 />
               )}
             </>
@@ -4574,6 +7001,7 @@ export default function App() {
 
         <ShuttleBookingModal
           shuttles={shuttles}
+          shuttleLiveLocations={shuttleLiveLocations}
           isOpen={isShuttleModalOpen}
           focusedShuttleId={focusedShuttleId}
           onClose={() => {
@@ -4665,7 +7093,7 @@ export default function App() {
             const notifs = getStoredNotifications();
             setActiveAlertsCount(notifs.filter((n) => n.enabled).length);
           }}
-          bookings={bookings}
+          bookings={effectiveBookings}
           onTriggerTestBanner={(title, body) => {
             setActiveAlertBanner({ title, body });
           }}
@@ -4763,11 +7191,17 @@ export default function App() {
             setSelectedEventForDetail(null);
             setSelectedEventForCart(evt);
           }}
+          isLiveSharingThisActivity={
+            Boolean(selectedEventForDetail && liveTracking.activeTarget?.activityId === selectedEventForDetail.id)
+          }
+          onStartLiveShare={handleStartLiveShareForEvent}
+          onStopLiveShare={() => void handleStopLiveShare()}
         />
 
         <UnifiedCartModal
           userId={firebaseUser?.uid || null}
           userPhone={user.phone}
+          userEcoPoints={user.ecoPoints ?? 0}
           onOrderCompleted={(order) => {
             void handleMarketplaceOrderCompleted(order);
             void refreshVendorOrders();
@@ -4892,6 +7326,165 @@ export default function App() {
             />
           )}
         </Suspense>
+
+        <Suspense fallback={null}>
+          {isSuperadmin && isSuperadminLiveModalOpen && (
+            <SuperadminLiveTrackingModal
+              isOpen={isSuperadminLiveModalOpen}
+              onClose={() => setIsSuperadminLiveModalOpen(false)}
+              locations={mergedSuperadminLiveLocations}
+              wsConnected={liveWsConnected}
+              onUpdateStatus={adminUpdateActivityLiveLocationStatus}
+              onDeleteLocation={deleteActivityLiveLocation}
+            />
+          )}
+        </Suspense>
+
+        <Suspense fallback={null}>
+          {isMapPrivacyModalOpen && (
+            <MapPrivacySettingsModal
+              isOpen={isMapPrivacyModalOpen}
+              onClose={() => setIsMapPrivacyModalOpen(false)}
+              isSignedIn={Boolean(firebaseUser && firebaseUser.emailVerified)}
+              onSignInGoogle={() => void handleSignInGoogle()}
+              settings={locationPrivacy}
+              friends={friendDirectoryOptions}
+              onSaveSettings={handleSaveLocationPrivacy}
+              onToggleFriendFollow={handleToggleFriendFollow}
+              onManualRefreshPosition={() =>
+                refreshFriendLocationForContext('MANUAL', 'Carte Explorer', {
+                  force: true,
+                  showToastOnSuccess: true,
+                })
+              }
+              isRefreshingPosition={isRefreshingFriendPosition}
+              lastSharedLocation={lastOwnFriendLocation}
+            />
+          )}
+        </Suspense>
+
+        <Suspense fallback={null}>
+          {totemLevelUpModalState.isOpen && (
+            <TotemLevelUpModal
+              isOpen={totemLevelUpModalState.isOpen}
+              previousStage={totemLevelUpModalState.previousStage}
+              progression={currentTotemProgression}
+              user={user}
+              onClose={() =>
+                setTotemLevelUpModalState((prev) => ({ ...prev, isOpen: false }))
+              }
+              onShareToSocialFeed={
+                firebaseUser && firebaseUser.emailVerified && authReady
+                  ? (payload) => handlePublishCommunityActivity(payload)
+                  : undefined
+              }
+            />
+          )}
+        </Suspense>
+
+        {/* Participant Floating Live GPS Broadcast Bar */}
+        {liveTracking.isSharing && liveTracking.activeTarget && (
+          <div className="fixed bottom-20 lg:bottom-4 right-3 left-3 sm:left-auto sm:w-[400px] z-[1100] rounded-2xl glass-modal border border-emerald-500/45 shadow-2xl p-3 animate-in slide-in-from-bottom-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    liveTracking.status === 'SOS'
+                      ? 'bg-rose-500 animate-ping'
+                      : liveTracking.status === 'PAUSED'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400 animate-pulse'
+                  }`}
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                    {liveTracking.status === 'SOS'
+                      ? tr('SOS DIFFUSÉ · Supervision alertée', 'SOS BROADCASTING · Supervision alerted', 'بث الطوارئ · تم تنبيه الإشراف')
+                      : liveTracking.status === 'PAUSED'
+                      ? tr('GPS Live en pause', 'Live GPS Paused', 'GPS المباشر متوقف مؤقتًا')
+                      : tr('GPS Live actif (Superadmin)', 'Live GPS Active (Superadmin)', 'GPS المباشر نشط')}
+                  </p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                    {liveTracking.activeTarget.activityTitle}
+                    {liveTracking.lastFix?.accuracyM
+                      ? ` · ±${Math.round(liveTracking.lastFix.accuracyM)}m`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleStopLiveShare()}
+                aria-label={tr('Arrêter GPS Live', 'Stop Live GPS', 'إيقاف GPS المباشر')}
+                className="p-1.5 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 text-slate-700 dark:text-white transition shrink-0"
+              >
+                <Square className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {liveTracking.gpsError && (
+              <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 rounded-lg px-2 py-1">
+                {liveTracking.gpsError}
+              </p>
+            )}
+
+            <div className="mt-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={liveTracking.togglePause}
+                className="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold bg-stone-100 dark:bg-white/10 hover:bg-stone-200 dark:hover:bg-white/15 text-slate-800 dark:text-white flex items-center justify-center gap-1 transition"
+              >
+                {liveTracking.status === 'PAUSED' ? (
+                  <>
+                    <Play className="w-3 h-3" />
+                    <span>{tr('Reprendre', 'Resume', 'استئناف')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Pause className="w-3 h-3" />
+                    <span>{tr('Pause', 'Pause', 'إيقاف مؤقت')}</span>
+                  </>
+                )}
+              </button>
+
+              {liveTracking.status === 'SOS' ? (
+                <button
+                  type="button"
+                  onClick={liveTracking.clearSos}
+                  className="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold bg-amber-500 text-slate-950 flex items-center justify-center gap-1 transition"
+                >
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>{tr('Annuler SOS', 'Clear SOS', 'إلغاء الطوارئ')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    liveTracking.triggerSos(
+                      tr(
+                        'Demande d’assistance urgente sur le parcours',
+                        'Urgent assistance requested on trail',
+                        'طلب مساعدة عاجلة على المسار'
+                      )
+                    )
+                  }
+                  className="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-black bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center gap-1 transition"
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>{tr('Alerte SOS', 'SOS Alert', 'تنبيه طوارئ')}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleStopLiveShare()}
+                className="py-1.5 px-2.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-white transition"
+              >
+                {tr('Arrêter', 'Stop', 'إيقاف')}
+              </button>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

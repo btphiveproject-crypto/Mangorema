@@ -100,6 +100,40 @@ export function calculateDistanceKm(from: [number, number], to: [number, number]
   return R * c;
 }
 
+export function isValidTrailCoords(
+  coords?: Array<[number, number]> | null
+): coords is Array<[number, number]> {
+  if (!Array.isArray(coords) || coords.length < 2 || coords.length > 80) return false;
+  return coords.every((pt) => isValidCoords(pt));
+}
+
+export function calculateTrailDistanceKm(coords: Array<[number, number]>): number {
+  if (!Array.isArray(coords) || coords.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < coords.length; i++) {
+    if (isValidCoords(coords[i - 1]) && isValidCoords(coords[i])) {
+      total += calculateDistanceKm(coords[i - 1], coords[i]);
+    }
+  }
+  return Math.round(total * 100) / 100;
+}
+
+export function findNearestGabonPark(coords: [number, number]): {
+  label: string;
+  coords: [number, number];
+  distanceKm: number;
+} | null {
+  if (!isValidCoords(coords)) return null;
+  let best: { label: string; coords: [number, number]; distanceKm: number } | null = null;
+  for (const preset of GABON_PARK_COORDS_PRESETS) {
+    const distanceKm = calculateDistanceKm(coords, preset.coords);
+    if (!best || distanceKm < best.distanceKm) {
+      best = { label: preset.label, coords: preset.coords, distanceKm };
+    }
+  }
+  return best;
+}
+
 export function formatDistanceKm(km: number): string {
   if (!Number.isFinite(km) || km < 0) return '—';
   if (km < 1) {

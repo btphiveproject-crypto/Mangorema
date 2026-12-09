@@ -21,8 +21,11 @@ import {
   AccountType,
   StoreProfile,
   StoreOffer,
+  TabType,
+  RentalConditionInspection,
+  ReferralClaimRecord,
 } from '../../types';
-import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle, ShieldCheck, Compass, Gift, Tag, ReceiptText } from 'lucide-react';
+import { Award, QrCode, Smartphone, Backpack, HelpCircle, CheckCircle2, ChevronRight, Bus, Tent, UserCheck, Heart, Camera, Eye, Plus, Star, Sparkles, MapPin, Check, X, ArrowRight, ImagePlus, Calendar, CalendarPlus, CalendarCheck, Download, ExternalLink, Map, HardDrive, Bell, BellRing, Clock, LogIn, LogOut, Cloud, Loader2, Moon, Sun, Share2, Globe, Briefcase, ShoppingBag, RotateCcw, Store, MessageSquare, Pencil, User, Settings, AlertCircle, ShieldCheck, Compass, Gift, Tag, ReceiptText, Radio } from 'lucide-react';
 import { ACCOUNT_TYPES_CATALOG, getAccountTypeShortLabel, getAccountTypeMeta } from '../../data/accountTypes';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -46,6 +49,7 @@ import { EcoLogSection } from '../EcoLogSection';
 import { ContactsSyncSection } from '../ContactsSyncSection';
 import { GmailExpeditionSection } from '../GmailExpeditionSection';
 import { BookingDetailModal } from '../BookingDetailModal';
+import { ExpeditionCountdownRow, useCountdownNowMs } from '../ExpeditionCountdownRow';
 import { ExpeditionShareModal } from '../ExpeditionShareModal';
 import { AdventureLogbookSection } from '../AdventureLogbookSection';
 import { SiteContributionsSection, SiteContributionDraftInput } from '../SiteContributionsSection';
@@ -53,8 +57,25 @@ import { SubmitSiteSection, SubmittedSiteDraftInput } from '../SubmitSiteSection
 import { PrivateChatSection, ChatRecipientTarget } from '../PrivateChatSection';
 import { TransactionHistorySection, buildUnifiedTransactions } from '../TransactionHistorySection';
 import { MediaCaptureBox } from '../MediaCaptureBox';
+import { RentalInspectionPanel, SaveRentalInspectionPhotoInput } from '../RentalInspectionPanel';
+import { ReferralProgramCard } from '../ReferralProgramCard';
+import { AccountSettingsEnhancements } from '../AccountSettingsEnhancements';
+import { TotemMedallion3D } from '../TotemMedallion3D';
 import { GABON_SITES_CATALOG } from '../../data/gabonSites';
 import { ALL_VIRTUAL_ECO_BADGES } from '../../data/ecoChallenges';
+import {
+  ACTIVITY_POINT_RULES,
+  AD_FREE_PASS_POINTS_COST,
+  formatRulePointsRange,
+  isAdFreeUnlocked,
+} from '../../data/activityPoints';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import {
+  computeTotemProgression,
+  localizeTotemAnimal,
+  localizeTotemStage,
+  type TotemGrowthMission,
+} from '../../data/totemAnimals';
 import {
   ThemeMode,
   ThemeSchedule,
@@ -160,6 +181,19 @@ interface ProfileViewProps {
   myReceivedStoreOffers?: StoreOffer[];
   onUseStoreOffer?: (offer: StoreOffer) => void;
   onDeclineStoreOffer?: (offer: StoreOffer) => Promise<void>;
+  liveTrackingCount?: number;
+  liveSosCount?: number;
+  onOpenSuperadminLiveTracking?: () => void;
+  onUpdateAccountEnhancements?: (
+    patch: Partial<Pick<UserProfile, 'biometrics' | 'totemAnimal' | 'totemNickname' | 'googleFit' | 'socialLinks'>>
+  ) => Promise<void>;
+  onNavigateTab?: (tab: TabType) => void;
+  onRedeemAdFreePass?: () => Promise<void> | void;
+  rentalInspections?: RentalConditionInspection[];
+  onSaveRentalInspectionPhoto?: (input: SaveRentalInspectionPhotoInput) => Promise<void>;
+  myReferralClaim?: ReferralClaimRecord | null;
+  sponsorReferralClaims?: ReferralClaimRecord[];
+  onClaimReferralCode?: (code: string) => Promise<void>;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -232,8 +266,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   myReceivedStoreOffers = [],
   onUseStoreOffer,
   onDeclineStoreOffer,
+  liveTrackingCount = 0,
+  liveSosCount = 0,
+  onOpenSuperadminLiveTracking,
+  onUpdateAccountEnhancements,
+  onNavigateTab,
+  onRedeemAdFreePass,
+  rentalInspections = [],
+  onSaveRentalInspectionPhoto,
+  myReferralClaim = null,
+  sponsorReferralClaims = [],
+  onClaimReferralCode,
 }) => {
   const { lang, setLang, isRTL, locale, t, tr } = useLanguage();
+  const isOnline = useOnlineStatus();
   const isAdmin = authUser?.email === 'stephaneakagah@gmail.com';
   const effectiveVerificationStatus =
     user.verificationStatus ||
@@ -445,6 +491,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const unifiedPasses = mergeUnifiedPasses(bookings, marketplaceOrders, events);
   const allPassBookings = unifiedPasses.map((p) => p.booking);
   const unifiedTransactions = buildUnifiedTransactions(bookings, marketplaceOrders);
+  const countdownNowMs = useCountdownNowMs(
+    currentSubTab === 'billets' && unifiedPasses.length > 0
+  );
 
   const handleDownloadAllICS = () => {
     if (allPassBookings.length === 0) return;
@@ -614,6 +663,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </span>
                   </button>
                 )}
+                {isAdmin && onOpenSuperadminLiveTracking && (
+                  <button
+                    type="button"
+                    onClick={onOpenSuperadminLiveTracking}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 transition whitespace-nowrap border ${
+                      liveSosCount > 0
+                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-800 dark:text-rose-200 animate-pulse'
+                        : liveTrackingCount > 0
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                        : 'glass-surface border-stone-300 dark:border-white/15 text-slate-700 dark:text-slate-200 hover:border-emerald-500/50'
+                    }`}
+                  >
+                    <Radio className="w-3 h-3 shrink-0" />
+                    <span>
+                      {liveSosCount > 0
+                        ? `${tr('SOS Live', 'SOS Live', 'طوارئ مباشر')} · ${liveSosCount}`
+                        : liveTrackingCount > 0
+                        ? `${tr('Suivi GPS Live', 'Live GPS Tracking', 'تتبع GPS المباشر')} · ${liveTrackingCount}`
+                        : tr('Suivi GPS Live', 'Live GPS Tracking', 'تتبع GPS المباشر')}
+                    </span>
+                  </button>
+                )}
                 {onOpenIdentificationGate && (
                   <button
                     type="button"
@@ -657,6 +728,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {user.phone}
                 {` · ${ownContributionsCount} ${ownContributionsCount > 1 ? t.profile.contributionPlural : t.profile.contributionSingular}`}
               </p>
+
+              {(() => {
+                const totemProg = computeTotemProgression({
+                  user,
+                  bookingsCount: bookings.length,
+                  ecoChallengesCount: ecoChallenges.length,
+                  ecoLogsCount: ecoLogs.length,
+                  contributionsCount: ownContributionsCount,
+                });
+                const locAnimal = localizeTotemAnimal(totemProg.animal, lang);
+                const locStage = localizeTotemStage(totemProg.stageInfo, lang);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentSubTab('parametres')}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline pt-0.5 tabular-nums"
+                  >
+                    <span>{locAnimal.emoji}</span>
+                    <span>
+                      {locAnimal.name} · {locStage.label} · {totemProg.xp.toLocaleString(locale)} XP · {(user.ecoPoints ?? 0).toLocaleString(locale)} {tr('pts activités', 'activity pts', 'نقطة نشاط')}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
           </div>
 
@@ -1128,6 +1223,89 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         <div className="lg:col-span-5 space-y-5">
+      {/* MON ANIMAL TOTEM ÉVOLUTIF (APERÇU) */}
+      {(() => {
+        const totemProg = computeTotemProgression({
+          user,
+          bookingsCount: bookings.length,
+          ecoChallengesCount: ecoChallenges.length,
+          ecoLogsCount: ecoLogs.length,
+          contributionsCount: ownContributionsCount,
+        });
+        const locTotem = localizeTotemAnimal(totemProg.animal, lang);
+        const locTotemStage = localizeTotemStage(totemProg.stageInfo, lang);
+        const totemDisplayTitle = user.totemNickname?.trim()
+          ? `${user.totemNickname.trim()} · ${locTotem.name}`
+          : locTotem.name;
+
+        return (
+          <div
+            className={`rounded-3xl bg-gradient-to-br ${totemProg.animal.bgGradient} border border-amber-500/35 p-4 text-white space-y-3 shadow-sm`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Mon Animal Totem', 'My Spirit Totem', 'حيوان الطوطم')}</span>
+              </span>
+              <span className="text-[11px] font-mono font-bold text-emerald-300 tabular-nums">
+                {totemProg.xp.toLocaleString(locale)} XP · {tr('Niv.', 'Lv.', 'مستوى')} {totemProg.stageInfo.stage}/5
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3.5">
+              <TotemMedallion3D
+                animalId={totemProg.animal.id}
+                stage={totemProg.stageInfo.stage}
+                size="md"
+                selected
+                dormant={totemProg.vitality.state === 'dormant'}
+              />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <h3 className="font-serif-display font-bold text-base text-white truncate">
+                  {totemDisplayTitle}
+                </h3>
+                <p className="text-[11px] text-emerald-300 font-semibold truncate">
+                  {locTotemStage.label}
+                </p>
+                <p className="text-[10px] text-amber-200/85 truncate">
+                  {locTotem.material}
+                </p>
+                <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: `${Math.max(8, totemProg.progressPercent)}%`,
+                      background: `linear-gradient(90deg, ${totemProg.animal.primaryColor}, ${totemProg.animal.accentColor})`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-300 font-mono tabular-nums">
+                  <span>
+                    {tr('Vitalité', 'Vitality', 'الحيوية')}: {totemProg.vitality.vitalityPercent}%
+                  </span>
+                  <span>
+                    {tr('Endurance', 'Endurance', 'التحمل')}: {totemProg.attributes.endurance}/100
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentSubTab('parametres');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-white/12 hover:bg-white/20 border border-white/15 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>{tr('Ouvrir l’Atelier 3D & Faire Grandir', 'Open 3D Studio & Grow Totem', 'فتح الاستوديو ثلاثي الأبعاد')}</span>
+              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
+            </button>
+          </div>
+        );
+      })()}
+
       {/* VALIDATION D'IDENTITÉ & NUMÉRO DE TÉLÉPHONE */}
       {onOpenVerificationModal && (
         <div className="glass-card border-emerald-500/35 rounded-3xl p-4 space-y-3">
@@ -1584,7 +1762,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       {/* SECTION 2 : DÉFIS ÉCOLOGIQUES DANS APERÇU */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <div id="profile-eco-challenges" className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         {onOpenEcoChallengeModal && (
           <WeeklyEcoChallengesSection
             completions={ecoChallenges}
@@ -1610,6 +1788,65 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           />
         )}
       </div>
+
+      {/* SECTION 2B : BARÈME DES POINTS À CHAQUE ACTIVITÉ */}
+      <section
+        id="profile-activity-points"
+        aria-label={tr('Points par activité', 'Points per activity', 'نقاط كل نشاط')}
+        className="glass-card border border-emerald-500/30 rounded-3xl p-4 sm:p-5 space-y-3.5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-stone-200/80 dark:border-white/10 pb-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+              {tr('Progression & Récompenses', 'Progression & Rewards', 'التقدم والمكافآت')}
+            </p>
+            <h3 className="font-serif-display font-bold text-base sm:text-lg text-slate-900 dark:text-white truncate">
+              {tr(
+                'Système de points à chaque activité',
+                'Activity points reward system',
+                'نظام النقاط لكل نشاط'
+              )}
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              {tr(
+                'Chaque action validée augmente votre solde de points et fait évoluer votre Animal Totem.',
+                'Every completed activity grows your point balance and levels up your Spirit Totem.',
+                'كل نشاط مكتمل يزيد رصيد نقاطك ويطوّر حيوان الطوطم الخاص بك.'
+              )}
+            </p>
+          </div>
+          <div className="text-start sm:text-end shrink-0 tabular-nums">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+              {tr('Solde cumulé', 'Total earned', 'الرصيد التراكمي')}
+            </span>
+            <strong className="font-mono text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400">
+              {(user.ecoPoints ?? 0).toLocaleString(locale)}{' '}
+              <span className="text-xs font-bold">{tr('pts', 'pts', 'نقطة')}</span>
+            </strong>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 divide-y md:divide-y-0 divide-stone-200/70 dark:divide-white/10">
+          {ACTIVITY_POINT_RULES.map((rule) => (
+            <div
+              key={rule.kind}
+              className="py-2.5 flex items-start justify-between gap-3 border-b border-stone-200/60 dark:border-white/8 last:border-b-0"
+            >
+              <div className="min-w-0">
+                <strong className="text-xs font-bold text-slate-900 dark:text-white block">
+                  {rule.title[lang]}
+                </strong>
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 block leading-snug mt-0.5">
+                  {rule.subtitle[lang]}
+                </span>
+              </div>
+              <span className="font-mono text-xs font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap shrink-0 pt-0.5">
+                {formatRulePointsRange(rule, lang)}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
         </div>
       )}
 
@@ -2042,7 +2279,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Carnet Éco-Log : Observations Faune & Flore (Synchronisé Firestore) */}
       {onAddEcoLog && onUpdateEcoLog && onDeleteEcoLog && (
-        <EcoLogSection
+        <div id="profile-eco-log">
+          <EcoLogSection
           entries={ecoLogs}
           authUser={authUser ?? null}
           isAuthLoading={isAuthLoading}
@@ -2051,6 +2289,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           onUpdateEntry={onUpdateEcoLog}
           onDeleteEntry={onDeleteEcoLog}
         />
+        </div>
       )}
         </div>
       )}
@@ -2142,11 +2381,71 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     )}
                   </div>
                 )}
+
+                {(ord.items.some((i) => i.kind === 'rental') || ord.depositTotal > 0) && (
+                  <RentalInspectionPanel
+                    orderId={ord.id}
+                    refNumber={ord.refNumber}
+                    ownerUserId={ord.vendorSplits?.[0]?.vendorUserId || 'mangorema_official'}
+                    renterUserId={ord.userId}
+                    rentalItems={ord.items
+                      .filter((i) => i.kind === 'rental')
+                      .map((i) => ({
+                        refId: i.refId,
+                        title: i.title,
+                        depositAmount:
+                          (i.depositUnitAmount || 0) * i.quantity || ord.depositTotal,
+                      }))}
+                    inspections={rentalInspections}
+                    canManageDeposit={false}
+                    onSaveInspectionPhoto={onSaveRentalInspectionPhoto}
+                  />
+                )}
               </div>
             ))}
           </div>
         </div>
       )}
+
+      {/* Offline Availability & Sync Queue Banner */}
+      <div className="glass-card border border-emerald-500/30 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <HardDrive className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <div className="min-w-0">
+            <strong className="text-slate-900 dark:text-white block truncate">
+              {isOnline
+                ? tr('Billets & Passes QR enregistrés hors-ligne', 'Tickets & QR Passes cached offline', 'التذاكر وبطاقات QR محفوظة دون اتصال')
+                : tr('Mode terrain hors-ligne actif · Passes QR disponibles', 'Offline Field Mode active · QR Passes available', 'وضع الميدان دون اتصال نشط · البطاقات متاحة')}
+            </strong>
+            <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+              {offlineQueueCount > 0
+                ? tr(
+                    `${offlineQueueCount} action(s) terrain en file d’attente (sync automatique au retour réseau).`,
+                    `${offlineQueueCount} field report(s) queued (auto-sync when back online).`,
+                    `${offlineQueueCount} بلاغ(ات) في انتظار المزامنة التلقائية عند عودة الشبكة.`
+                  )
+                : tr(
+                    'Vos passes QR, navettes et itinéraires restent consultables en zone blanche.',
+                    'Your QR passes, shuttles, and itineraries stay readable in dead zones.',
+                    'تظل تذاكر QR والحافلات والمسارات قابلة للعرض في المناطق المعزولة.'
+                  )}
+            </span>
+          </div>
+        </div>
+        <span
+          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
+            isOnline
+              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              : 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+          }`}
+        >
+          {offlineQueueCount > 0
+            ? `${offlineQueueCount} ${tr('en attente', 'queued', 'قيد الانتظار')}`
+            : isOnline
+            ? tr('Prêt hors-ligne', 'Offline ready', 'جاهز دون اتصال')
+            : tr('Hors-ligne', 'Offline', 'دون اتصال')}
+        </span>
+      </div>
 
       {/* Booked Passes / Tickets Section */}
       <div className="space-y-3">
@@ -2250,6 +2549,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Real-Time Expedition Countdown */}
+                  <ExpeditionCountdownRow booking={b} nowMs={countdownNowMs} />
 
                   {/* Included Services & Amount */}
                   <div className="pt-2 border-t border-stone-200 dark:border-white/5 flex items-center justify-between text-xs">
@@ -2517,6 +2819,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           )}
 
+          {onUpdateAccountEnhancements && (
+            <AccountSettingsEnhancements
+              user={user}
+              authUser={authUser}
+              isAdmin={isAdmin}
+              bookingsCount={bookings.length}
+              ecoChallengesCount={ecoChallenges.length}
+              ecoLogsCount={ecoLogs.length}
+              contributionsCount={ownContributionsCount}
+              onSaveAccountEnhancements={onUpdateAccountEnhancements}
+              onNavigateTab={onNavigateTab}
+              onTotemMissionAction={(actionType: TotemGrowthMission['actionType']) => {
+                if (actionType === 'sorties') {
+                  onNavigateTab?.('sorties');
+                } else if (actionType === 'explorer') {
+                  onNavigateTab?.('explorer');
+                } else if (actionType === 'contributions') {
+                  setCurrentSubTab('contributions');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else if (actionType === 'eco_challenge') {
+                  setCurrentSubTab('apercu');
+                  setTimeout(() => {
+                    document
+                      .getElementById('profile-eco-challenges')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 80);
+                } else if (actionType === 'eco_log') {
+                  setCurrentSubTab('apercu');
+                  setTimeout(() => {
+                    document
+                      .getElementById('profile-eco-log')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 80);
+                }
+              }}
+            />
+          )}
+
       {/* Club, Offline Maps & Action Links Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       {/* Club Subscription */}
@@ -2615,6 +2955,63 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             );
           })}
         </div>
+
+        {/* 7-Day Ad-Free Pass via Activity Points */}
+        {(() => {
+          const adFreeNow = isAdFreeUnlocked(user);
+          const remainingMs =
+            user.adFreeUntilMs && user.adFreeUntilMs > Date.now()
+              ? user.adFreeUntilMs - Date.now()
+              : 0;
+          const remainingDays = Math.floor(remainingMs / (24 * 60 * 60 * 1000));
+          const remainingHours = Math.floor((remainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+          const userPts = user.ecoPoints ?? 0;
+          const canUnlockWithPts = userPts >= AD_FREE_PASS_POINTS_COST;
+
+          return (
+            <div className="pt-2.5 border-t border-stone-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Gift className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {remainingMs > 0
+                      ? tr(
+                          `Pass Sans Pub actif (${remainingDays}j ${remainingHours}h restants)`,
+                          `Ad-Free Pass active (${remainingDays}d ${remainingHours}h left)`,
+                          `بطاقة بدون إعلانات نشطة (${remainingDays}ي ${remainingHours}س متبقية)`
+                        )
+                      : tr(
+                          'Pass 7 jours sans publicité (Points Éco)',
+                          '7-day Ad-Free Pass (Eco Points)',
+                          'بطاقة 7 أيام بلا إعلانات (نقاط النشاط)'
+                        )}
+                  </span>
+                </span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                  {tr(
+                    `Votre solde : ${userPts} pts · Coût : ${AD_FREE_PASS_POINTS_COST} pts`,
+                    `Your balance: ${userPts} pts · Cost: ${AD_FREE_PASS_POINTS_COST} pts`,
+                    `رصيدك: ${userPts} نقطة · التكلفة: ${AD_FREE_PASS_POINTS_COST} نقطة`
+                  )}
+                </span>
+              </div>
+
+              {user.subscription === 'Gratuit (0 F)' && !adFreeNow && onRedeemAdFreePass && (
+                <button
+                  type="button"
+                  disabled={!canUnlockWithPts}
+                  onClick={() => onRedeemAdFreePass()}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1.5 shadow-sm transition active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {tr('Débloquer (-350 pts)', 'Unlock (-350 pts)', 'تفعيل (-350 نقطة)')}
+                  </span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* SECTION FONDS DE CARTE HORS-LIGNE (OPENSTREETMAP DANS LE NAVIGATEUR) */}
@@ -2655,6 +3052,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
       </div>
+
+      <ReferralProgramCard
+        uid={authUser?.uid}
+        user={user}
+        myReferralClaim={myReferralClaim}
+        sponsorReferralClaims={sponsorReferralClaims}
+        onClaimReferralCode={onClaimReferralCode}
+      />
 
       {/* Action Links */}
       <div className="space-y-2">

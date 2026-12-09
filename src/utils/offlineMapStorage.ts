@@ -412,6 +412,10 @@ function buildParkMapData(pkg: OfflineMapPackage, cachedTilesCount = pkg.estimat
   };
 }
 
+export function getCatalogParkMapData(): OfflineParkMapData[] {
+  return OFFLINE_MAP_PACKAGES.map((pkg) => buildParkMapData(pkg));
+}
+
 // Helper to convert lat/lng to tile x/y
 function deg2tile(latDeg: number, lonDeg: number, zoom: number): [number, number] {
   const latRad = (latDeg * Math.PI) / 180;

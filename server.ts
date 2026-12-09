@@ -14,6 +14,7 @@ import {
   computeMarketplaceDeliveryFee,
   resolveDeliveryZone,
 } from './src/data/gabonZones.ts';
+import { computeDiscountForPointsTier } from './src/data/activityPoints.ts';
 import type {
   FulfillmentStatus,
   VendorOrderFulfillment,
@@ -447,6 +448,112 @@ async function startServer() {
     res.json({ ok: true, id: listingId, remainingStock: maxQty });
   });
 
+  app.post('/api/shuttles/register', async (req: Request, res: Response) => {
+    const authResult = await verifyRequestAuth(req);
+    if (authResult.status !== 'ok') {
+      res.status(401).json({
+        error: 'Authentification Google requise pour enregistrer une navette.',
+      });
+      return;
+    }
+    if (!authResult.user.emailVerified) {
+      res.status(403).json({ error: 'Adresse e-mail vérifiée requise.' });
+      return;
+    }
+
+    const body = req.body as {
+      id?: unknown;
+      title?: unknown;
+      price?: unknown;
+      totalSeats?: unknown;
+      bookedSeats?: unknown;
+      ownerName?: unknown;
+      stopPrices?: unknown;
+    };
+
+    const shuttleId = typeof body.id === 'string' ? body.id.trim() : '';
+    if (!VALID_ID_RE.test(shuttleId)) {
+      res.status(400).json({ error: 'Identifiant navette invalide.' });
+      return;
+    }
+    if (SEEDED_CATALOG_IDS.has(shuttleId)) {
+      res.status(403).json({
+        error: 'Impossible de modifier une ligne officielle MANGOREMA.',
+      });
+      return;
+    }
+
+    const existingEntry = store.getCatalogEntry(shuttleId);
+    if (
+      existingEntry &&
+      existingEntry.ownerUserId &&
+      existingEntry.ownerUserId !== authResult.user.uid &&
+      !isAdminUser(authResult.user)
+    ) {
+      res.status(403).json({
+        error: 'Vous ne pouvez modifier que vos propres lignes de navettes.',
+      });
+      return;
+    }
+
+    const cleanTitle = sanitizePlainText(body.title, 120);
+    if (cleanTitle.length < 3) {
+      res.status(400).json({ error: 'Nom de ligne navette invalide (min. 3 caractères).' });
+      return;
+    }
+    const unitPrice =
+      typeof body.price === 'number' && Number.isFinite(body.price) ? Math.round(body.price) : -1;
+    if (unitPrice < 0 || unitPrice > 10_000_000) {
+      res.status(400).json({ error: 'Tarif navette invalide.' });
+      return;
+    }
+
+    const totalSeats =
+      typeof body.totalSeats === 'number' && Number.isFinite(body.totalSeats)
+        ? Math.max(1, Math.min(60, Math.round(body.totalSeats)))
+        : 15;
+    const bookedSeats =
+      typeof body.bookedSeats === 'number' && Number.isFinite(body.bookedSeats)
+        ? Math.max(0, Math.min(totalSeats, Math.round(body.bookedSeats)))
+        : 0;
+    const remainingSeats = Math.max(0, totalSeats - bookedSeats);
+
+    const stopPrices: Record<string, number> = {};
+    if (body.stopPrices && typeof body.stopPrices === 'object' && !Array.isArray(body.stopPrices)) {
+      for (const [stopId, rawStopPrice] of Object.entries(
+        body.stopPrices as Record<string, unknown>,
+      )) {
+        if (!VALID_ID_RE.test(stopId)) continue;
+        if (
+          typeof rawStopPrice === 'number' &&
+          Number.isFinite(rawStopPrice) &&
+          rawStopPrice >= 0 &&
+          rawStopPrice <= 10_000_000
+        ) {
+          stopPrices[stopId] = Math.round(rawStopPrice);
+        }
+      }
+    }
+
+    const updatedEntry: ServerCatalogEntry = {
+      id: shuttleId,
+      kind: 'shuttle',
+      title: cleanTitle,
+      unitPrice,
+      maxQty: totalSeats,
+      ownerUserId: existingEntry?.ownerUserId || authResult.user.uid,
+      ownerName: sanitizePlainText(
+        body.ownerName,
+        80,
+        authResult.user.email || 'Transporteur Partenaire',
+      ),
+      stopPrices: Object.keys(stopPrices).length > 0 ? stopPrices : undefined,
+    };
+
+    store.upsertVendorCatalogEntry(updatedEntry, remainingSeats);
+    res.json({ ok: true, id: shuttleId, remainingStock: remainingSeats });
+  });
+
   app.post('/api/payments/register-offer', async (req: Request, res: Response) => {
     const authResult = await verifyRequestAuth(req);
     if (authResult.status !== 'ok') {
@@ -622,6 +729,8 @@ async function startServer() {
         cardCvv?: string;
         deliveryZoneId?: string;
         deliveryAddress?: string;
+        redeemPointsTierId?: string;
+        availableEcoPoints?: number;
         items?: CheckoutItemPayload[];
       };
 
@@ -699,7 +808,27 @@ async function startServer() {
         return;
       }
 
-      const grandTotalCharged = itemsSubtotal + deliveryFee;
+      const rawPointsTierId =
+        typeof body.redeemPointsTierId === 'string' ? body.redeemPointsTierId.trim() : '';
+      const rawAvailablePts =
+        typeof body.availableEcoPoints === 'number' && Number.isFinite(body.availableEcoPoints)
+          ? Math.max(0, Math.floor(body.availableEcoPoints))
+          : 0;
+      const pointsRedemption =
+        effectiveUserId !== 'guest' && rawPointsTierId
+          ? computeDiscountForPointsTier({
+              tierId: rawPointsTierId,
+              availablePoints: rawAvailablePts,
+              eligibleSubtotalXaf: itemsSubtotal,
+            })
+          : { tier: null, discountXaf: 0, pointsToSpend: 0 };
+
+      const pointsDiscountXaf = pointsRedemption.discountXaf;
+      const pointsRedeemed = pointsRedemption.pointsToSpend;
+      const pointsTierId = pointsRedemption.tier?.id;
+      const netItemsSubtotal = Math.max(0, itemsSubtotal - pointsDiscountXaf);
+
+      const grandTotalCharged = netItemsSubtotal + deliveryFee;
       const gatewayResult = await executeExternalPaymentBridge({
         method,
         amountXaf: grandTotalCharged,
@@ -722,8 +851,25 @@ async function startServer() {
         return;
       }
 
-      const platformCommission = Math.round(itemsSubtotal * 0.1);
-      const vendorNetAmount = Math.max(0, itemsSubtotal - platformCommission);
+      const platformCommission = Math.round(netItemsSubtotal * 0.1);
+      const vendorNetAmount = Math.max(0, netItemsSubtotal - platformCommission);
+
+      const adjustedVendorSplits =
+        pointsDiscountXaf > 0 && itemsSubtotal > 0
+          ? vendorSplits.map((split) => {
+              const netGross = Math.max(
+                0,
+                Math.round(split.grossSubtotal * (netItemsSubtotal / itemsSubtotal)),
+              );
+              const splitComm = Math.round(netGross * 0.1);
+              return {
+                ...split,
+                grossSubtotal: netGross,
+                commissionAmount: splitComm,
+                netAmount: Math.max(0, netGross - splitComm),
+              };
+            })
+          : vendorSplits;
 
       const now = Date.now();
       const orderId = `ord-${now}-${crypto.randomInt(100, 1000)}`;
@@ -757,14 +903,17 @@ async function startServer() {
         deliveryAddress: requiresDelivery ? cleanDeliveryAddr : undefined,
         ussdPushRef: gatewayResult.ussdPushRef,
         ussdDialCode: gatewayResult.ussdDialCode,
-        vendorSplits,
+        vendorSplits: adjustedVendorSplits,
         receiptHash,
         timestamp,
         gatewayMode: gatewayResult.gatewayMode,
         externalTransactionId: gatewayResult.externalTransactionId,
+        ...(pointsDiscountXaf > 0
+          ? { pointsDiscountXaf, pointsRedeemed, pointsTierId }
+          : {}),
       };
 
-      const fulfillments: VendorOrderFulfillment[] = vendorSplits.map((split) => {
+      const fulfillments: VendorOrderFulfillment[] = adjustedVendorSplits.map((split) => {
         const vendorLines = lines.filter(
           (l) => (l.entry.ownerUserId || 'mangorema_official') === split.vendorUserId,
         );
@@ -773,6 +922,7 @@ async function startServer() {
           refNumber,
           vendorUserId: split.vendorUserId,
           vendorName: split.vendorName,
+          buyerUserId: effectiveUserId,
           buyerDisplayLabel: gatewayResult.payerLabel,
           deliveryZoneLabel: requiresDelivery ? selectedZone.shortLabel : undefined,
           deliveryAddress: requiresDelivery ? cleanDeliveryAddr : undefined,

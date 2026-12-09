@@ -44,7 +44,11 @@ export function mergeUnifiedPasses(
     }
 
     const serviceItems = ord.items.filter(
-      (item) => item.kind === 'activity' || item.kind === 'shuttle' || item.kind === 'rental'
+      (item) =>
+        item.kind === 'activity' ||
+        item.kind === 'shuttle' ||
+        item.kind === 'rental' ||
+        item.kind === 'accommodation'
     );
     if (serviceItems.length === 0) continue;
 
@@ -56,9 +60,10 @@ export function mergeUnifiedPasses(
 
       const matchedEvent =
         item.kind === 'activity' ? events.find((e) => e.id === item.refId) : undefined;
+      const nightsOrDays = Math.max(1, item.rentalDays || item.meta?.nights || 1);
       const lineTotal =
-        item.kind === 'rental'
-          ? item.unitPrice * (item.rentalDays || 1) * item.quantity
+        item.kind === 'rental' || item.kind === 'accommodation'
+          ? item.unitPrice * nightsOrDays * item.quantity
           : item.unitPrice * item.quantity;
 
       const syntheticBooking: Booking = {
@@ -68,18 +73,27 @@ export function mergeUnifiedPasses(
         eventTitle:
           item.quantity > 1 && item.kind === 'activity'
             ? `${item.title} (${item.quantity} pers.)`
+            : item.kind === 'accommodation'
+            ? `${item.title} (${nightsOrDays} nuit${nightsOrDays > 1 ? 's' : ''})`
             : item.title,
         eventDate:
           item.meta?.eventDate ||
           matchedEvent?.date ||
-          (item.startDate ? `Dès le ${item.startDate} (${item.rentalDays || 1}j)` : ord.timestamp),
+          (item.meta?.checkInDate && item.meta?.checkOutDate
+            ? `${item.meta.checkInDate} → ${item.meta.checkOutDate} (${nightsOrDays} nuits)`
+            : item.startDate
+            ? `Dès le ${item.startDate} (${item.rentalDays || 1}j)`
+            : ord.timestamp),
         location:
           item.pickupLocation ||
           item.meta?.parkName ||
           matchedEvent?.location ||
           ord.deliveryAddress ||
           'Grand Libreville · Gabon',
-        shuttleIncluded: item.kind === 'shuttle' || Boolean(item.meta?.shuttleIncluded),
+        shuttleIncluded:
+          item.kind === 'shuttle' ||
+          Boolean(item.meta?.shuttleIncluded) ||
+          Boolean(item.meta?.linkedShuttleId),
         shuttleDetail: item.kind === 'shuttle' ? item.subtitle : undefined,
         tentIncluded: Boolean(item.meta?.tentIncluded),
         guideIncluded: Boolean(item.meta?.guideIncluded),

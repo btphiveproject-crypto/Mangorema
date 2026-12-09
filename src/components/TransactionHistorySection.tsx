@@ -40,6 +40,7 @@ export type TransactionCategory =
   | 'rental'
   | 'shuttle'
   | 'guide'
+  | 'accommodation'
   | 'multi';
 
 export interface TransactionLineItem {
@@ -122,6 +123,7 @@ function classifyOrderCategory(ord: MarketplaceOrder): TransactionCategory {
   if (only === 'product') return 'product';
   if (only === 'rental') return 'rental';
   if (only === 'shuttle') return 'shuttle';
+  if (only === 'accommodation') return 'accommodation';
   return 'expedition';
 }
 
@@ -138,7 +140,10 @@ export function buildUnifiedTransactions(
     seenRefs.add(refKey);
 
     const lineItems: TransactionLineItem[] = ord.items.map((item) => {
-      const days = item.kind === 'rental' ? Math.max(1, item.rentalDays || 1) : 1;
+      const days =
+        item.kind === 'rental' || item.kind === 'accommodation'
+          ? Math.max(1, item.rentalDays || item.meta?.nights || 1)
+          : 1;
       const lineTotal = item.unitPrice * days * Math.max(1, item.quantity);
       const depositAmt = (item.depositUnitAmount || 0) * Math.max(1, item.quantity);
       return {
@@ -146,6 +151,8 @@ export function buildUnifiedTransactions(
         subtitle:
           item.kind === 'rental'
             ? `${days}j · ${item.subtitle}`
+            : item.kind === 'accommodation'
+            ? `${days} nuit${days > 1 ? 's' : ''} · ${item.subtitle}`
             : item.subtitle,
         quantity: item.quantity,
         unitAmount: item.unitPrice,
@@ -343,6 +350,12 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
           label: tr('Guide ANPN', 'ANPN Guide', 'مرشد ANPN'),
           icon: UserCheck,
           colorClass: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30',
+        };
+      case 'accommodation':
+        return {
+          label: tr('Hébergement', 'Lodging', 'إقامة'),
+          icon: Compass,
+          colorClass: 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border-teal-500/30',
         };
       case 'multi':
         return {
@@ -590,6 +603,9 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                 </option>
                 <option value="guide" className="bg-white dark:bg-slate-900">
                   {tr('Guides ANPN', 'ANPN Guides', 'المرشدون')}
+                </option>
+                <option value="accommodation" className="bg-white dark:bg-slate-900">
+                  {tr('Hébergements', 'Lodging', 'الإقامة')}
                 </option>
                 <option value="multi" className="bg-white dark:bg-slate-900">
                   {tr('Multi-services', 'Multi-service', 'متعدد الخدمات')}

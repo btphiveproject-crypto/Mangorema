@@ -26,6 +26,7 @@ import {
   Navigation,
   Locate,
   ExternalLink,
+  Radio,
 } from 'lucide-react';
 import {
   buildDirectionsUrl,
@@ -34,6 +35,7 @@ import {
   formatDistanceKm,
 } from '../utils/activityLocation';
 import { useLanguage } from '../contexts/LanguageContext';
+import { formatActivityPointsLabel, getEventActivityPoints } from '../data/activityPoints';
 
 interface ActivityDetailModalProps {
   event: ExpeditionEvent | null;
@@ -56,6 +58,9 @@ interface ActivityDetailModalProps {
     }
   ) => void;
   onQuickCheckout: (event: ExpeditionEvent) => void;
+  isLiveSharingThisActivity?: boolean;
+  onStartLiveShare?: (event: ExpeditionEvent) => void;
+  onStopLiveShare?: () => void;
 }
 
 export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
@@ -70,8 +75,11 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
   onClose,
   onAddToUnifiedCart,
   onQuickCheckout,
+  isLiveSharingThisActivity = false,
+  onStartLiveShare,
+  onStopLiveShare,
 }) => {
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr } = useLanguage();
   const [participants, setParticipants] = useState(1);
   const [shuttleIncluded, setShuttleIncluded] = useState(true);
   const [tentIncluded, setTentIncluded] = useState(false);
@@ -176,14 +184,19 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 <strong className="text-slate-900 dark:text-white truncate block">{event.organizer}</strong>
               </div>
             </div>
-            <div className="flex items-center gap-1 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-xl shrink-0">
-              <Star className="w-3.5 h-3.5 text-amber-500 fill-current" />
-              <span className="font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums">
-                {avgRating}
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="font-mono text-xs font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                {formatActivityPointsLabel(getEventActivityPoints(event), lang)}
               </span>
-              <span className="text-[10px] text-slate-600 dark:text-slate-400">
-                ({eventReviews.length || event.reviewsCount || 12} {tr('avis', 'reviews', 'تقييم')})
-              </span>
+              <div className="flex items-center gap-1 bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 rounded-xl shrink-0">
+                <Star className="w-3.5 h-3.5 text-amber-500 fill-current" />
+                <span className="font-black text-amber-700 dark:text-amber-300 font-mono tabular-nums">
+                  {avgRating}
+                </span>
+                <span className="text-[10px] text-slate-600 dark:text-slate-400">
+                  ({eventReviews.length || event.reviewsCount || 12} {tr('avis', 'reviews', 'تقييم')})
+                </span>
+              </div>
             </div>
           </div>
 
@@ -451,6 +464,45 @@ export const ActivityDetailModal: React.FC<ActivityDetailModalProps> = ({
                 </p>
               </div>
             </div>
+          )}
+
+          {/* Participant Live GPS Share Control */}
+          {onStartLiveShare && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isLiveSharingThisActivity) {
+                  onStopLiveShare?.();
+                } else {
+                  onStartLiveShare(event);
+                }
+              }}
+              className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl border text-xs font-bold flex items-center justify-between gap-2 transition active:scale-95 ${
+                isLiveSharingThisActivity
+                  ? 'bg-emerald-600 text-white border-emerald-400 shadow-md'
+                  : 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-500/35 text-emerald-800 dark:text-emerald-300 hover:border-emerald-500'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Radio className={`w-4 h-4 shrink-0 ${isLiveSharingThisActivity ? 'animate-pulse' : ''}`} />
+                <span>
+                  {isLiveSharingThisActivity
+                    ? tr(
+                        'Partage GPS en direct actif · Cliquez pour arrêter',
+                        'Live GPS sharing active · Click to stop',
+                        'مشاركة GPS مباشرة نشطة · اضغط للإيقاف'
+                      )
+                    : tr(
+                        'Partager ma position GPS en direct pendant cette activité',
+                        'Share my live GPS location during this activity',
+                        'مشاركة موقعي GPS مباشر خلال هذا النشاط'
+                      )}
+                </span>
+              </span>
+              {isLiveSharingThisActivity && (
+                <span className="px-2 py-0.5 rounded bg-black/25 font-mono text-[10px]">LIVE</span>
+              )}
+            </button>
           )}
 
           {/* Dual CTA: Add to Unified Cart OR Instant Checkout */}

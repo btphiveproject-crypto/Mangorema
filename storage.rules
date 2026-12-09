@@ -70,6 +70,16 @@ service firebase.storage {
       allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
     }
 
+    // Social feed activity photos
+    match /community-activities/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
     // Private 1-to-1 chat attachments (strict participant containment via deterministic dm_{uidA}__{uidB} ID)
     match /direct-chat-media/{chatId}/{uid}/{fileName} {
       function isChatParticipant() {
@@ -90,6 +100,16 @@ service firebase.storage {
     // Private KYC / Identity verification documents (strictly owner + verified admin only)
     match /identity-docs/{uid}/{fileName} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && isSafeFileName(fileName)
+        && isValidImageUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == uid || isAdmin()) && isSafeFileName(fileName);
+    }
+
+    // Rental equipment pickup & return inspection photos (authenticated read; owner upload/delete)
+    match /rental-inspections/{uid}/{fileName} {
+      allow read: if isSignedIn() && isSafeFileName(fileName);
       allow create, update: if isSignedIn()
         && request.auth.uid == uid
         && isSafeFileName(fileName)

@@ -1,16 +1,32 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
+  ActivitySiteCategory,
+  CommunityTrail,
   ExpeditionEvent,
   ExpertGuide,
   ExpeditionPhoto,
   ExpeditionReview,
+  FriendLocationShare,
+  GabonActivitySite,
+  MapFieldMarker,
+  MapFieldMarkerKind,
   OfflineParkMapData,
+  PublicExplorerProfile,
+  ShuttleLiveLocation,
+  ShuttleService,
   SiteContribution,
   TabType,
+  TouristZoneType,
+  UserLocationPrivacySettings,
   UserProfile,
 } from '../../types';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { ExplorerMap } from '../ExplorerMap';
+import {
+  MAP_MARKER_META,
+  MapMarkerDraftInput,
+  TrailDraftInput,
+} from '../MapFieldComposerModal';
 import { MapsGroundingPanel } from '../GroundingPanels';
 import {
   Compass,
@@ -26,6 +42,10 @@ import {
   MapPin,
   Camera,
   ChevronDown,
+  Lock,
+  Route,
+  Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { CategoryIcon } from '../CategoryIcon';
 import { ExpeditionCalendar } from '../ExpeditionCalendar';
@@ -33,9 +53,19 @@ import { ExpeditionReviewsSection } from '../ExpeditionReviewsSection';
 import { SiteContributionsSection, SiteContributionDraftInput } from '../SiteContributionsSection';
 import { ChatRecipientTarget } from '../PrivateChatSection';
 import { OfflineMapsModal } from '../OfflineMapsModal';
+import { EcoOrganizationsSection } from '../EcoOrganizationsSection';
+import { AccommodationBookingModal } from '../AccommodationBookingModal';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeGabonSite, localizeGuide } from '../../i18n/catalogTranslations';
 import { resolveGabonSiteByParkNameOrId } from '../../data/gabonSites';
+import {
+  ACTIVITY_SITE_CATEGORIES,
+  GABON_ACTIVITY_SITES,
+  canViewActivitySites,
+  getTouristZoneAccommodations,
+  isAccommodationCategory,
+  localizeActivitySite,
+} from '../../data/activitySites';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import {
   OFFLINE_MAP_PACKAGES,
@@ -71,16 +101,33 @@ interface ExplorerViewProps {
   }) => Promise<void>;
   onDeleteReview?: (reviewId: string) => Promise<void>;
   userProfile?: UserProfile;
+  publicProfiles?: PublicExplorerProfile[];
   siteContributions?: SiteContribution[];
   onPublishSiteContribution?: (input: SiteContributionDraftInput) => Promise<void>;
   onDeleteSiteContribution?: (item: SiteContribution) => Promise<void>;
   onStartPrivateChat?: (target: ChatRecipientTarget) => void;
   onOpenGallery?: () => void;
   isFreeTier?: boolean;
+  isAdmin?: boolean;
   dismissedAdIds?: string[];
   onDismissAd?: (adId: string) => void;
   onUpgradeAdFree?: () => void;
   onNavigateTab?: (tab: TabType) => void;
+  friendLocations?: FriendLocationShare[];
+  locationPrivacy?: UserLocationPrivacySettings;
+  onOpenPrivacySettings?: () => void;
+  onRefreshTrailContext?: (parkId: string) => void;
+  communityTrails?: CommunityTrail[];
+  mapFieldMarkers?: MapFieldMarker[];
+  onSaveCommunityTrail?: (input: TrailDraftInput) => Promise<void>;
+  onDeleteCommunityTrail?: (trail: CommunityTrail) => Promise<void>;
+  onSaveMapFieldMarker?: (input: MapMarkerDraftInput) => Promise<void>;
+  onDeleteMapFieldMarker?: (marker: MapFieldMarker) => Promise<void>;
+  shuttles?: ShuttleService[];
+  shuttleLiveLocations?: ShuttleLiveLocation[];
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
+  onOpenCart?: () => void;
 }
 
 export const ExplorerView: React.FC<ExplorerViewProps> = ({
@@ -101,20 +148,79 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   onAddReview,
   onDeleteReview,
   userProfile,
+  publicProfiles = [],
   siteContributions = [],
   onPublishSiteContribution,
   onDeleteSiteContribution,
   onStartPrivateChat,
   onOpenGallery,
   isFreeTier = true,
+  isAdmin = false,
   dismissedAdIds = [],
   onDismissAd,
   onUpgradeAdFree,
   onNavigateTab,
+  friendLocations = [],
+  locationPrivacy,
+  onOpenPrivacySettings,
+  onRefreshTrailContext,
+  communityTrails = [],
+  mapFieldMarkers = [],
+  onSaveCommunityTrail,
+  onDeleteCommunityTrail,
+  onSaveMapFieldMarker,
+  onDeleteMapFieldMarker,
+  shuttles = [],
+  shuttleLiveLocations = [],
+  userEcoPoints,
+  onRedeemAdFreePass,
+  onOpenCart,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
+  const [bookingAccommodationSite, setBookingAccommodationSite] = useState<GabonActivitySite | null>(null);
   const [selectedPark, setSelectedPark] = useState<string>('all');
   const [selectedExpertDomain, setSelectedExpertDomain] = useState<string>('all');
+  const [selectedActivityCategory, setSelectedActivityCategory] = useState<ActivitySiteCategory | 'ALL'>('ALL');
+  const [selectedAccommodationType, setSelectedAccommodationType] = useState<
+    'ALL' | 'HOTEL' | 'MAISON_DHOTES' | 'CAMPING' | 'BIVOUAC'
+  >('ALL');
+  const [selectedTouristZoneFilter, setSelectedTouristZoneFilter] = useState<
+    'ALL' | TouristZoneType
+  >('ALL');
+  const [focusedActivitySiteCoords, setFocusedActivitySiteCoords] = useState<[number, number] | null>(null);
+  const [focusedMapCoords, setFocusedMapCoords] = useState<{
+    coords: [number, number];
+    zoom?: number;
+    key: number;
+  } | null>(null);
+  const [externalMapToolRequest, setExternalMapToolRequest] = useState<{
+    tool: 'draw_trail' | MapFieldMarkerKind;
+    key: number;
+  } | null>(null);
+  const [fieldDirectoryFilter, setFieldDirectoryFilter] = useState<
+    'ALL' | 'TRAILS' | MapFieldMarkerKind
+  >('ALL');
+  const mapSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const sitesUnlocked = userProfile
+    ? canViewActivitySites(userProfile.subscription, isAdmin)
+    : !isFreeTier || isAdmin;
+
+  const touristZoneAccommodations = getTouristZoneAccommodations(GABON_ACTIVITY_SITES, {
+    category: selectedAccommodationType,
+    parkId: selectedPark,
+    touristZoneType: selectedTouristZoneFilter,
+  });
+
+  const nonAccommodationActivitySites = GABON_ACTIVITY_SITES.filter(
+    (site) => !isAccommodationCategory(site.category)
+  );
+
+  const filteredActivitySites = nonAccommodationActivitySites.filter((site) => {
+    const catOk = selectedActivityCategory === 'ALL' || site.category === selectedActivityCategory;
+    const parkOk = selectedPark === 'all' || site.parkId === selectedPark;
+    return catOk && parkOk;
+  });
 
   const [offlineMode, setOfflineMode] = useState<boolean>(() => getExplorerOfflineMode());
   const [offlineMaps, setOfflineMaps] = useState<Record<string, OfflineParkMapData>>(() =>
@@ -397,6 +503,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                   type="button"
                   onClick={() => {
                     setSelectedPark(parkMap.parkId);
+                    onRefreshTrailContext?.(parkMap.parkId);
                     if (!offlineMode) {
                       setOfflineMode(true);
                       setExplorerOfflineMode(true);
@@ -431,7 +538,10 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setSelectedPark(f.id)}
+                onClick={() => {
+                  setSelectedPark(f.id);
+                  onRefreshTrailContext?.(f.id);
+                }}
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                   selectedPark === f.id
                     ? 'bg-amber-600 text-slate-950 font-bold shadow-sm'
@@ -443,22 +553,572 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
             ))}
           </div>
 
+          {/* Paid Account Activity Sites Filter Row */}
+          {sitesUnlocked && (
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              <button
+                type="button"
+                onClick={() => setSelectedActivityCategory('ALL')}
+                className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
+                  selectedActivityCategory === 'ALL'
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'glass-card border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {tr('Tous les sites', 'All sites', 'كل المواقع')} ({GABON_ACTIVITY_SITES.length})
+              </button>
+              {ACTIVITY_SITE_CATEGORIES.map((cat) => {
+                const label = lang === 'en' ? cat.labelEn : lang === 'ar' ? cat.labelAr : cat.labelFr;
+                const active = selectedActivityCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedActivityCategory(cat.id)}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border flex items-center gap-1 transition ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                        : 'glass-card border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <span>{cat.emoji}</span>
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Interactive Leaflet Map (supports Live OSM & LocalStorage Offline Topo Mode) */}
-          <ExplorerMap
-            events={events}
-            selectedPark={selectedPark}
-            onSelectEvent={onSelectEvent}
-            showActivityLocations={showActivityLocations}
-            onToggleActivityLocations={onToggleActivityLocations}
-            userGpsCoords={userGpsCoords}
-            focusedEventId={focusedEventId}
-            onClearFocusedEvent={onClearFocusedEvent}
-            offlineMode={offlineMode}
-            onToggleOfflineMode={handleToggleOfflineMode}
-            offlineMaps={offlineMaps}
-            onDownloadParkOffline={handleQuickDownloadPark}
-            isDownloadingPark={isDownloadingPark}
+          <div ref={mapSectionRef}>
+            <ExplorerMap
+              events={events}
+              selectedPark={selectedPark}
+              onSelectEvent={onSelectEvent}
+              showActivityLocations={showActivityLocations}
+              onToggleActivityLocations={onToggleActivityLocations}
+              userGpsCoords={userGpsCoords}
+              focusedEventId={focusedEventId}
+              onClearFocusedEvent={onClearFocusedEvent}
+              offlineMode={offlineMode}
+              onToggleOfflineMode={handleToggleOfflineMode}
+              offlineMaps={offlineMaps}
+              onDownloadParkOffline={handleQuickDownloadPark}
+              isDownloadingPark={isDownloadingPark}
+              friendLocations={friendLocations}
+              locationPrivacy={locationPrivacy}
+              onOpenPrivacySettings={onOpenPrivacySettings}
+              activitySites={GABON_ACTIVITY_SITES}
+              showPaidActivitySites={sitesUnlocked}
+              selectedActivitySiteCategory={selectedActivityCategory}
+              focusedActivitySiteCoords={focusedActivitySiteCoords}
+              communityTrails={communityTrails}
+              mapFieldMarkers={mapFieldMarkers}
+              currentUserId={authUser?.uid || null}
+              isAdmin={isAdmin}
+              authUser={authUser}
+              onSignInGoogle={onSignInGoogle}
+              onSaveCommunityTrail={onSaveCommunityTrail}
+              onDeleteCommunityTrail={onDeleteCommunityTrail}
+              onSaveMapFieldMarker={onSaveMapFieldMarker}
+              onDeleteMapFieldMarker={onDeleteMapFieldMarker}
+              focusedMapCoords={focusedMapCoords}
+              externalMapToolRequest={externalMapToolRequest}
+              shuttles={shuttles}
+              shuttleLiveLocations={shuttleLiveLocations}
+              onBookAccommodation={(site) => setBookingAccommodationSite(site)}
+            />
+          </div>
+
+          {/* Community Trails & Field Sightings Directory (Rivers, Wildlife, Notable Trees) */}
+          <div className="glass-card border border-white/60 dark:border-white/12 rounded-2xl p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <Route className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {tr(
+                      'Sentiers créés & Signalements Terrain',
+                      'Community Trails & Field Sightings',
+                      'المسارات المرسومة ومعالم الميدان'
+                    )}
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {tr(
+                    'Tracez vos propres sentiers ou signalez rivières, observations d’animaux et arbres remarquables directement sur la carte.',
+                    'Draw your own trails or pin rivers, wildlife sightings, and notable trees directly on the map.',
+                    'ارسم مساراتك الخاصة أو أبلغ عن الأنهار والحيوانات والأشجار المميزة على الخريطة.'
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExternalMapToolRequest({ tool: 'draw_trail', key: Date.now() });
+                    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl copper-gradient text-slate-950 font-black text-[11px] flex items-center gap-1 shadow-sm active:scale-95 transition"
+                >
+                  <Route className="w-3.5 h-3.5" />
+                  <span>{tr('Tracer un sentier', 'Draw Trail', 'رسم مسار')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExternalMapToolRequest({ tool: 'WILDLIFE', key: Date.now() });
+                    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-xl glass-surface border border-white/60 dark:border-white/15 text-slate-800 dark:text-slate-100 font-bold text-[11px] flex items-center gap-1 hover:border-amber-500/50 transition"
+                >
+                  <span>📍</span>
+                  <span>{tr('Signaler Rivière / Animal / Arbre', 'Pin River / Animal / Tree', 'إبلاغ على الخريطة')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {[
+                {
+                  id: 'ALL' as const,
+                  label: `${tr('Tout', 'All', 'الكل')} (${communityTrails.length + mapFieldMarkers.length})`,
+                },
+                {
+                  id: 'TRAILS' as const,
+                  label: `🥾 ${tr('Sentiers', 'Trails', 'مسارات')} (${communityTrails.length})`,
+                },
+                {
+                  id: 'RIVER' as const,
+                  label: `🌊 ${tr('Rivières', 'Rivers', 'أنهار')} (${mapFieldMarkers.filter((m) => m.kind === 'RIVER').length})`,
+                },
+                {
+                  id: 'WILDLIFE' as const,
+                  label: `🦍 ${tr('Animaux', 'Wildlife', 'حيوانات')} (${mapFieldMarkers.filter((m) => m.kind === 'WILDLIFE').length})`,
+                },
+                {
+                  id: 'TREE' as const,
+                  label: `🌳 ${tr('Arbres', 'Trees', 'أشجار')} (${mapFieldMarkers.filter((m) => m.kind === 'TREE').length})`,
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => setFieldDirectoryFilter(chip.id)}
+                  className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
+                    fieldDirectoryFilter === chip.id
+                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                      : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+
+            {(() => {
+              const visibleTrails =
+                fieldDirectoryFilter === 'ALL' || fieldDirectoryFilter === 'TRAILS'
+                  ? communityTrails.filter(
+                      (trail) =>
+                        selectedPark === 'all' || trail.parkId === selectedPark || trail.parkId === 'autre'
+                    )
+                  : [];
+
+              const visibleMarkers =
+                fieldDirectoryFilter === 'TRAILS'
+                  ? []
+                  : mapFieldMarkers.filter((m) => {
+                      const kindOk = fieldDirectoryFilter === 'ALL' || m.kind === fieldDirectoryFilter;
+                      const parkOk =
+                        selectedPark === 'all' || m.parkId === selectedPark || m.parkId === 'autre';
+                      return kindOk && parkOk;
+                    });
+
+              if (visibleTrails.length === 0 && visibleMarkers.length === 0) {
+                return (
+                  <div className="rounded-xl bg-stone-100/80 dark:bg-white/5 border border-dashed border-stone-300 dark:border-white/15 px-3.5 py-4 text-center text-xs text-slate-600 dark:text-slate-400">
+                    {tr(
+                      'Aucun sentier ou signalement terrain pour ce filtre. Utilisez les boutons ci-dessus pour être le premier à cartographier cette zone !',
+                      'No trails or sightings for this filter yet. Use the buttons above to map this area first!',
+                      'لا توجد مسارات أو معالم لهذا الفلتر بعد. استخدم الأزرار أعلاه لتوثيق هذه المنطقة!'
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                  {visibleTrails.map((trail) => {
+                    const canDelete =
+                      Boolean(onDeleteCommunityTrail) &&
+                      (trail.userId === authUser?.uid || isAdmin);
+                    const centerCoord =
+                      trail.coords[Math.floor(trail.coords.length / 2)] || trail.coords[0];
+                    return (
+                      <div
+                        key={trail.id}
+                        className="min-w-[225px] max-w-[245px] shrink-0 p-2.5 rounded-xl glass-surface border border-white/55 dark:border-white/12 hover:border-emerald-500/50 transition flex flex-col justify-between gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFocusedMapCoords({ coords: centerCoord, zoom: 13, key: Date.now() });
+                            mapSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'center',
+                            });
+                          }}
+                          className="text-start space-y-1 w-full"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className="text-[10px] font-extrabold uppercase tracking-wider"
+                              style={{ color: trail.color || '#10b981' }}
+                            >
+                              🥾 {trail.difficulty}
+                            </span>
+                            <span className="text-[10px] font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                              {trail.distanceKm} km
+                            </span>
+                          </div>
+                          <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                            {trail.name}
+                          </strong>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+                            {trail.parkName} · {trail.authorName}
+                          </span>
+                        </button>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-white/10">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {trail.coords.length} pts · {trail.createdAtLabel}
+                          </span>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteCommunityTrail?.(trail)}
+                              aria-label={tr('Supprimer', 'Delete', 'حذف')}
+                              className="p-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/15"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {visibleMarkers.map((m) => {
+                    const meta = MAP_MARKER_META[m.kind];
+                    const kindLabel =
+                      lang === 'en' ? meta.labelEn : lang === 'ar' ? meta.labelAr : meta.labelFr;
+                    const safePhoto = m.photoUrl ? sanitizeImageUrl(m.photoUrl) : '';
+                    const canDelete =
+                      Boolean(onDeleteMapFieldMarker) &&
+                      (m.userId === authUser?.uid || isAdmin);
+                    return (
+                      <div
+                        key={m.id}
+                        className="min-w-[225px] max-w-[245px] shrink-0 p-2.5 rounded-xl glass-surface border border-white/55 dark:border-white/12 hover:border-amber-500/50 transition flex flex-col justify-between gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFocusedMapCoords({ coords: m.coords, zoom: 14, key: Date.now() });
+                            mapSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'center',
+                            });
+                          }}
+                          className="text-start space-y-1.5 w-full"
+                        >
+                          {safePhoto && (
+                            <img
+                              src={safePhoto}
+                              alt={m.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-24 object-cover rounded-lg border border-white/40 dark:border-white/10"
+                            />
+                          )}
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className="text-[10px] font-extrabold uppercase tracking-wider truncate"
+                              style={{ color: meta.color }}
+                            >
+                              {meta.emoji} {kindLabel}
+                            </span>
+                          </div>
+                          <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                            {m.title}
+                          </strong>
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+                            {m.parkName}
+                            {m.subLabel ? ` · ${m.subLabel}` : ''}
+                          </span>
+                        </button>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-white/10">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                            {m.authorName} · {m.createdAtLabel}
+                          </span>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteMapFieldMarker?.(m)}
+                              aria-label={tr('Supprimer', 'Delete', 'حذف')}
+                              className="p-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/15"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Tourist-Zone Accommodations Directory (Hotels, Guest Houses, Camping, Bivouac ONLY in Reserves & Tourist Zones) */}
+          <div className="glass-card border border-white/60 dark:border-white/12 rounded-2xl p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>🏨</span>
+                  <span className="truncate">
+                    {tr(
+                      'Hébergements en Zones Touristiques',
+                      'Tourist-Zone Accommodations',
+                      'الإقامات في المناطق السياحية'
+                    )}{' '}
+                    ({touristZoneAccommodations.length})
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                  {tr(
+                    'Hôtels, maisons d’hôtes, campings et bivouacs situés uniquement dans les réserves et zones d’activité touristique.',
+                    'Hotels, guest houses, campings, and bivouacs located strictly inside reserves and tourist activity zones.',
+                    'فنادق وبيوت ضيافة ومخيمات تقع حصرياً داخل المحميات ومناطق النشاط السياحي.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* Accommodation Category Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: tr('Tous', 'All', 'الكل') },
+                  { id: 'HOTEL', label: `🏨 ${tr('Hôtels', 'Hotels', 'فنادق')}` },
+                  {
+                    id: 'MAISON_DHOTES',
+                    label: `🏡 ${tr('Maisons d’hôtes', 'Guest Houses', 'بيوت ضيافة')}`,
+                  },
+                  { id: 'CAMPING', label: `⛺ ${tr('Camping', 'Camping', 'تخييم')}` },
+                  { id: 'BIVOUAC', label: `🏕️ ${tr('Bivouac', 'Bivouac', 'مخيم بري')}` },
+                ] as const
+              ).map((tab) => {
+                const active = selectedAccommodationType === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAccommodationType(tab.id);
+                      setSelectedActivityCategory(tab.id === 'ALL' ? 'ALL' : tab.id);
+                    }}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                        : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Strict Tourist Zone Type Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: tr('Toutes zones éligibles', 'All eligible zones', 'كل المناطق المؤهلة') },
+                  { id: 'RESERVE', label: tr('Réserves & Parcs', 'Reserves & Parks', 'المحميات والمنتزهات') },
+                  {
+                    id: 'ZONE_ACTIVITE_TOURISTIQUE',
+                    label: tr('Zones d’activité touristique', 'Tourist Activity Zones', 'مناطق النشاط السياحي'),
+                  },
+                ] as const
+              ).map((z) => {
+                const active = selectedTouristZoneFilter === z.id;
+                return (
+                  <button
+                    key={z.id}
+                    type="button"
+                    onClick={() => setSelectedTouristZoneFilter(z.id)}
+                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
+                      active
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-sm'
+                        : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {z.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {touristZoneAccommodations.length === 0 ? (
+              <div className="rounded-xl bg-stone-100/80 dark:bg-white/5 border border-dashed border-stone-300 dark:border-white/15 px-3.5 py-4 text-center text-xs text-slate-600 dark:text-slate-400">
+                {tr(
+                  'Aucun hébergement en réserve ou zone touristique pour cette combinaison de filtres.',
+                  'No reserve or tourist-zone accommodation matches these filters.',
+                  'لا توجد إقامات في المحميات أو المناطق السياحية لهذه الفلاتر.'
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {touristZoneAccommodations.map((rawSite) => {
+                  const site = localizeActivitySite(rawSite, lang);
+                  return (
+                    <div
+                      key={site.id}
+                      className="text-start p-3 rounded-xl glass-surface border border-white/55 dark:border-white/12 hover:border-emerald-500/50 transition space-y-2 flex flex-col justify-between"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedActivityCategory('ALL');
+                          setFocusedActivitySiteCoords(site.coords);
+                          mapSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                          });
+                        }}
+                        className="text-start space-y-1.5 w-full"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <span className="font-bold truncate" style={{ color: site.categoryColor }}>
+                            {site.categoryEmoji} {site.categoryLabel} · {site.touristZoneTypeLabel}
+                          </span>
+                        </div>
+                        <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                          {site.localizedName}
+                        </strong>
+                        <span className="text-[11px] text-slate-600 dark:text-slate-300 block truncate">
+                          {site.localizedTouristZoneName} · {site.province}
+                        </span>
+                        <div className="pt-1 border-t border-stone-200/70 dark:border-white/10 flex items-center justify-between gap-2 text-[10px]">
+                          <span className="text-slate-600 dark:text-slate-400 truncate">
+                            {site.amenities.slice(0, 2).join(' · ')}
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400 shrink-0">
+                            {site.pricePerNightXaf
+                              ? `${site.pricePerNightXaf.toLocaleString(locale)} F/${tr('nuit', 'night', 'ليلة')}`
+                              : site.capacityLabel}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setBookingAccommodationSite(rawSite)}
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-xl copper-gradient text-slate-950 font-black text-[11px] flex items-center justify-center gap-1.5 shadow-sm"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>{tr('Réserver séjour daté', 'Book dated stay', 'حجز إقامة محددة')}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <AccommodationBookingModal
+            site={bookingAccommodationSite}
+            shuttles={shuttles}
+            onClose={() => setBookingAccommodationSite(null)}
+            onSuccessGoToCart={onOpenCart}
           />
+
+          {/* Paid Outdoor Sites Directory or Free-Tier Upgrade Notice */}
+          {sitesUnlocked ? (
+            <div className="glass-card border border-emerald-500/30 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>
+                    {tr(
+                      'Sites Randonnée, Pique-nique, Canoë, Escalade, Baignade & Observation',
+                      'Hiking, Picnic, Canoe, Climbing, Swimming & Wildlife Watch Sites',
+                      'مواقع المشي والنزهة والتجديف والتسلق والسباحة والمراقبة'
+                    )}{' '}
+                    ({filteredActivitySites.length})
+                  </span>
+                </h4>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {filteredActivitySites.map((rawSite) => {
+                  const site = localizeActivitySite(rawSite, lang);
+                  return (
+                    <button
+                      key={site.id}
+                      type="button"
+                      onClick={() => setFocusedActivitySiteCoords(site.coords)}
+                      className="min-w-[215px] max-w-[235px] shrink-0 text-start p-2.5 rounded-xl glass-surface hover:border-emerald-500/50 transition space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold" style={{ color: site.categoryColor }}>
+                          {site.categoryEmoji} {site.categoryLabel}
+                        </span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">{site.difficulty}</span>
+                      </div>
+                      <strong className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                        {site.localizedName}
+                      </strong>
+                      <span className="text-[10px] text-slate-600 dark:text-slate-400 block truncate">
+                        {site.parkName} · {site.capacityLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="glass-card border border-amber-500/35 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block">
+                    {tr(
+                      `${nonAccommodationActivitySites.length} sites d’activités (Randonnée, Picnic, Canoë, Escalade, Observation) verrouillés`,
+                      `${nonAccommodationActivitySites.length} activity spots (Hiking, Picnic, Canoe, Climbing, Wildlife) locked`,
+                      `${nonAccommodationActivitySites.length} موقعاً للأنشطة (مشي، نزهة، تجديف، تسلق، مراقبة) مقفلة`
+                    )}
+                  </strong>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    {tr(
+                      'Ces emplacements visuels s’affichent sur la carte dès l’abonnement Starter (500 F) au-dessus du compte gratuit.',
+                      'These visual map locations unlock starting with Starter (500 F) above the free plan.',
+                      'تظهر هذه المواقع على الخريطة ابتداءً من باقة Starter (500 F) فوق الحساب المجاني.'
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpgradeAdFree?.()}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl copper-gradient text-slate-950 font-black text-xs shrink-0 shadow-sm active:scale-95 transition"
+              >
+                {tr('Débloquer dès 500 F', 'Unlock from 500 F', 'فتح من 500 F')}
+              </button>
+            </div>
+          )}
 
           {/* Google Maps Grounding Assistant */}
           <MapsGroundingPanel selectedPark={selectedPark} />
@@ -665,6 +1325,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
           contributions={siteContributions}
           authUser={authUser ?? null}
           userProfile={userProfile}
+          publicProfiles={publicProfiles}
           activeParkFilter={selectedPark === 'denis' ? 'pongara' : selectedPark}
           onParkFilterChange={(nextSiteId) =>
             setSelectedPark(nextSiteId === 'pongara' ? 'denis' : nextSiteId)
@@ -680,10 +1341,25 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
       <SponsoredAdCard
         placement="explorer"
         isFreeTier={isFreeTier}
-        isDismissed={dismissedAdIds.includes('ad-explorer-setrag')}
+        dismissedAdIds={dismissedAdIds}
         onDismiss={onDismissAd}
         onNavigateTab={onNavigateTab}
         onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints ?? userProfile?.ecoPoints ?? 0}
+        onRedeemAdFreePass={onRedeemAdFreePass}
+      />
+
+      {/* Ecology, Wildlife Protection & Sustainable Tourism Organizations Directory */}
+      <EcoOrganizationsSection
+        parkFilter={selectedPark}
+        onNavigateTab={onNavigateTab}
+        onFocusParkOnMap={(parkId) => {
+          setSelectedPark(parkId);
+          mapSectionRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+        }}
       />
 
       {/* Protected Sites Guide */}

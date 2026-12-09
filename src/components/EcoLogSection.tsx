@@ -21,6 +21,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { ACTIVITY_POINT_REWARDS, formatActivityPointsLabel } from '../data/activityPoints';
 
 interface EcoLogSectionProps {
   entries: EcoLogEntry[];
@@ -60,7 +61,7 @@ export const EcoLogSection: React.FC<EcoLogSectionProps> = ({
   onUpdateEntry,
   onDeleteEntry,
 }) => {
-  const { locale, tr } = useLanguage();
+  const { lang, locale, tr } = useLanguage();
   const parkPresets = useMemo(
     () => [
       tr('Parc National de Pongara', 'Pongara National Park', 'محمية بونغارا الوطنية'),
@@ -265,7 +266,10 @@ export const EcoLogSection: React.FC<EcoLogSectionProps> = ({
                 'Vos observations personnelles de faune et flore gabonaises datées',
                 'Your dated personal observations of Gabonese wildlife and flora',
                 'ملاحظاتك الشخصية المؤرخة للحياة البرية والنباتات في الغابون'
-              )}
+              )}{' '}
+              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                · {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.ECO_LOG, lang)}
+              </span>
             </p>
           </div>
         </div>

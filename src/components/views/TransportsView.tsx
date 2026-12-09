@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ShuttleService } from '../../types';
+import { ShuttleLiveLocation, ShuttleService, ShuttleStopOption, TabType } from '../../types';
 import {
   Bus,
   Clock,
@@ -15,19 +15,43 @@ import {
   ShoppingBag,
   Ship,
   Car,
+  Search,
+  X,
+  Navigation,
+  Radio,
 } from 'lucide-react';
 import { scheduleShuttleNotification } from '../../utils/notificationService';
 import { CategoryIcon } from '../CategoryIcon';
+import { SponsoredAdCard } from '../SponsoredAdCard';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeShuttle } from '../../i18n/catalogTranslations';
 import { useCart } from '../../contexts/CartContext';
+import { ACTIVITY_POINT_REWARDS, formatActivityPointsLabel } from '../../data/activityPoints';
+import {
+  ShuttleVehicleFilter,
+  computeShuttleSegmentPrice,
+  extractDepartureHubs,
+  extractDestinationHubs,
+  filterShuttles,
+  getShuttleStops,
+  resolveShuttleStopOption,
+} from '../../utils/shuttleFilters';
+import { buildDirectionsUrl } from '../../utils/activityLocation';
 
 interface TransportsViewProps {
   shuttles: ShuttleService[];
+  shuttleLiveLocations?: ShuttleLiveLocation[];
   onOpenBookingModal: (shuttle?: ShuttleService) => void;
   onOpenRental?: () => void;
   onAlertScheduled?: (msg: string) => void;
-  onShuttleAddedToCart?: (shuttle: ShuttleService) => void;
+  onShuttleAddedToCart?: (shuttle: ShuttleService, selectedStop?: ShuttleStopOption) => void;
+  isFreeTier?: boolean;
+  dismissedAdIds?: string[];
+  onDismissAd?: (adId: string) => void;
+  onUpgradeAdFree?: () => void;
+  onNavigateTab?: (tab: TabType) => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
 }
 
 interface OccupancyTheme {
@@ -41,24 +65,52 @@ interface OccupancyTheme {
 
 export const TransportsView: React.FC<TransportsViewProps> = ({
   shuttles,
+  shuttleLiveLocations = [],
   onOpenBookingModal,
   onOpenRental,
   onAlertScheduled,
   onShuttleAddedToCart,
+  isFreeTier = false,
+  dismissedAdIds = [],
+  onDismissAd,
+  onUpgradeAdFree,
+  onNavigateTab,
+  userEcoPoints = 0,
+  onRedeemAdFreePass,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
   const { addShuttleToCart } = useCart();
-  const [filterType, setFilterType] = useState<'ALL' | 'BUS' | '4X4' | 'BOAT'>('ALL');
+  const [filterType, setFilterType] = useState<ShuttleVehicleFilter>('ALL');
+  const [departureHub, setDepartureHub] = useState<string>('ALL');
+  const [destinationHub, setDestinationHub] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedStopByShuttle, setSelectedStopByShuttle] = useState<Record<string, string>>({});
+
+  const departureHubs = useMemo(() => extractDepartureHubs(shuttles, lang), [shuttles, lang]);
+  const destinationHubs = useMemo(() => extractDestinationHubs(shuttles, lang), [shuttles, lang]);
 
   const filteredShuttles = useMemo(() => {
-    return shuttles.filter((s) => {
-      if (filterType === 'ALL') return true;
-      if (filterType === 'BUS') return s.type.includes('Minibus') || s.type.includes('Navette');
-      if (filterType === '4X4') return s.type.includes('4x4');
-      if (filterType === 'BOAT') return s.type.includes('Bateau') || s.type.includes('Pirogue');
-      return true;
+    return filterShuttles(shuttles, {
+      vehicleType: filterType,
+      departureHub,
+      destinationHub,
+      searchQuery,
+      lang,
     });
-  }, [shuttles, filterType]);
+  }, [shuttles, filterType, departureHub, destinationHub, searchQuery, lang]);
+
+  const hasActiveFilters =
+    filterType !== 'ALL' ||
+    departureHub !== 'ALL' ||
+    destinationHub !== 'ALL' ||
+    searchQuery.trim().length > 0;
+
+  const resetAllFilters = () => {
+    setFilterType('ALL');
+    setDepartureHub('ALL');
+    setDestinationHub('ALL');
+    setSearchQuery('');
+  };
 
   const fleetStats = useMemo(() => {
     const totalSeats = filteredShuttles.reduce((sum, s) => sum + s.totalSeats, 0);
@@ -131,35 +183,138 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
           <h2 className="font-serif-display text-lg sm:text-2xl text-slate-900 dark:text-white font-bold truncate">
             {t.transports.title}
           </h2>
-          <p className="hidden sm:block text-xs text-slate-600 dark:text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
             {t.transports.subtitle}
           </p>
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-        {(
-          [
-            { id: 'ALL', label: t.transports.filterAll },
-            { id: 'BUS', label: t.transports.filterBus },
-            { id: '4X4', label: t.transports.filter4x4 },
-            { id: 'BOAT', label: t.transports.filterBoat },
-          ] as const
-        ).map((f) => (
+      {/* Multi-Hub Search, Hub Selectors & Vehicle Filter Controls */}
+      <div className="glass-card border border-white/60 dark:border-white/12 rounded-2xl p-3.5 sm:p-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          {/* Search input */}
+          <div className="md:col-span-5 relative flex items-center">
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute start-3.5 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.transports.searchPlaceholder}
+              aria-label={t.transports.searchPlaceholder}
+              className="w-full min-h-[44px] ps-9 pe-9 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label={tr('Effacer la recherche', 'Clear search', 'مسح البحث')}
+                className="absolute end-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Departure hub selector */}
+          <div className="md:col-span-4">
+            <select
+              value={departureHub}
+              onChange={(e) => setDepartureHub(e.target.value)}
+              aria-label={t.transports.departureHubLabel}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-stone-200 dark:border-white/10 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            >
+              <option value="ALL">{t.transports.allDepartures}</option>
+              {departureHubs.map((hub) => (
+                <option key={hub} value={hub}>
+                  {hub}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Destination hub selector */}
+          <div className="md:col-span-3">
+            <select
+              value={destinationHub}
+              onChange={(e) => setDestinationHub(e.target.value)}
+              aria-label={t.transports.destinationHubLabel}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/70 border border-stone-200 dark:border-white/10 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            >
+              <option value="ALL">{t.transports.allDestinations}</option>
+              {destinationHubs.map((hub) => (
+                <option key={hub} value={hub}>
+                  {hub}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Destination Quick-Filter Buttons */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
           <button
-            key={f.id}
             type="button"
-            onClick={() => setFilterType(f.id)}
-            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
-              filterType === f.id
-                ? 'copper-gradient text-slate-950 font-bold shadow-sm'
-                : 'glass-card border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+            onClick={() => setDestinationHub('ALL')}
+            className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
+              destinationHub === 'ALL'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950'
+                : 'bg-stone-100 dark:bg-slate-900/60 border border-stone-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-amber-500/40'
             }`}
           >
-            {f.label}
+            {t.transports.allDestinations}
           </button>
-        ))}
+          {destinationHubs.map((hub) => (
+            <button
+              key={hub}
+              type="button"
+              onClick={() => setDestinationHub(destinationHub === hub ? 'ALL' : hub)}
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
+                destinationHub === hub
+                  ? 'bg-emerald-700 dark:bg-emerald-500 text-white dark:text-slate-950 font-bold'
+                  : 'bg-stone-100 dark:bg-slate-900/60 border border-stone-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:border-emerald-500/40'
+              }`}
+            >
+              {hub}
+            </button>
+          ))}
+        </div>
+
+        {/* Vehicle Type Filter Tabs */}
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-200/70 dark:border-white/10">
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            {(
+              [
+                { id: 'ALL', label: t.transports.filterAll },
+                { id: 'BUS', label: t.transports.filterBus },
+                { id: '4X4', label: t.transports.filter4x4 },
+                { id: 'BOAT', label: t.transports.filterBoat },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilterType(f.id)}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
+                  filterType === f.id
+                    ? 'copper-gradient text-slate-950 font-bold shadow-sm'
+                    : 'bg-stone-100 dark:bg-slate-900/60 border border-stone-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetAllFilters}
+              className="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              {t.transports.resetFilterBtn}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Live Fleet Occupancy + Rental Banner */}
@@ -262,7 +417,7 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
           </p>
           <button
             type="button"
-            onClick={() => setFilterType('ALL')}
+            onClick={resetAllFilters}
             className="min-h-[44px] px-4 py-2 copper-gradient text-slate-950 font-bold rounded-xl text-xs whitespace-nowrap"
           >
             {t.transports.resetFilterBtn}
@@ -272,6 +427,15 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filteredShuttles.map((rawShuttle) => {
             const shuttle = localizeShuttle(rawShuttle, lang);
+            const stops = getShuttleStops(shuttle);
+            const activeStopId = selectedStopByShuttle[rawShuttle.id] || stops[0]?.id;
+            const activeStop = resolveShuttleStopOption(shuttle, activeStopId);
+            const segmentPrice = computeShuttleSegmentPrice(shuttle, activeStop?.id);
+            const hasDiscountVsFull = segmentPrice < shuttle.price;
+            const liveDriver = shuttleLiveLocations.find(
+              (loc) => loc.shuttleId === rawShuttle.id && loc.status === 'EN_ROUTE'
+            );
+
             const safeTotal = Math.max(1, shuttle.totalSeats);
             const safeBooked = Math.min(safeTotal, Math.max(0, shuttle.bookedSeats));
             const remaining = Math.max(0, safeTotal - safeBooked);
@@ -287,15 +451,29 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                 {/* Header (Unboxed metadata kicker + model + price) */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
                       {getVehicleIcon(rawShuttle.type)}
                       <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
                         {shuttle.type}
                       </span>
+                      {shuttle.departureHub && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-amber-800 dark:text-amber-400 truncate">
+                            {shuttle.departureHub}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span className="font-mono tabular-nums whitespace-nowrap">
                         {shuttle.departureTime} → {shuttle.returnTime}
                       </span>
+                      {liveDriver && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          <Radio className="w-3 h-3" />
+                          {tr('Chauffeur GPS en direct', 'Driver Live GPS', 'تتبع السائق مباشر')}
+                        </span>
+                      )}
                     </div>
                     <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1 leading-snug">
                       {shuttle.model}
@@ -304,10 +482,16 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
 
                   <div className="text-end shrink-0">
                     <span className="text-base font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400 block">
-                      {shuttle.price.toLocaleString(locale)} FCFA
+                      {segmentPrice.toLocaleString(locale)} FCFA
                     </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {t.transports.perPerson}
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                      {hasDiscountVsFull ? (
+                        <span className="line-through font-mono">
+                          {shuttle.price.toLocaleString(locale)} F
+                        </span>
+                      ) : (
+                        t.transports.perPerson
+                      )}
                     </span>
                   </div>
                 </div>
@@ -321,7 +505,10 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                     </div>
                     <div className="min-w-0">
                       <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                        {t.transports.meetingPoint} · {t.transports.departureLabel} {shuttle.departureTime}
+                        {t.transports.meetingPoint} ·{' '}
+                        {activeStop
+                          ? `${activeStop.name} (${activeStop.pickupTime})`
+                          : `${t.transports.departureLabel} ${shuttle.departureTime}`}
                       </span>
                       <strong className="text-slate-900 dark:text-slate-100 font-semibold block truncate">
                         {shuttle.departurePoint}
@@ -340,6 +527,56 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                       </strong>
                     </div>
                   </div>
+
+                  {/* Interactive Boarding Stop Picker */}
+                  {stops.length > 0 && (
+                    <div className="pt-2 border-t border-stone-200/60 dark:border-white/10 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-700 dark:text-slate-300 font-bold">
+                          {tr('Arrêt d’embarquement :', 'Boarding stop:', 'محطة الصعود:')}
+                        </span>
+                        {activeStop && (
+                          <a
+                            href={buildDirectionsUrl(activeStop.coords)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-bold hover:underline shrink-0"
+                          >
+                            <Navigation className="w-3 h-3" />
+                            <span>{tr('Itinéraire arrêt', 'Stop GPS', 'اتجاهات المحطة')}</span>
+                          </a>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {stops.map((stop) => {
+                          const selected = activeStop?.id === stop.id;
+                          return (
+                            <button
+                              key={stop.id}
+                              type="button"
+                              onClick={() =>
+                                setSelectedStopByShuttle((prev) => ({
+                                  ...prev,
+                                  [rawShuttle.id]: stop.id,
+                                }))
+                              }
+                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition flex items-center gap-1 ${
+                                selected
+                                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-sm'
+                                  : 'bg-white/75 dark:bg-slate-900/70 border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:border-amber-500/45'
+                              }`}
+                            >
+                              <span>{stop.name}</span>
+                              <span className="font-mono opacity-80">· {stop.pickupTime}</span>
+                              <span className="font-mono font-bold">
+                                · {stop.segmentPrice.toLocaleString(locale)} F
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Real-Time Occupancy Visual Indicator */}
@@ -420,9 +657,15 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                         <strong className="text-slate-900 dark:text-slate-200">{shuttle.driverName}</strong>
                       </span>
                     </span>
-                    <span className="flex items-center gap-1 font-mono tabular-nums text-[11px] shrink-0">
-                      <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>{shuttle.departureTime}</span>
+                    <span className="flex items-center gap-2 font-mono tabular-nums text-[11px] shrink-0">
+                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                        {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING, lang)}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-400">·</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                        <span>{shuttle.departureTime}</span>
+                      </span>
                     </span>
                   </div>
 
@@ -469,9 +712,9 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                       type="button"
                       disabled={remaining <= 0}
                       onClick={() => {
-                        addShuttleToCart(rawShuttle, 1);
+                        addShuttleToCart(rawShuttle, 1, activeStop || undefined);
                         if (onShuttleAddedToCart) {
-                          onShuttleAddedToCart(shuttle);
+                          onShuttleAddedToCart(shuttle, activeStop || undefined);
                         }
                       }}
                       className="min-h-[44px] px-2.5 py-2 bg-stone-100 dark:bg-slate-800 hover:bg-stone-200 dark:hover:bg-slate-700 disabled:opacity-45 text-slate-900 dark:text-white border border-stone-200 dark:border-white/10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95 whitespace-nowrap"
@@ -489,7 +732,7 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                     className="w-full min-h-[44px] px-4 py-2.5 copper-gradient disabled:bg-stone-300 dark:disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shadow active:scale-95 transition whitespace-nowrap"
                   >
                     {remaining > 0
-                      ? `${t.transports.reserveBtn} · ${shuttle.price.toLocaleString(locale)} FCFA`
+                      ? `${t.transports.reserveBtn} · ${segmentPrice.toLocaleString(locale)} FCFA`
                       : t.transports.statusFull}
                   </button>
                 </div>
@@ -498,6 +741,19 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
           })}
         </div>
       )}
+
+      {/* Native Free-Tier Partner Ad */}
+      <SponsoredAdCard
+        placement="transports"
+        compact
+        isFreeTier={isFreeTier}
+        dismissedAdIds={dismissedAdIds}
+        onDismiss={onDismissAd}
+        onNavigateTab={onNavigateTab}
+        onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints}
+        onRedeemAdFreePass={onRedeemAdFreePass}
+      />
     </div>
   );
 };

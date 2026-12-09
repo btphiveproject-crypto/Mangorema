@@ -44,20 +44,56 @@ export interface ExpeditionEvent {
   featuredCollection?: string;
 }
 
+export interface ShuttleStopOption {
+  id: string;
+  name: string;
+  coords: [number, number];
+  pickupTime: string;
+  segmentPrice: number;
+  isHub?: boolean;
+}
+
 export interface ShuttleService {
   id: string;
   type: string;
   model: string;
   departurePoint: string;
   destination: string;
+  departureHub?: string;
+  destinationHub?: string;
+  pickupStops?: string[];
+  pickupStopsDetail?: ShuttleStopOption[];
+  routeCoords?: [number, number][];
+  departureCoords?: [number, number];
+  destinationCoords?: [number, number];
   departureTime: string;
   returnTime: string;
+  departureDateIso?: string;
   price: number;
   totalSeats: number;
   bookedSeats: number;
   driverName: string;
   driverPhone: string;
   vehicleStatus: 'Confirmé' | 'Dernières places' | 'Complet';
+  partnerOwnerId?: string;
+  partnerName?: string;
+  isProvincialRoute?: boolean;
+  gpsTrackingEnabled?: boolean;
+}
+
+export interface ShuttleLiveLocation {
+  shuttleId: string;
+  driverUserId: string;
+  driverName: string;
+  routeLabel?: string;
+  lat: number;
+  lng: number;
+  headingDeg?: number;
+  speedKmh?: number;
+  status: 'WAITING' | 'BOARDING' | 'EN_ROUTE' | 'ARRIVED';
+  departureTimestampMs?: number;
+  updatedAtLabel: string;
+  updatedAtMs: number;
 }
 
 export interface SafetyIncident {
@@ -146,6 +182,87 @@ export interface IdentityVerification {
   updatedAtMs?: number;
 }
 
+export type UserGender = 'FEMME' | 'HOMME' | 'AUTRE' | 'NON_PRECISE';
+
+export interface UserBiometrics {
+  heightCm?: number;
+  weightKg?: number;
+  age?: number;
+  gender?: UserGender;
+  updatedAtLabel?: string;
+}
+
+export type TotemAnimalId =
+  | 'panthere_gabon'
+  | 'elephant_foret'
+  | 'gorille_plaines'
+  | 'tortue_luth'
+  | 'calao_casque'
+  | 'perroquet_gris';
+
+export interface GoogleFitSyncData {
+  connected: boolean;
+  lastSyncedLabel?: string;
+  stepsToday?: number;
+  stepsWeekly?: number;
+  distanceKmWeekly?: number;
+  activeMinutesWeekly?: number;
+  caloriesToday?: number;
+  heightCmFromFit?: number;
+  weightKgFromFit?: number;
+}
+
+export interface SocialShareLinks {
+  facebookConnected: boolean;
+  facebookHandle?: string;
+  facebookProfileUrl?: string;
+  tiktokConnected: boolean;
+  tiktokHandle?: string;
+  tiktokProfileUrl?: string;
+  autoHashtags?: string;
+}
+
+export type TouristZoneType = 'RESERVE' | 'ZONE_ACTIVITE_TOURISTIQUE';
+
+export type ActivitySiteCategory =
+  | 'CAMPING'
+  | 'BIVOUAC'
+  | 'HOTEL'
+  | 'MAISON_DHOTES'
+  | 'RANDONNEE'
+  | 'PICNIC'
+  | 'CANOE'
+  | 'ESCALADE'
+  | 'BAIGNADE'
+  | 'OBSERVATION';
+
+export interface GabonActivitySite {
+  id: string;
+  name: string;
+  nameEn: string;
+  nameAr: string;
+  category: ActivitySiteCategory;
+  parkId: string;
+  parkName: string;
+  province: string;
+  coords: [number, number];
+  difficulty: 'Facile' | 'Modéré' | 'Sportif';
+  capacityLabel: string;
+  description: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  amenities: string[];
+  bestSeason: string;
+  minTier: 'Starter';
+  isAccommodation?: boolean;
+  inTouristZone?: boolean;
+  touristZoneType?: TouristZoneType;
+  touristZoneName?: string;
+  touristZoneNameEn?: string;
+  touristZoneNameAr?: string;
+  pricePerNightXaf?: number;
+}
+
 export interface UserProfile {
   name: string;
   role: string;
@@ -170,6 +287,19 @@ export interface UserProfile {
   phoneVerified?: boolean;
   identityVerified?: boolean;
   verificationStatus?: VerificationStatus;
+  biometrics?: UserBiometrics;
+  totemAnimal?: TotemAnimalId;
+  totemNickname?: string;
+  googleFit?: GoogleFitSyncData;
+  socialLinks?: SocialShareLinks;
+  followedFriendUids?: string[];
+  adFreeUntilMs?: number;
+  referralCode?: string;
+  referredByUid?: string;
+  referredByCode?: string;
+  monthlyEcoPoints?: number;
+  monthlyKey?: string;
+  monthlyContributionsCount?: number;
 }
 
 export interface ExpertGuide {
@@ -446,6 +576,7 @@ export interface CommunityActivity {
   title: string;
   description: string;
   photoUrl?: string;
+  storagePath?: string;
   distanceKm?: number;
   elevationM?: number;
   createdAtLabel: string;
@@ -510,7 +641,7 @@ export interface StoreProduct {
   likesCount?: number;
 }
 
-export type CartItemKind = 'activity' | 'rental' | 'product' | 'shuttle';
+export type CartItemKind = 'activity' | 'rental' | 'product' | 'shuttle' | 'accommodation';
 
 export interface UnifiedCartItem {
   cartItemId: string;
@@ -536,6 +667,16 @@ export interface UnifiedCartItem {
     offerId?: string;
     originalUnitPrice?: number;
     offerDiscountPercent?: number;
+    boardingStopId?: string;
+    boardingStopName?: string;
+    boardingStopTime?: string;
+    boardingStopCoords?: [number, number];
+    checkInDate?: string;
+    checkOutDate?: string;
+    nights?: number;
+    linkedShuttleId?: string;
+    touristZoneName?: string;
+    guestsCount?: number;
   };
 }
 
@@ -568,6 +709,7 @@ export interface VendorOrderFulfillment {
   refNumber: string;
   vendorUserId: string;
   vendorName: string;
+  buyerUserId?: string;
   buyerDisplayLabel: string;
   deliveryZoneLabel?: string;
   deliveryAddress?: string;
@@ -620,6 +762,9 @@ export interface MarketplaceOrder {
   receiptHash: string;
   refundReason?: string;
   refundedAtLabel?: string;
+  pointsDiscountXaf?: number;
+  pointsRedeemed?: number;
+  pointsTierId?: string;
   createdAtMs?: number;
 }
 
@@ -744,11 +889,18 @@ export interface PublicExplorerProfile {
   homeCity?: string;
   favoritePark?: string;
   avatarUrl?: string;
+  totemAnimal?: TotemAnimalId;
+  totemNickname?: string;
+  totemStage?: 1 | 2 | 3 | 4 | 5;
   ecoPoints: number;
   contributionsCount: number;
   isDiscoverable: boolean;
   identityVerified?: boolean;
   verificationStatus?: VerificationStatus;
+  referralCode?: string;
+  monthlyEcoPoints?: number;
+  monthlyKey?: string;
+  monthlyContributionsCount?: number;
   createdAtMs?: number;
   updatedAtMs?: number;
 }
@@ -781,6 +933,8 @@ export type SubmittedSiteType =
   | 'SENTIER_FORET'
   | 'MANGROVE_ZONE_HUMIDE'
   | 'ECOLODGE_CAMP'
+  | 'HOTEL'
+  | 'MAISON_DHOTES'
   | 'SITE_CULTUREL';
 
 export type SubmittedSiteDifficulty = 'Facile' | 'Modéré' | 'Difficile';
@@ -794,6 +948,8 @@ export interface SubmittedSite {
   siteType: SubmittedSiteType;
   province: string;
   locationLabel?: string;
+  touristZoneType?: TouristZoneType;
+  touristZoneName?: string;
   difficulty: SubmittedSiteDifficulty;
   description: string;
   photoUrl?: string;
@@ -896,3 +1052,250 @@ export interface StoreOffer {
   updatedAtMs?: number;
 }
 
+export type LiveLocationStatus = 'ACTIVE' | 'PAUSED' | 'SOS' | 'ENDED';
+
+export interface ActivityLiveLocation {
+  id: string;
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+  activityId: string;
+  activityTitle: string;
+  parkName: string;
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+  speedKmh?: number;
+  headingDeg?: number;
+  status: LiveLocationStatus;
+  note?: string;
+  updatedAtLabel: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export type LocationVisibilityMode = 'ALL_FRIENDS' | 'SELECTED_FRIENDS' | 'NONE';
+
+export type GhostModeDuration = '2H' | '4H' | '24H' | 'INDEFINITE';
+
+export type LocationRefreshContextType = 'PARCOURS' | 'ACTIVITE' | 'CHALLENGE' | 'MANUAL';
+
+export interface UserLocationPrivacySettings {
+  visibilityMode: LocationVisibilityMode;
+  selectedFriendUids: string[];
+  ghostMode: boolean;
+  ghostDuration: GhostModeDuration;
+  ghostUntilMs: number;
+  updatedAtLabel?: string;
+}
+
+export interface FriendLocationShare {
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+  visibilityMode: LocationVisibilityMode;
+  ghostActive: boolean;
+  visibleToUids: string[];
+  lastContextType: LocationRefreshContextType;
+  lastContextTitle?: string;
+  updatedAtLabel: string;
+  updatedAtMs?: number;
+}
+
+export type TrailDifficultyLevel = 'Facile' | 'Modéré' | 'Sportif';
+
+export interface CommunityTrail {
+  id: string;
+  userId: string;
+  authorName: string;
+  authorAvatar?: string;
+  parkId: string;
+  parkName: string;
+  name: string;
+  difficulty: TrailDifficultyLevel;
+  distanceKm: number;
+  elevationM?: number;
+  description: string;
+  coords: [number, number][];
+  color: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+}
+
+export type MapFieldMarkerKind = 'RIVER' | 'WILDLIFE' | 'TREE';
+
+export interface MapFieldMarker {
+  id: string;
+  userId: string;
+  authorName: string;
+  authorAvatar?: string;
+  kind: MapFieldMarkerKind;
+  parkId: string;
+  parkName: string;
+  title: string;
+  subLabel?: string;
+  description: string;
+  coords: [number, number];
+  photoUrl?: string;
+  storagePath?: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+}
+
+export type RangerMessageSenderRole = 'USER' | 'RANGER_AGENT' | 'HUMAN_RANGER';
+
+export type RangerTopic = 'WEATHER' | 'TRAIL' | 'WILDLIFE' | 'EMERGENCY' | 'GENERAL';
+
+export type RangerChannelId =
+  | 'dispatch'
+  | 'mondah'
+  | 'ivindo'
+  | 'pongara'
+  | 'cristal'
+  | 'loango'
+  | 'lope';
+
+export interface RangerChatMessage {
+  id: string;
+  userId: string;
+  channelId: RangerChannelId;
+  senderRole: RangerMessageSenderRole;
+  senderName: string;
+  senderBadge?: string;
+  topic: RangerTopic;
+  text: string;
+  suggestedPrompts?: string[];
+  createdAtLabel: string;
+  createdAtMs?: number;
+}
+
+export type EcoOrgPillar = 'ECOLOGY' | 'WILDLIFE_PROTECTION' | 'SUSTAINABLE_TOURISM';
+
+export type EcoOrgKind = 'PUBLIC_AGENCY' | 'INTERNATIONAL_NGO' | 'LOCAL_NGO' | 'COMMUNITY_PROGRAM';
+
+export interface EcoOrganizationActivity {
+  id: string;
+  pillar: EcoOrgPillar;
+  title: string;
+  titleEn: string;
+  titleAr: string;
+  description: string;
+  descriptionEn: string;
+  descriptionAr: string;
+  schedule: string;
+  scheduleEn: string;
+  scheduleAr: string;
+  parkId: string;
+  locationLabel: string;
+  participationNote: string;
+  participationNoteEn: string;
+  participationNoteAr: string;
+  actionType: 'MAP_PARK' | 'EXPEDITIONS' | 'ECO_CHALLENGES' | 'SAFETY_RANGERS';
+}
+
+export interface EcoOrganization {
+  id: string;
+  acronym: string;
+  name: string;
+  nameEn: string;
+  nameAr: string;
+  orgKind: EcoOrgKind;
+  pillars: EcoOrgPillar[];
+  missionSummary: string;
+  missionSummaryEn: string;
+  missionSummaryAr: string;
+  headquarters: string;
+  activeParkIds: string[];
+  activeZoneLabels: string[];
+  impactHeadline: string;
+  impactHeadlineEn: string;
+  impactHeadlineAr: string;
+  visitorGuidelines: string[];
+  visitorGuidelinesEn: string[];
+  visitorGuidelinesAr: string[];
+  websiteUrl?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  activities: EcoOrganizationActivity[];
+}
+
+export type BoardingCheckinMethod = 'QR_CAMERA' | 'MANUAL_REF' | 'OFFLINE_SYNC';
+
+export interface BoardingCheckinRecord {
+  id: string;
+  refNumber: string;
+  targetOwnerId?: string;
+  shuttleId?: string;
+  eventTitle: string;
+  passengerLabel: string;
+  validatedByUid: string;
+  validatedByName: string;
+  method: BoardingCheckinMethod;
+  validatedAtLabel: string;
+  createdAtMs?: number;
+}
+
+export type RentalDepositStatus = 'HELD' | 'RELEASED' | 'PARTIAL_RETAINED';
+
+export interface RentalConditionInspection {
+  id: string;
+  orderId: string;
+  refNumber: string;
+  itemRefId: string;
+  itemTitle: string;
+  ownerUserId: string;
+  renterUserId: string;
+  depositAmount: number;
+  depositStatus: RentalDepositStatus;
+  retainedAmount?: number;
+  pickupPhotoUrl?: string;
+  pickupStoragePath?: string;
+  pickupNotes?: string;
+  pickupAtLabel?: string;
+  returnPhotoUrl?: string;
+  returnStoragePath?: string;
+  returnNotes?: string;
+  returnAtLabel?: string;
+  resolutionNote?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export type SafetyCheckinStatus = 'ACTIVE' | 'CHECKED_IN' | 'OVERDUE_ALERTED' | 'CANCELLED';
+
+export interface SafetyCheckinSession {
+  id: string;
+  userId: string;
+  trailName: string;
+  parkName: string;
+  deadlineAtMs: number;
+  deadlineLabel: string;
+  status: SafetyCheckinStatus;
+  lastLat?: number;
+  lastLng?: number;
+  notes?: string;
+  notifiedContactCount?: number;
+  alertedAtLabel?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export type ReferralClaimStatus = 'PENDING_FIRST_OUTING' | 'REWARDED';
+
+export interface ReferralClaimRecord {
+  id: string;
+  inviteeUid: string;
+  inviteeName: string;
+  sponsorUid: string;
+  sponsorName: string;
+  sponsorCode: string;
+  rewardPoints: number;
+  status: ReferralClaimStatus;
+  createdAtLabel: string;
+  rewardedAtLabel?: string;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}

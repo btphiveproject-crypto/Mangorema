@@ -6,6 +6,7 @@ import {
   EcoChallengeCompletion,
   EcoChallengeDefinition,
   TabType,
+  UserProfile,
 } from '../../types';
 import {
   Bus,
@@ -28,6 +29,7 @@ import { ECO_CHALLENGES_CATALOG } from '../../data/ecoChallenges';
 import { GABON_LANDSCAPES } from '../../data/gabonLandscapes';
 import { WeeklyEcoChallengesSection } from '../WeeklyEcoChallengesSection';
 import { WildlifeAlertsPanel } from '../WildlifeAlertsPanel';
+import { EcoOrganizationsSection } from '../EcoOrganizationsSection';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   localizeEvent,
@@ -36,6 +38,16 @@ import {
   localizeShuttle,
 } from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
+import { TotemMedallion3D } from '../TotemMedallion3D';
+import {
+  formatActivityPointsLabel,
+  getEventActivityPoints,
+} from '../../data/activityPoints';
+import {
+  computeTotemProgression,
+  localizeTotemAnimal,
+  localizeTotemStage,
+} from '../../data/totemAnimals';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import imgHeroMondah from '../../assets/images/hero_mondah_canopy_1795342713775.jpg';
 
@@ -63,6 +75,13 @@ interface HomeViewProps {
   onDismissAd?: (adId: string) => void;
   onUpgradeAdFree?: () => void;
   onOpenPresentation?: () => void;
+  user?: UserProfile;
+  bookingsCount?: number;
+  ecoLogsCount?: number;
+  contributionsCount?: number;
+  onOpenTotem?: () => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -89,6 +108,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDismissAd,
   onUpgradeAdFree,
   onOpenPresentation,
+  user,
+  bookingsCount = 0,
+  ecoLogsCount = 0,
+  contributionsCount = 0,
+  onOpenTotem,
+  userEcoPoints,
+  onRedeemAdFreePass,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
   const [brokenEventImages, setBrokenEventImages] = useState<Record<string, boolean>>({});
@@ -452,11 +478,87 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <SponsoredAdCard
         placement="home"
         isFreeTier={isFreeTier}
-        isDismissed={dismissedAdIds.includes('ad-home-airtel-pongara')}
+        dismissedAdIds={dismissedAdIds}
         onDismiss={onDismissAd}
         onNavigateTab={(tab: TabType) => onNavigateTab(tab)}
         onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints ?? ecoPoints}
+        onRedeemAdFreePass={onRedeemAdFreePass}
       />
+
+      {/* Living Animal Totem Companion Strip */}
+      {user && (() => {
+        const homeTotem = computeTotemProgression({
+          user,
+          bookingsCount,
+          ecoChallengesCount: ecoChallenges.length,
+          ecoLogsCount,
+          contributionsCount,
+        });
+        const locTotem = localizeTotemAnimal(homeTotem.animal, lang);
+        const locStage = localizeTotemStage(homeTotem.stageInfo, lang);
+        const totemHeading = user.totemNickname?.trim()
+          ? `${user.totemNickname.trim()} · ${locTotem.name}`
+          : locTotem.name;
+
+        return (
+          <section
+            aria-label={tr('Mon Animal Totem', 'My Spirit Totem', 'حيوان الطوطم')}
+            className={`rounded-3xl bg-gradient-to-r ${homeTotem.animal.bgGradient} border border-amber-500/35 p-3.5 sm:p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 shadow-sm`}
+          >
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <TotemMedallion3D
+                animalId={homeTotem.animal.id}
+                stage={homeTotem.stageInfo.stage}
+                size="sm"
+                dormant={homeTotem.vitality.state === 'dormant'}
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="font-bold text-amber-300">
+                    {tr('Animal Totem', 'Spirit Totem', 'حيوان الطوطم')}
+                  </span>
+                  <span aria-hidden="true" className="text-white/40">·</span>
+                  <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                    {homeTotem.xp.toLocaleString(locale)} XP · {tr('Niv.', 'Lv.', 'مستوى')} {homeTotem.stageInfo.stage}/5
+                  </span>
+                  <span aria-hidden="true" className="text-white/40 hidden sm:inline">·</span>
+                  <span className="font-mono text-[10px] text-amber-200 tabular-nums hidden sm:inline">
+                    {tr('Vitalité', 'Vitality', 'الحيوية')} {homeTotem.vitality.vitalityPercent}%
+                  </span>
+                </div>
+                <h2 className="font-serif-display font-bold text-sm sm:text-base text-white truncate">
+                  {totemHeading}
+                </h2>
+                <div className="flex items-center gap-2.5">
+                  <div className="flex-1 max-w-xs h-1.5 rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(8, homeTotem.progressPercent)}%`,
+                        background: `linear-gradient(90deg, ${homeTotem.animal.primaryColor}, ${homeTotem.animal.accentColor})`,
+                      }}
+                    />
+                  </div>
+                  <span className="text-[10px] text-slate-300 truncate hidden sm:inline">
+                    {locStage.label}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => (onOpenTotem ? onOpenTotem() : onNavigateTab('profil'))}
+              className="min-h-[42px] px-4 py-2 rounded-xl copper-gradient text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-sm active:scale-95 transition whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{tr('Voir mon Totem 3D', 'View 3D Totem', 'عرض الطوطم 3D')}</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0 rtl:rotate-180" />
+            </button>
+          </section>
+        );
+      })()}
 
       {/* Featured Expeditions Carousel on mobile / 3 columns on desktop */}
       <section className="space-y-3">
@@ -524,17 +626,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-                    <span className="inline-flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                      {evt.date}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      {evt.location}
-                    </span>
-                  </div>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        {evt.date}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        {evt.location}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                        {formatActivityPointsLabel(getEventActivityPoints(rawEvt), lang)}
+                      </span>
+                    </div>
 
                   <div className="pt-3 border-t border-stone-200/80 dark:border-white/10 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
@@ -821,6 +927,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ))}
         </div>
       </section>
+
+      {/* Ecology, Wildlife Protection & Sustainable Tourism Organizations */}
+      <EcoOrganizationsSection
+        compact
+        onNavigateTab={(tab) => onNavigateTab(tab)}
+        onOpenNextEcoChallenge={onOpenNextEcoChallenge}
+      />
 
       {/* Dual Band: Weekly Eco Challenges & Wildlife Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">

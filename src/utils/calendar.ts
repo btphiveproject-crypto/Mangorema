@@ -16,18 +16,18 @@ const LOCAL_AGENDA_LAST_SYNC_KEY = 'mangorema_local_agenda_last_sync';
  */
 export function parseEventDate(dateStr: string): { start: Date; end: Date } {
   const monthsAll: { [key: string]: number } = {
-    jan: 0, janv: 0, janvier: 0, january: 0,
-    fev: 1, fév: 1, fevr: 1, févr: 1, fevrier: 1, février: 1, feb: 1, february: 1,
-    mar: 2, mars: 2, march: 2,
-    avr: 3, avril: 3, apr: 3, april: 3,
-    mai: 4, may: 4,
-    juin: 5, jun: 5, june: 5,
-    juil: 6, juill: 6, juillet: 6, jul: 6, july: 6,
-    aou: 7, août: 7, aout: 7, aug: 7, august: 7,
-    sep: 8, sept: 8, septembre: 8, september: 8,
-    oct: 9, octobre: 9, october: 9,
-    nov: 10, novembre: 10, november: 10,
-    dec: 11, déc: 11, decembre: 11, décembre: 11, december: 11,
+    jan: 0, janv: 0, janvier: 0, january: 0, يناير: 0,
+    fev: 1, fév: 1, fevr: 1, févr: 1, fevrier: 1, février: 1, feb: 1, february: 1, فبراير: 1,
+    mar: 2, mars: 2, march: 2, مارس: 2,
+    avr: 3, avril: 3, apr: 3, april: 3, أبريل: 3, ابريل: 3,
+    mai: 4, may: 4, مايو: 4,
+    juin: 5, jun: 5, june: 5, يونيو: 5,
+    juil: 6, juill: 6, juillet: 6, jul: 6, july: 6, يوليو: 6,
+    aou: 7, août: 7, aout: 7, aug: 7, august: 7, أغسطس: 7, اغسطس: 7,
+    sep: 8, sept: 8, septembre: 8, september: 8, سبتمبر: 8,
+    oct: 9, octobre: 9, october: 9, أكتوبر: 9, اكتوبر: 9,
+    nov: 10, novembre: 10, november: 10, نوفمبر: 10,
+    dec: 11, déc: 11, decembre: 11, décembre: 11, december: 11, ديسمبر: 11,
   };
 
   const now = new Date();
@@ -35,10 +35,14 @@ export function parseEventDate(dateStr: string): { start: Date; end: Date } {
   let month = now.getMonth();
   let day = now.getDate();
 
-  // Try regex matching: e.g. "14 Nov 2026" or "Sat, Nov 14, 2026"
-  const match = dateStr.match(/(\d{1,2})\s+([a-zA-Zéû]+)\.?\s+(\d{4})/i);
-  const enMatch = !match ? dateStr.match(/([a-zA-Z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/i) : null;
-  if (match) {
+  const isoEmbedded = dateStr.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+  const match = !isoEmbedded ? dateStr.match(/(\d{1,2})\s+([^\d\s.,/]+)\.?\s+(\d{4})/i) : null;
+  const enMatch = !isoEmbedded && !match ? dateStr.match(/([a-zA-Z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/i) : null;
+  if (isoEmbedded) {
+    year = parseInt(isoEmbedded[1], 10);
+    month = parseInt(isoEmbedded[2], 10) - 1;
+    day = parseInt(isoEmbedded[3], 10);
+  } else if (match) {
     day = parseInt(match[1], 10);
     const mStr = match[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     for (const [key, val] of Object.entries(monthsAll)) {

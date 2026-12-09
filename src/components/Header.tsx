@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldAlert, Download, WifiOff, Bell, MessageCircle, MessageSquare, Globe, Check, ShoppingBag, Image as ImageIcon, Search } from 'lucide-react';
+import { ShieldAlert, Download, WifiOff, Bell, MessageCircle, MessageSquare, Globe, Check, ShoppingBag, Image as ImageIcon, Search, Radio } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
@@ -38,6 +38,10 @@ interface HeaderProps {
   directChatsCount?: number;
   activeAlertsCount?: number;
   isAuthenticated?: boolean;
+  isAdmin?: boolean;
+  liveTrackingCount?: number;
+  liveSosCount?: number;
+  onOpenSuperadminLiveTracking?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -62,6 +66,10 @@ export const Header: React.FC<HeaderProps> = ({
   directChatsCount = 0,
   activeAlertsCount = 0,
   isAuthenticated = false,
+  isAdmin = false,
+  liveTrackingCount = 0,
+  liveSosCount = 0,
+  onOpenSuperadminLiveTracking,
 }) => {
   const { isInstallable, install } = usePWAInstall();
   const isOnline = useOnlineStatus();
@@ -445,6 +453,34 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="sm:hidden w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
             )}
           </button>
+
+          {/* Superadmin Live Participants GPS Radar */}
+          {isAdmin && onOpenSuperadminLiveTracking && (
+            <button
+              type="button"
+              onClick={onOpenSuperadminLiveTracking}
+              title={tr('Suivi GPS Live Participants (Superadmin)', 'Live Participant GPS Tracking (Superadmin)', 'تتبع GPS للمشاركين (المشرف الأعلى)')}
+              className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl font-bold text-[11px] sm:text-xs flex items-center gap-1 transition active:scale-95 whitespace-nowrap shrink-0 border ${
+                liveSosCount > 0
+                  ? 'bg-rose-600 text-white border-rose-400 animate-pulse shadow-sm'
+                  : liveTrackingCount > 0
+                  ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400/50 shadow-sm'
+                  : 'glass-surface hover:bg-white/80 dark:hover:bg-white/12 border-white/60 dark:border-white/12 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">
+                {liveSosCount > 0
+                  ? `SOS (${liveSosCount})`
+                  : tr('Live GPS', 'Live GPS', 'مباشر GPS')}
+              </span>
+              {(liveTrackingCount > 0 || liveSosCount > 0) && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/25 text-white tabular-nums">
+                  {liveTrackingCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Primary Safety SOS Action */}
           <button

@@ -35,6 +35,7 @@ import {
   ListingLike,
   MarketplaceOrder,
   PublicExplorerProfile,
+  RentalConditionInspection,
   RentalItem,
   StoreCategory,
   StoreOffer,
@@ -49,6 +50,11 @@ import {
 import { STORE_CATEGORIES_META } from '../../data/partnerSpecialties';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import { MediaCaptureBox } from '../MediaCaptureBox';
+import {
+  RentalInspectionPanel,
+  ResolveRentalDepositInput,
+  SaveRentalInspectionPhotoInput,
+} from '../RentalInspectionPanel';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { getLocalizedStoreCategoryMeta } from '../../i18n/catalogTranslations';
 
@@ -119,6 +125,9 @@ interface StoreWorkspaceProps {
     storeProfile?: StoreProfile | null;
   }) => Promise<void>;
   onCancelStoreOffer?: (offerId: string) => Promise<void>;
+  rentalInspections?: RentalConditionInspection[];
+  onSaveRentalInspectionPhoto?: (input: SaveRentalInspectionPhotoInput) => Promise<void>;
+  onResolveRentalDeposit?: (input: ResolveRentalDepositInput) => Promise<void>;
 }
 
 export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
@@ -148,6 +157,9 @@ export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
   publicProfiles = [],
   onCreateStoreOffer,
   onCancelStoreOffer,
+  rentalInspections = [],
+  onSaveRentalInspectionPhoto,
+  onResolveRentalDeposit,
 }) => {
   const { lang, locale, tr } = useLanguage();
   const isAdmin = authUser?.email === 'stephaneakagah@gmail.com';
@@ -2625,6 +2637,32 @@ export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
                           })}
                         </div>
                       )}
+
+                      {(vo.items.some((i) => i.kind === 'rental') || vo.depositHeld > 0) && (
+                        <RentalInspectionPanel
+                          orderId={vo.orderId}
+                          refNumber={vo.refNumber}
+                          ownerUserId={vo.vendorUserId}
+                          renterUserId={
+                            vo.buyerUserId ||
+                            orders.find((o) => o.id === vo.orderId)?.userId ||
+                            rentalInspections.find((ins) => ins.orderId === vo.orderId)?.renterUserId ||
+                            authUser?.uid ||
+                            ''
+                          }
+                          rentalItems={vo.items
+                            .filter((i) => i.kind === 'rental')
+                            .map((i) => ({
+                              refId: i.refId,
+                              title: i.title,
+                              depositAmount: i.depositHeld || vo.depositHeld,
+                            }))}
+                          inspections={rentalInspections}
+                          canManageDeposit={true}
+                          onSaveInspectionPhoto={onSaveRentalInspectionPhoto}
+                          onResolveDeposit={onResolveRentalDeposit}
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -2734,6 +2772,31 @@ export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
                     <div className="text-[11px] text-red-600 dark:text-red-400 font-semibold pt-1.5 border-t border-stone-200 dark:border-white/5">
                       {tr('Remboursée :', 'Refunded:', 'تم الاسترداد:')} {ord.refundReason || tr('Traitée', 'Processed', 'تمت المعالجة')}
                     </div>
+                  )}
+
+                  {(ord.items.some((i) => i.kind === 'rental') || ord.depositTotal > 0) && (
+                    <RentalInspectionPanel
+                      orderId={ord.id}
+                      refNumber={ord.refNumber}
+                      ownerUserId={
+                        ord.vendorSplits?.[0]?.vendorUserId ||
+                        authUser?.uid ||
+                        'mangorema_official'
+                      }
+                      renterUserId={ord.userId}
+                      rentalItems={ord.items
+                        .filter((i) => i.kind === 'rental')
+                        .map((i) => ({
+                          refId: i.refId,
+                          title: i.title,
+                          depositAmount:
+                            (i.depositUnitAmount || 0) * i.quantity || ord.depositTotal,
+                        }))}
+                      inspections={rentalInspections}
+                      canManageDeposit={true}
+                      onSaveInspectionPhoto={onSaveRentalInspectionPhoto}
+                      onResolveDeposit={onResolveRentalDeposit}
+                    />
                   )}
                 </div>
               ))}

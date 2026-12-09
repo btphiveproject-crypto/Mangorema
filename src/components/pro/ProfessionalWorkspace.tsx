@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Binoculars,
+  Bus,
   CalendarCheck,
+  Camera,
+  Check,
   CheckCircle2,
   Compass,
   Eye,
@@ -10,9 +13,12 @@ import {
   Leaf,
   LogIn,
   MapPin,
+  Navigation,
   PauseCircle,
   PlayCircle,
   Plus,
+  QrCode,
+  Radio,
   Save,
   ShieldCheck,
   Sparkles,
@@ -20,8 +26,11 @@ import {
   TrendingUp,
   Users,
   Wallet,
+  WifiOff,
 } from 'lucide-react';
 import {
+  BoardingCheckinMethod,
+  BoardingCheckinRecord,
   Booking,
   BusinessSettlementSettings,
   FulfillmentStatus,
@@ -29,10 +38,14 @@ import {
   ProfessionalProfile,
   ProfessionalSpecialty,
   ProTabType,
+  ShuttleLiveLocation,
+  ShuttleService,
+  ShuttleStopOption,
   VendorListing,
   VendorListingKind,
   VendorOrderFulfillment,
 } from '../../types';
+import { buildBoardingManifest } from '../../utils/qrCheckin';
 import {
   GABON_LANGUAGES_PRESETS,
   GABON_PARKS_PRESETS,
@@ -40,6 +53,11 @@ import {
 } from '../../data/partnerSpecialties';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import { formatCoordsPair, resolveParkCoords } from '../../utils/activityLocation';
+import {
+  PROVINCIAL_ROUTE_TEMPLATES,
+  ProvincialRouteTemplate,
+  isDriverTrackingWindowOpen,
+} from '../../utils/shuttleFilters';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { getLocalizedSpecialtyLabel } from '../../i18n/catalogTranslations';
 
@@ -79,6 +97,21 @@ interface ProfessionalWorkspaceProps {
   onDeleteListing: (listingId: string) => Promise<void>;
   vendorOrders?: VendorOrderFulfillment[];
   onUpdateVendorOrderStatus?: (orderId: string, nextStatus: FulfillmentStatus) => Promise<void>;
+  shuttles?: ShuttleService[];
+  shuttleLiveLocations?: ShuttleLiveLocation[];
+  onUpsertShuttleSchedule?: (shuttle: ShuttleService) => Promise<void>;
+  onDeleteShuttleSchedule?: (shuttleId: string) => Promise<void>;
+  onToggleShuttleGpsTracking?: (shuttle: ShuttleService, enable: boolean) => Promise<void>;
+  activeTrackingShuttleId?: string | null;
+  boardingCheckins?: BoardingCheckinRecord[];
+  onValidateBoardingQr?: (payload: {
+    qrOrRef: string;
+    shuttleId?: string;
+    method?: BoardingCheckinMethod;
+    eventTitle?: string;
+    passengerLabel?: string;
+  }) => Promise<{ ok: boolean; offline?: boolean; refNumber?: string; message: string }>;
+  isOnline?: boolean;
 }
 
 export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
@@ -99,6 +132,15 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   onDeleteListing,
   vendorOrders = [],
   onUpdateVendorOrderStatus,
+  shuttles = [],
+  shuttleLiveLocations = [],
+  onUpsertShuttleSchedule,
+  onDeleteShuttleSchedule,
+  onToggleShuttleGpsTracking,
+  activeTrackingShuttleId = null,
+  boardingCheckins = [],
+  onValidateBoardingQr,
+  isOnline = true,
 }) => {
   const { lang, locale, tr } = useLanguage();
 
@@ -198,6 +240,56 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [avatarBroken, setAvatarBroken] = useState(false);
 
+  // Transporter Provincial Route & Shuttle Schedule State
+  const initialTpl = PROVINCIAL_ROUTE_TEMPLATES[0];
+  const [selectedTplId, setSelectedTplId] = useState<string>(initialTpl.id);
+  const [shuttleType, setShuttleType] = useState<string>(initialTpl.type);
+  const [shuttleModel, setShuttleModel] = useState<string>(initialTpl.model);
+  const [shuttleDepHub, setShuttleDepHub] = useState<string>(initialTpl.departureHub);
+  const [shuttleDestHub, setShuttleDestHub] = useState<string>(initialTpl.destinationHub);
+  const [shuttleDepPoint, setShuttleDepPoint] = useState<string>(initialTpl.departurePoint);
+  const [shuttleDestination, setShuttleDestination] = useState<string>(initialTpl.destination);
+  const [shuttleDepTime, setShuttleDepTime] = useState<string>(initialTpl.defaultDepartureTime);
+  const [shuttleReturnTime, setShuttleReturnTime] = useState<string>('17h00');
+  const [shuttleDepDate, setShuttleDepDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [shuttlePrice, setShuttlePrice] = useState<string>(String(initialTpl.defaultPrice));
+  const [shuttleTotalSeats, setShuttleTotalSeats] = useState<string>(String(initialTpl.defaultTotalSeats));
+  const [shuttleDriverName, setShuttleDriverName] = useState<string>(
+    proProfile?.displayName || authUser?.displayName || 'Transporteur Partenaire'
+  );
+  const [shuttleDriverPhone, setShuttleDriverPhone] = useState<string>('+241 74 00 00 00');
+  const [shuttleStopsDetail, setShuttleStopsDetail] = useState<ShuttleStopOption[]>(
+    initialTpl.pickupStopsDetail
+  );
+  const [shuttleRouteCoords, setShuttleRouteCoords] = useState<[number, number][]>(
+    initialTpl.routeCoords
+  );
+  const [shuttleDepCoords, setShuttleDepCoords] = useState<[number, number]>(
+    initialTpl.departureCoords
+  );
+  const [shuttleDestCoords, setShuttleDestCoords] = useState<[number, number]>(
+    initialTpl.destinationCoords
+  );
+  const [isSavingShuttle, setIsSavingShuttle] = useState(false);
+
+  // QR Pass Boarding Scanner & Manifest State
+  const [selectedManifestShuttleId, setSelectedManifestShuttleId] = useState<string>('');
+  const [qrInputText, setQrInputText] = useState<string>('');
+  const [isValidatingQr, setIsValidatingQr] = useState<boolean>(false);
+  const [isCameraScanning, setIsCameraScanning] = useState<boolean>(false);
+  const [qrFeedback, setQrFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const qrVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const qrStreamRef = React.useRef<MediaStream | null>(null);
+
+  const supportsBarcodeDetector = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      'BarcodeDetector' in window &&
+      typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices?.getUserMedia),
+    []
+  );
+
   // Sync incoming Firestore profile cleanly when loaded/updated
   useEffect(() => {
     if (!proProfile) return;
@@ -262,6 +354,155 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     );
   }, [bookings, myActivityListings, proProfile]);
 
+  const boardingManifest = useMemo(
+    () =>
+      buildBoardingManifest({
+        proBookings,
+        routedProOrders,
+        shuttles,
+        checkins: boardingCheckins,
+        selectedShuttleId: selectedManifestShuttleId || undefined,
+      }),
+    [proBookings, routedProOrders, shuttles, boardingCheckins, selectedManifestShuttleId]
+  );
+
+  const stopCameraScanner = React.useCallback(() => {
+    if (qrStreamRef.current) {
+      qrStreamRef.current.getTracks().forEach((trck) => trck.stop());
+      qrStreamRef.current = null;
+    }
+    if (qrVideoRef.current) {
+      qrVideoRef.current.srcObject = null;
+    }
+    setIsCameraScanning(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopCameraScanner();
+    };
+  }, [stopCameraScanner]);
+
+  useEffect(() => {
+    if (activeTab !== 'pro_bookings' && isCameraScanning) {
+      stopCameraScanner();
+    }
+  }, [activeTab, isCameraScanning, stopCameraScanner]);
+
+  const handleValidateQrInput = async (
+    rawInput: string,
+    method: BoardingCheckinMethod = 'MANUAL_REF',
+    overrideMeta?: { eventTitle?: string; passengerLabel?: string; shuttleId?: string }
+  ) => {
+    const clean = rawInput.trim();
+    if (!clean || !onValidateBoardingQr || isValidatingQr) return;
+    setIsValidatingQr(true);
+    setQrFeedback(null);
+    try {
+      const res = await onValidateBoardingQr({
+        qrOrRef: clean,
+        shuttleId: overrideMeta?.shuttleId || selectedManifestShuttleId || undefined,
+        method,
+        eventTitle: overrideMeta?.eventTitle,
+        passengerLabel: overrideMeta?.passengerLabel,
+      });
+      setQrFeedback({ ok: res.ok, msg: res.message });
+      if (res.ok && method !== 'MANUAL_REF') {
+        stopCameraScanner();
+      }
+      if (res.ok && rawInput === qrInputText) {
+        setQrInputText('');
+      }
+    } catch (err: unknown) {
+      setQrFeedback({
+        ok: false,
+        msg:
+          err instanceof Error
+            ? err.message
+            : tr('Impossible de valider ce QR Pass.', 'Unable to validate this QR Pass.', 'تعذر التحقق من تصريح QR.'),
+      });
+    } finally {
+      setIsValidatingQr(false);
+    }
+  };
+
+  const handleStartCameraScanner = async () => {
+    if (!supportsBarcodeDetector) {
+      setQrFeedback({
+        ok: false,
+        msg: tr(
+          'Scanner caméra natif indisponible sur ce navigateur — saisissez la référence MANG-... ci-dessous.',
+          'Native camera scanner unavailable on this browser — enter MANG-... reference below.',
+          'ماسح الكاميرا غير متاح في هذا المتصفح — أدخل الرمز المرجعي أدناه.'
+        ),
+      });
+      return;
+    }
+    setQrFeedback(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: false,
+      });
+      qrStreamRef.current = stream;
+      setIsCameraScanning(true);
+      await new Promise((r) => setTimeout(r, 80));
+      const videoEl = qrVideoRef.current;
+      if (!videoEl) {
+        stopCameraScanner();
+        return;
+      }
+      videoEl.srcObject = stream;
+      await videoEl.play();
+
+      const DetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => {
+            detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
+          };
+        }
+      ).BarcodeDetector;
+      if (!DetectorCtor) {
+        stopCameraScanner();
+        return;
+      }
+      const detector = new DetectorCtor({ formats: ['qr_code'] });
+
+      const scanFrame = async () => {
+        if (!qrStreamRef.current || !qrVideoRef.current) return;
+        try {
+          const codes = await detector.detect(qrVideoRef.current);
+          const first = codes.find((c) => typeof c.rawValue === 'string' && c.rawValue.trim().length >= 3);
+          if (first?.rawValue) {
+            setQrInputText(first.rawValue);
+            await handleValidateQrInput(first.rawValue, 'QR_CAMERA');
+            return;
+          }
+        } catch {
+          // Ignore single frame detection failures
+        }
+        if (qrStreamRef.current) {
+          requestAnimationFrame(() => {
+            void scanFrame();
+          });
+        }
+      };
+      requestAnimationFrame(() => {
+        void scanFrame();
+      });
+    } catch {
+      stopCameraScanner();
+      setQrFeedback({
+        ok: false,
+        msg: tr(
+          'Accès caméra refusé ou indisponible. Utilisez la saisie manuelle de référence.',
+          'Camera permission denied or unavailable. Use manual reference entry.',
+          'تم رفض إذن الكاميرا. استخدم الإدخال اليدوي للمرجع.'
+        ),
+      });
+    }
+  };
+
   const financials = useMemo(() => {
     const validRouted = routedProOrders.filter((vo) => vo.paymentStatus !== 'REFUNDED');
     const validLocalOrders = proMissionsFromOrders.filter((o) => o.paymentStatus !== 'REFUNDED');
@@ -293,6 +534,101 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   const showNotice = (ok: boolean, msg: string) => {
     setFeedback({ ok, msg });
     setTimeout(() => setFeedback(null), 4000);
+  };
+
+  const applyProvincialTemplate = (tpl: ProvincialRouteTemplate) => {
+    setSelectedTplId(tpl.id);
+    setShuttleType(tpl.type);
+    setShuttleModel(tpl.model);
+    setShuttleDepHub(tpl.departureHub);
+    setShuttleDestHub(tpl.destinationHub);
+    setShuttleDepPoint(tpl.departurePoint);
+    setShuttleDestination(tpl.destination);
+    setShuttleDepTime(tpl.defaultDepartureTime);
+    setShuttlePrice(String(tpl.defaultPrice));
+    setShuttleTotalSeats(String(tpl.defaultTotalSeats));
+    setShuttleStopsDetail(tpl.pickupStopsDetail);
+    setShuttleRouteCoords(tpl.routeCoords);
+    setShuttleDepCoords(tpl.departureCoords);
+    setShuttleDestCoords(tpl.destinationCoords);
+  };
+
+  const handlePublishShuttleSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpsertShuttleSchedule) return;
+    if (!authUser) {
+      onSignInGoogle();
+      return;
+    }
+    const basePrice = Math.max(500, Math.round(Number(shuttlePrice) || 5000));
+    const seats = Math.max(1, Math.min(60, Math.round(Number(shuttleTotalSeats) || 12)));
+    const newId = `shut-pro-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    setIsSavingShuttle(true);
+    try {
+      const normalizedStops: ShuttleStopOption[] =
+        shuttleStopsDetail.length > 0
+          ? shuttleStopsDetail.map((st, idx) => ({
+              ...st,
+              id: `${newId}-s${idx}`,
+              segmentPrice: idx === 0 ? basePrice : st.segmentPrice,
+            }))
+          : [
+              {
+                id: `${newId}-s0`,
+                name: shuttleDepPoint.trim(),
+                coords: shuttleDepCoords,
+                pickupTime: shuttleDepTime.trim() || '07h00',
+                segmentPrice: basePrice,
+                isHub: true,
+              },
+            ];
+
+      await onUpsertShuttleSchedule({
+        id: newId,
+        type: shuttleType.trim() || 'Minibus 15 places',
+        model: shuttleModel.trim() || 'Navette Provinciale',
+        departurePoint: shuttleDepPoint.trim(),
+        destination: shuttleDestination.trim(),
+        departureHub: shuttleDepHub.trim() || shuttleDepPoint.trim(),
+        destinationHub: shuttleDestHub.trim() || shuttleDestination.trim(),
+        pickupStops: normalizedStops.map((s) => s.name),
+        pickupStopsDetail: normalizedStops,
+        routeCoords: shuttleRouteCoords,
+        departureCoords: shuttleDepCoords,
+        destinationCoords: shuttleDestCoords,
+        departureTime: shuttleDepTime.trim() || '07h00',
+        returnTime: shuttleReturnTime.trim() || '17h00',
+        departureDateIso: shuttleDepDate || undefined,
+        price: basePrice,
+        totalSeats: seats,
+        bookedSeats: 0,
+        driverName: shuttleDriverName.trim() || authUser.displayName || 'Chauffeur',
+        driverPhone: shuttleDriverPhone.trim() || '+241 74 00 00 00',
+        vehicleStatus: seats <= 3 ? 'Dernières places' : 'Confirmé',
+        partnerOwnerId: authUser.uid,
+        partnerName: proProfile?.displayName || authUser.displayName || 'Transporteur MANGOREMA',
+        isProvincialRoute: true,
+        gpsTrackingEnabled: false,
+      });
+      showNotice(
+        true,
+        tr(
+          `Départ ${shuttleDepHub} → ${shuttleDestHub} publié sur Transport & Carte.`,
+          `Route ${shuttleDepHub} → ${shuttleDestHub} published to Transports & Map.`,
+          `تم نشر الرحلة ${shuttleDepHub} ← ${shuttleDestHub} في النقل والخريطة.`
+        )
+      );
+    } catch (err) {
+      showNotice(
+        false,
+        err instanceof Error
+          ? err.message
+          : tr('Impossible de publier ce départ.', 'Unable to publish departure.', 'تعذر نشر الرحلة.')
+      );
+    } finally {
+      setIsSavingShuttle(false);
+    }
   };
 
   const handleSelectSpecialtyPreset = (nextSpec: ProfessionalSpecialty) => {
@@ -1167,23 +1503,527 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
               ))
             )}
           </div>
+
+          {/* TRANSPORTERS & PROVINCIAL ROUTES SECTION */}
+          {onUpsertShuttleSchedule && (
+            <div className="pt-4 border-t border-stone-200 dark:border-white/10 space-y-4">
+              <form
+                onSubmit={handlePublishShuttleSchedule}
+                className="glass-card border border-amber-500/30 rounded-2xl p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Bus className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        {tr(
+                          'Espace Transporteurs & Lignes Provinciales',
+                          'Transporter Hub & Provincial Routes',
+                          'فضاء الناقلين والخطوط الإقليمية'
+                        )}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                      {tr(
+                        'Publiez un départ vers l’intérieur (Lambaréné, Mouila, Port-Gentil, Franceville) et activez le GPS H-30.',
+                        'Publish provincial departures (Lambaréné, Mouila, Port-Gentil, Franceville) and enable H-30 GPS.',
+                        'انشر رحلات الأقاليم وفعل التتبع عبر GPS قبل الانطلاق بـ 30 دقيقة.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 1-Click Provincial Route Presets */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                    {tr('Modèles de lignes provinciales :', 'Provincial route presets:', 'خطوط إقليمية جاهزة:')}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PROVINCIAL_ROUTE_TEMPLATES.map((tpl) => {
+                      const active = selectedTplId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => applyProvincialTemplate(tpl)}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border transition ${
+                            active
+                              ? 'copper-gradient text-slate-950 border-amber-400 shadow-sm'
+                              : 'glass-surface text-slate-700 dark:text-slate-300 border-stone-200 dark:border-white/10'
+                          }`}
+                        >
+                          {tpl.label} ({tpl.province})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Véhicule & Capacité', 'Vehicle & Model', 'المركبة والموديل')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleModel}
+                      onChange={(e) => setShuttleModel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Catégorie navette', 'Shuttle category', 'نوع الحافلة')}
+                    </label>
+                    <select
+                      value={shuttleType}
+                      onChange={(e) => setShuttleType(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    >
+                      <option value="Minibus 15 places">Minibus 15 places</option>
+                      <option value="4x4 Tout-Terrain">4x4 Tout-Terrain</option>
+                      <option value="Bateau Rapide">Bateau Rapide</option>
+                      <option value="Navette Éco">Navette Éco</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Point de départ', 'Departure hub', 'نقطة الانطلاق')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleDepPoint}
+                      onChange={(e) => setShuttleDepPoint(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Destination provinciale', 'Provincial destination', 'الوجهة الإقليمية')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleDestination}
+                      onChange={(e) => setShuttleDestination(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Date', 'Date', 'التاريخ')}
+                    </label>
+                    <input
+                      type="date"
+                      value={shuttleDepDate}
+                      onChange={(e) => setShuttleDepDate(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl glass-surface text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Heure départ', 'Departure', 'الانطلاق')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleDepTime}
+                      onChange={(e) => setShuttleDepTime(e.target.value)}
+                      placeholder="06h00"
+                      className="w-full px-2.5 py-2 rounded-xl glass-surface text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Tarif (FCFA)', 'Fare (FCFA)', 'السعر')}
+                    </label>
+                    <input
+                      type="number"
+                      min={500}
+                      max={200000}
+                      value={shuttlePrice}
+                      onChange={(e) => setShuttlePrice(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl glass-surface text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Places', 'Seats', 'المقاعد')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={shuttleTotalSeats}
+                      onChange={(e) => setShuttleTotalSeats(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl glass-surface text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Chauffeur', 'Driver name', 'اسم السائق')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleDriverName}
+                      onChange={(e) => setShuttleDriverName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Téléphone chauffeur', 'Driver phone', 'هاتف السائق')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={shuttleDriverPhone}
+                      onChange={(e) => setShuttleDriverPhone(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs font-mono text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {shuttleStopsDetail.length > 0 && (
+                  <div className="rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 p-2.5 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">
+                      {tr('Arrêts d’embarquement inclus sur la carte :', 'Included boarding stops on map:', 'محطات الصعود المدرجة على الخريطة:')}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {shuttleStopsDetail.map((st, idx) => (
+                        <span
+                          key={st.id}
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300"
+                        >
+                          {idx === 0 ? '🚌 ' : '🚏 '}
+                          {st.name} · {st.pickupTime} · {st.segmentPrice.toLocaleString(locale)} F
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isSavingShuttle}
+                  className="w-full min-h-[44px] py-2.5 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow disabled:opacity-50"
+                >
+                  <Bus className="w-4 h-4" />
+                  <span>
+                    {isSavingShuttle
+                      ? tr('Publication...', 'Publishing...', 'جارٍ النشر...')
+                      : tr('Publier ce départ navette', 'Publish shuttle departure', 'نشر رحلة الحافلة')}
+                  </span>
+                </button>
+              </form>
+
+              {/* Published Shuttles + Live H-30 Driver GPS Tracking Toggle */}
+              <div className="space-y-2.5">
+                <h4 className="font-bold text-xs text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                  {tr('Mes lignes & Suivi GPS Chauffeur (H-30)', 'My routes & H-30 Driver GPS Tracking', 'خطوطي وتتبع GPS للسائق (قبل 30 د)')}
+                </h4>
+
+                {shuttles
+                  .filter(
+                    (s) =>
+                      (authUser && s.partnerOwnerId === authUser.uid) ||
+                      s.isProvincialRoute === true
+                  )
+                  .map((s) => {
+                    const seatsLeft = Math.max(0, s.totalSeats - s.bookedSeats);
+                    const trackingWindow = isDriverTrackingWindowOpen(s);
+                    const liveEntry = shuttleLiveLocations.find((l) => l.shuttleId === s.id);
+                    const isTrackingActive =
+                      activeTrackingShuttleId === s.id || liveEntry?.status === 'EN_ROUTE';
+                    const canManage = Boolean(authUser && s.partnerOwnerId === authUser.uid);
+
+                    return (
+                      <div
+                        key={s.id}
+                        className="glass-card border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-2 text-xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
+                              {s.type} · {s.departureTime}
+                              {s.departureDateIso ? ` · ${s.departureDateIso}` : ''}
+                            </span>
+                            <h5 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {s.departurePoint} → {s.destination}
+                            </h5>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {s.driverName} · {s.driverPhone}
+                            </p>
+                          </div>
+                          <div className="text-end shrink-0 tabular-nums">
+                            <strong className="font-mono text-sm font-black text-amber-700 dark:text-amber-400 block">
+                              {s.price.toLocaleString(locale)} F
+                            </strong>
+                            <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                              {seatsLeft}/{s.totalSeats} {tr('places', 'seats', 'مقاعد')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-stone-200 dark:border-white/5 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-400">
+                            {isTrackingActive
+                              ? tr('🚐 GPS chauffeur actif en direct', '🚐 Driver live GPS active', '🚐 تتبع السائق المباشر نشط')
+                              : trackingWindow.inH30Window
+                              ? tr('🟢 Fenêtre H-30 ouverte (prêt pour suivi GPS)', '🟢 H-30 window open (GPS ready)', '🟢 نافذة H-30 مفتوحة')
+                              : tr(
+                                  `⏳ Départ dans ${trackingWindow.minutesUntilDeparture} min (auto H-30)`,
+                                  `⏳ Departure in ${trackingWindow.minutesUntilDeparture}m (H-30)`,
+                                  `⏳ الانطلاق خلال ${trackingWindow.minutesUntilDeparture} د`
+                                )}
+                          </span>
+
+                          <div className="flex items-center gap-1.5">
+                            {onToggleShuttleGpsTracking && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleShuttleGpsTracking(s, !isTrackingActive)}
+                                className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border flex items-center gap-1.5 transition ${
+                                  isTrackingActive
+                                    ? 'bg-emerald-600 text-white border-emerald-500 shadow'
+                                    : 'bg-sky-50 dark:bg-sky-950/50 border-sky-500/40 text-sky-800 dark:text-sky-300'
+                                }`}
+                              >
+                                {isTrackingActive ? (
+                                  <>
+                                    <Radio className="w-3.5 h-3.5" />
+                                    <span>{tr('Arrêter GPS', 'Stop GPS', 'إيقاف GPS')}</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Navigation className="w-3.5 h-3.5" />
+                                    <span>{tr('Activer GPS Chauffeur', 'Start Driver GPS', 'تفعيل GPS للسائق')}</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+
+                            {canManage && onDeleteShuttleSchedule && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteShuttleSchedule(s.id)}
+                                className="w-8 h-8 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center"
+                                title={tr('Supprimer ce départ', 'Delete departure', 'حذف الرحلة')}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
       {/* TAB 3: PRO BOOKINGS & MISSIONS */}
       {activeTab === 'pro_bookings' && (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/30 rounded-2xl p-3.5 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
             <CalendarCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <strong className="block">{tr('Manifeste & Missions à encadrer', 'Manifest & Guided Missions', 'سجل الرحلات والمهام')}</strong>
+              <strong className="block">{tr('Manifeste & Contrôle QR Pass', 'Manifest & QR Pass Control', 'سجل الركاب ومراقبة QR')}</strong>
               <p className="text-[11px] opacity-85 mt-0.5 leading-snug">
                 {tr(
-                  'Suivez les expéditions avec option guide ou vos sorties privées confirmées via MANGOREMA Mobile Money.',
-                  'Track guided expeditions or private trips confirmed via MANGOREMA Mobile Money.',
-                  'تابع البعثات مع خيار المرشد أو رحلاتك الخاصة المؤكدة عبر MANGOREMA Mobile Money.'
+                  'Scannez les billets QR Pass à la montée en navette ou au départ d’une expédition pour passer le billet à « Utilisé » (y compris hors connexion).',
+                  'Scan traveler QR Passes at shuttle boarding or expedition departure to mark tickets "Used" (works offline too).',
+                  'امسح تذاكر QR عند الصعود أو بدء الرحلة لتحويلها إلى «مستخدمة» حتى دون اتصال.'
                 )}
               </p>
+            </div>
+          </div>
+
+          {/* QR Pass Scanner + Manual Reference Card */}
+          <div className="glass-card rounded-2xl p-4 space-y-3 border border-emerald-500/25">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>{tr('Contrôle d’embarquement QR Pass', 'QR Pass Boarding Scanner', 'فحص الصعود عبر QR Pass')}</span>
+              </h4>
+              {!isOnline && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                  <WifiOff className="w-3.5 h-3.5" />
+                  {tr('Hors-ligne · file auto-sync', 'Offline · auto-sync queue', 'دون اتصال · مزامنة تلقائية')}
+                </span>
+              )}
+            </div>
+
+            {shuttles.length > 0 && (
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
+                  {tr('Filtrer par navette / départ', 'Filter by shuttle / departure', 'تصفية حسب الحافلة')}
+                </label>
+                <select
+                  value={selectedManifestShuttleId}
+                  onChange={(e) => setSelectedManifestShuttleId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="">
+                    {tr('Toutes les navettes & expéditions', 'All shuttles & expeditions', 'كل الحافلات والرحلات')}
+                  </option>
+                  {shuttles.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.type} · {s.departurePoint} → {s.destination} ({s.departureTime})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={qrInputText}
+                onChange={(e) => setQrInputText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleValidateQrInput(qrInputText, 'MANUAL_REF');
+                  }
+                }}
+                placeholder={tr(
+                  'Référence billet (ex: MANG-AIRTEL-782194) ou seed QR...',
+                  'Ticket ref (e.g. MANG-AIRTEL-782194) or QR seed...',
+                  'مرجع التذكرة أو رمز QR...'
+                )}
+                className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs font-mono text-slate-900 dark:text-white"
+              />
+              <div className="flex gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={!qrInputText.trim() || isValidatingQr}
+                  onClick={() => void handleValidateQrInput(qrInputText, 'MANUAL_REF')}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{tr('Valider', 'Check in', 'تأكيد الصعود')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCameraScanning) {
+                      stopCameraScanner();
+                    } else {
+                      void handleStartCameraScanner();
+                    }
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-stone-100 dark:bg-white/10 border border-stone-200 dark:border-white/15 text-slate-800 dark:text-slate-100 font-bold text-xs flex items-center gap-1.5 transition"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>{isCameraScanning ? tr('Stop', 'Stop', 'إيقاف') : tr('Scanner QR', 'Scan QR', 'مسح QR')}</span>
+                </button>
+              </div>
+            </div>
+
+            {isCameraScanning && (
+              <div className="relative rounded-2xl overflow-hidden bg-black aspect-video max-h-56 border border-emerald-500/40">
+                <video ref={qrVideoRef} playsInline muted className="w-full h-full object-cover" />
+                <div className="absolute inset-x-0 bottom-2 text-center">
+                  <span className="px-2.5 py-1 rounded-lg bg-black/70 text-[10px] font-bold text-emerald-300">
+                    {tr('Pointez la caméra sur le QR Pass du voyageur', 'Point camera at traveler QR Pass', 'وجّه الكاميرا نحو QR الخاص بالمسافر')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {qrFeedback && (
+              <div
+                className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                  qrFeedback.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-red-50 dark:bg-red-950/40 border border-red-500/40 text-red-700 dark:text-red-300'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{qrFeedback.msg}</span>
+              </div>
+            )}
+
+            {/* Boarding Manifest Summary */}
+            <div className="pt-2 border-t border-stone-200 dark:border-white/10 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <span>
+                  {tr('Liste d’embarquement', 'Boarding Manifest', 'قائمة الصعود')} ({boardingManifest.filter((m) => m.isBoarded).length}/{boardingManifest.length})
+                </span>
+                <span className="text-[10px] text-emerald-700 dark:text-emerald-400">
+                  {boardingManifest.filter((m) => m.isBoarded).length} {tr('embarqué(s)', 'boarded', 'تم صعودهم')}
+                </span>
+              </div>
+
+              {boardingManifest.length === 0 ? (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {tr(
+                    'Aucun passager inscrit sur ce filtre. Saisissez une référence ou scannez un QR Pass ci-dessus.',
+                    'No passengers listed for this filter. Enter a ref or scan a QR Pass above.',
+                    'لا يوجد ركاب في هذا الفلتر. أدخل مرجعاً أو امسح رمز QR أعلاه.'
+                  )}
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                  {boardingManifest.map((row) => (
+                    <div
+                      key={row.id}
+                      className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                        row.isBoarded
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-500/35'
+                          : 'bg-stone-50 dark:bg-slate-950/70 border-stone-200 dark:border-white/10'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-400 block">
+                          {row.refNumber} · {row.passengerLabel}
+                        </span>
+                        <p className="font-bold text-slate-900 dark:text-white truncate">{row.eventTitle}</p>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                          {row.dateOrWindow} · {row.locationLabel}
+                        </span>
+                      </div>
+
+                      {row.isBoarded ? (
+                        <span className="shrink-0 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{tr('Utilisé', 'Used', 'مستخدمة')}</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isValidatingQr}
+                          onClick={() =>
+                            void handleValidateQrInput(row.refNumber, 'MANUAL_REF', {
+                              eventTitle: row.eventTitle,
+                              passengerLabel: row.passengerLabel,
+                              shuttleId: row.shuttleId,
+                            })
+                          }
+                          className="shrink-0 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[10px] hover:bg-emerald-500 transition"
+                        >
+                          {tr('Valider montée', 'Board passenger', 'تأكيد')}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

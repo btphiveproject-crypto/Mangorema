@@ -19,11 +19,13 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  HardDrive,
 } from 'lucide-react';
 import { Booking, EcoChallengeCompletion, ExpeditionEvent } from '../types';
 import { ECO_CHALLENGES_CATALOG } from '../data/ecoChallenges';
 import { getGoogleCalendarUrl } from '../utils/calendar';
 import { useLanguage } from '../contexts/LanguageContext';
+import { ExpeditionCountdownRow, useCountdownNowMs } from './ExpeditionCountdownRow';
 
 interface BookingDetailModalProps {
   booking: Booking | null;
@@ -45,6 +47,7 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
   onDownloadICS,
 }) => {
   const { locale, tr } = useLanguage();
+  const detailNowMs = useCountdownNowMs(isOpen && Boolean(booking));
   if (!isOpen || !booking) return null;
 
   const matchedChallengeCompletion = ecoChallenges.find(
@@ -122,6 +125,10 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
               <Clock className="w-3 h-3 shrink-0" />
               <span>{tr('Émis le', 'Issued on', 'صدرت في')} {booking.timestamp}</span>
             </p>
+            <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1">
+              <HardDrive className="w-3 h-3 shrink-0" />
+              <span>{tr('Disponible hors-ligne (Pass QR en cache)', 'Available offline (QR Pass cached)', 'متاح دون اتصال (بطاقة QR محفوظة)')}</span>
+            </p>
           </div>
           <div className="w-16 h-16 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 flex flex-col items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 shadow-sm">
             <QrCode className="w-9 h-9" />
@@ -131,6 +138,8 @@ export const BookingDetailModal: React.FC<BookingDetailModalProps> = ({
 
         {/* Date, Location & Services Breakdown */}
         <div className="rounded-2xl bg-stone-50 dark:bg-slate-950/60 border border-stone-200 dark:border-white/10 p-3.5 space-y-2.5 text-xs">
+          <ExpeditionCountdownRow booking={booking} nowMs={detailNowMs} variant="modal" />
+
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />

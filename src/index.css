@@ -261,6 +261,139 @@
   background: #24342c !important;
 }
 
+.leaflet-popup-close-button {
+  color: #64748b !important;
+  font-size: 18px !important;
+  padding: 4px 6px !important;
+  width: 28px !important;
+  height: 28px !important;
+}
+
+.dark .leaflet-popup-close-button {
+  color: #94a3b8 !important;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(15, 23, 42, 0.35) !important;
+  color: #0f172a !important;
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  border-radius: 0 0 4px 4px !important;
+  padding: 1px 5px !important;
+  backdrop-filter: blur(8px);
+}
+
+.dark .leaflet-control-scale-line {
+  background: rgba(12, 18, 15, 0.85) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  color: #e2e8f0 !important;
+}
+
+/* Semantic high-contrast Leaflet popup classes for Light & Dark themes */
+.mangorema-popup {
+  min-width: 205px;
+  max-width: 260px;
+  padding: 2px 0;
+  color: #0f172a;
+}
+
+.dark .mangorema-popup {
+  color: #f8fafc;
+}
+
+.mangorema-popup-kicker {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+
+.mangorema-popup-title {
+  margin: 2px 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: #0f172a;
+}
+
+.dark .mangorema-popup-title {
+  color: #ffffff;
+}
+
+.mangorema-popup-desc {
+  margin: 0 0 5px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #334155;
+}
+
+.dark .mangorema-popup-desc {
+  color: #cbd5e1;
+}
+
+.mangorema-popup-meta {
+  margin: 0 0 5px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #475569;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+.dark .mangorema-popup-meta {
+  color: #94a3b8;
+}
+
+.mangorema-popup-divider {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.dark .mangorema-popup-divider {
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+
+.mangorema-popup-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.08);
+  color: #0f172a !important;
+  text-decoration: none;
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.dark .mangorema-popup-btn-secondary {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc !important;
+}
+
+.mangorema-popup-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #d97706;
+  color: #080B09 !important;
+  text-decoration: none;
+  border: none;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 /* Hide scrollbar while preserving functionality */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

@@ -45,6 +45,12 @@
 17. **1-to-1 Private Chat Participant Containment**:
     - `/direct_chats/{chatId}` enforces exact 2 distinct participants (`participantUids.size() == 2`), and allows read/list/write ONLY when `request.auth.uid in participantUids`.
     - `/direct_chats/{chatId}/messages/{messageId}` enforces `existsAfter` / `get` Master Gate on `/direct_chats/{chatId}`, `senderId == request.auth.uid`, participant membership check on both `get`/`list`/`create`, and sender-only deletion.
+18. **Superadmin Real-Time Activity GPS Isolation**:
+    - `/activity_live_locations/{locationId}` uses deterministic ID `${userId}__${activityId}` and strictly bounds coordinates (`lat: -90..90`, `lng: -180..180`, `accuracyM: 0..50000`, `speedKmh: 0..500`).
+    - Global `list` / cross-user `get` is restricted exclusively to verified superadmins (`isAdmin()`). Regular participants may only read, create, update, or delete their own location document (`userId == request.auth.uid`).
+19. **Friend Location Privacy & Ghost Mode Containment**:
+    - `/users/{userId}/location_privacy/config` stores visibility mode (`ALL_FRIENDS | SELECTED_FRIENDS | NONE`), selected friend UIDs (<= 50), and Ghost Mode settings strictly owner-only.
+    - `/friend_locations/{userId}` enforces that whenever `visibilityMode == 'NONE'` or `ghostActive == true`, `visibleToUids` MUST be empty (`size() == 0`). Non-friends (`!(request.auth.uid in visibleToUids)`) are strictly denied `get` and `list`.
 
 ## 2. The "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Unauthenticated read/write**: Reading `/users/alice` with `auth == null`.
@@ -77,3 +83,8 @@
 28. **Cross-User Site Contribution Storage Path Spoofing**: User `bob` creating `/site_contributions/sc-1` with `userId: "alice"` or `storagePath: "site-contributions/alice/hack.jpg"`.
 29. **Third-Party Private Chat Eavesdropping**: User `charlie` reading or listing `/direct_chats/dm_alice__bob` or `/direct_chats/dm_alice__bob/messages`.
 30. **Private Chat Sender Spoofing**: User `bob` creating `/direct_chats/dm_alice__bob/messages/m-1` with `senderId: "alice"`.
+31. **Cross-Participant Real-Time GPS Surveillance by Non-Admin**: Regular user `bob` calling `get` on `/activity_live_locations/alice__evt-1` or `list` on `/activity_live_locations`.
+32. **GPS Coordinate Tampering / Spoofing**: User `bob` creating `/activity_live_locations/alice__evt-1` with `userId: "alice"` or out-of-range coordinates (`lat: 999`).
+33. **Unauthorized Friend Location Read**: Stranger `charlie` (not in `visibleToUids`) attempting to read `/friend_locations/alice`.
+34. **Ghost Mode Audience Bypass**: Creating `/friend_locations/alice` with `ghostActive: true` (or `visibilityMode: 'NONE'`) alongside non-empty `visibleToUids: ['bob']`.
+

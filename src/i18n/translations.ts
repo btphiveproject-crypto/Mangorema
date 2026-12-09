@@ -257,6 +257,12 @@ export interface TranslationDictionary {
     reserveBtn: string;
     emptyFilterTitle: string;
     resetFilterBtn: string;
+    searchPlaceholder: string;
+    allDepartures: string;
+    allDestinations: string;
+    stopsLabel: string;
+    departureHubLabel: string;
+    destinationHubLabel: string;
   };
   safety: {
     title: string;
@@ -738,7 +744,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       organizerPrefix: 'Org:',
       bookCartBtn: 'Réserver (Panier)',
       shuttlesBannerTitle: 'Navettes Mutualisées MANGOREMA',
-      shuttlesBannerDesc: 'Départs réguliers de Libreville (Charbonnages, Okala, Owendo)',
+      shuttlesBannerDesc: 'Départs multi-hubs (Libreville PK8, Charbonnages, Owendo, Ntoum, Kango) vers Cocobeach, Kango et les parcs',
       allRoutesBtn: 'Tous les trajets',
       seatsUnit: 'places',
       galleryTitle: 'Galerie Photo du Gabon',
@@ -849,7 +855,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     },
     transports: {
       title: 'MANGOREMA Logistics & Navettes',
-      subtitle: 'Trajets groupés et mutualisés au départ des carrefours clés de Libreville',
+      subtitle: 'Départs depuis Libreville (PK8, Charbonnages, Port-Môle, Léon Mba), Owendo, Ntoum et Kango vers Cocobeach, Kango et les réserves',
       filterAll: 'Tous les Trajets',
       filterBus: 'Minibus 15P',
       filter4x4: '4x4 Tout-Terrain',
@@ -871,15 +877,21 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       statusLastSeats: 'Dernières places',
       statusFull: 'Complet',
       meetingPoint: 'Point de rencontre',
-      destinationLabel: 'Destination parc / plage',
+      destinationLabel: 'Destination parc / ville / plage',
       departureLabel: 'Départ',
       returnLabel: 'Retour',
       driverLabel: 'Chauffeur',
       alertH1: 'Alerte H-1',
       addCartBtn: 'Panier',
       reserveBtn: 'Réserver',
-      emptyFilterTitle: 'Aucune navette pour cette catégorie',
-      resetFilterBtn: 'Voir tous les trajets',
+      emptyFilterTitle: 'Aucune navette ne correspond à ces filtres',
+      resetFilterBtn: 'Réinitialiser les filtres',
+      searchPlaceholder: 'Rechercher Cocobeach, Kango, PK8, Ntoum, Owendo...',
+      allDepartures: 'Tous les points de départ',
+      allDestinations: 'Toutes les destinations',
+      stopsLabel: 'Arrêts desservis',
+      departureHubLabel: 'Zone de départ',
+      destinationHubLabel: 'Destination',
     },
     safety: {
       title: 'Sécurité Sentiers & Vigilance ANPN',
@@ -1369,7 +1381,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       organizerPrefix: 'Org:',
       bookCartBtn: 'Book (Cart)',
       shuttlesBannerTitle: 'MANGOREMA Shared Shuttles',
-      shuttlesBannerDesc: 'Regular departures from Libreville (Charbonnages, Okala, Owendo)',
+      shuttlesBannerDesc: 'Multi-hub departures (PK8, Charbonnages, Owendo, Ntoum, Kango) to Cocobeach, Kango & national parks',
       allRoutesBtn: 'All routes',
       seatsUnit: 'seats',
       galleryTitle: 'Gabon Photo Gallery',
@@ -1480,7 +1492,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     },
     transports: {
       title: 'MANGOREMA Logistics & Shuttles',
-      subtitle: 'Shared rides departing from Libreville’s main hubs',
+      subtitle: 'Departures across Libreville (PK8, Charbonnages, Port-Môle, Léon Mba), Owendo, Ntoum & Kango toward Cocobeach, Kango & reserves',
       filterAll: 'All Routes',
       filterBus: '15-Seat Bus',
       filter4x4: '4x4 Off-Road',
@@ -1502,15 +1514,21 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       statusLastSeats: 'Last seats',
       statusFull: 'Sold out',
       meetingPoint: 'Meeting point',
-      destinationLabel: 'Park / beach destination',
+      destinationLabel: 'Park / town / beach destination',
       departureLabel: 'Departs',
       returnLabel: 'Return',
       driverLabel: 'Driver',
       alertH1: '1h Alert',
       addCartBtn: 'Cart',
       reserveBtn: 'Book',
-      emptyFilterTitle: 'No shuttles match this filter',
-      resetFilterBtn: 'Show all routes',
+      emptyFilterTitle: 'No shuttles match these filters',
+      resetFilterBtn: 'Reset all filters',
+      searchPlaceholder: 'Search Cocobeach, Kango, PK8, Ntoum, Owendo...',
+      allDepartures: 'All departure points',
+      allDestinations: 'All destinations',
+      stopsLabel: 'Pickup stops',
+      departureHubLabel: 'Departure hub',
+      destinationHubLabel: 'Destination',
     },
     safety: {
       title: 'Trail Safety & ANPN Alerts',
@@ -2000,7 +2018,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       organizerPrefix: 'المنظم:',
       bookCartBtn: 'احجز الآن',
       shuttlesBannerTitle: 'نقل مشترك MANGOREMA',
-      shuttlesBannerDesc: 'انطلاقات منتظمة من ليبرفيل (Charbonnages، Okala، Owendo)',
+      shuttlesBannerDesc: 'انطلاقات من عدة محاور (PK8، شاربوناج، أويندو، نتوم، كانغو) نحو كوكوبيتش وكانغو والمحميات',
       allRoutesBtn: 'جميع المسارات',
       seatsUnit: 'مقاعد',
       galleryTitle: 'معرض صور الغابون',
@@ -2111,7 +2129,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
     },
     transports: {
       title: 'لوجستيك ونقل MANGOREMA',
-      subtitle: 'رحلات جماعية ومشتركة من المحاور الرئيسية في ليبرفيل',
+      subtitle: 'انطلاقات من محاور ليبرفيل (PK8، شاربوناج، Port-Môle) وأويندو ونتوم وكانغو نحو كوكوبيتش وكانغو والمحميات',
       filterAll: 'كل المسارات',
       filterBus: 'حافلة 15 مقعد',
       filter4x4: 'دفع رباعي 4x4',
@@ -2133,15 +2151,21 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationDictionary> = {
       statusLastSeats: 'المقاعد الأخيرة',
       statusFull: 'مكتمل',
       meetingPoint: 'نقطة التجمع',
-      destinationLabel: 'الوجهة',
+      destinationLabel: 'الوجهة (محمية / مدينة / شاطئ)',
       departureLabel: 'الانطلاق',
       returnLabel: 'العودة',
       driverLabel: 'السائق',
       alertH1: 'تنبيه H-1',
       addCartBtn: 'للسلة',
       reserveBtn: 'حجز',
-      emptyFilterTitle: 'لا توجد رحلات لهذه الفئة',
-      resetFilterBtn: 'عرض كل المسارات',
+      emptyFilterTitle: 'لا توجد رحلات مطابقة لهذه الفلاتر',
+      resetFilterBtn: 'إعادة ضبط الفلاتر',
+      searchPlaceholder: 'ابحث عن كوكوبيتش، كانغو، PK8، نتوم، أويندو...',
+      allDepartures: 'كل نقاط الانطلاق',
+      allDestinations: 'كل الوجهات',
+      stopsLabel: 'محطات التوقف',
+      departureHubLabel: 'نقطة الانطلاق',
+      destinationHubLabel: 'الوجهة',
     },
     safety: {
       title: 'سلامة المسارات ويقظة ANPN',

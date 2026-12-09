@@ -236,8 +236,7 @@ export const BadgesGalleryModal: React.FC<BadgesGalleryModalProps> = ({
   }, [filter, unlockedBadges, unlockedEcoBadges, unlockedEcotourismBadges, lockedBadges]);
 
   const ecoProgress = useMemo(() => computeEcoProgress(ecoChallenges), [ecoChallenges]);
-  const effectiveEcoPoints =
-    ecoChallenges.length > 0 ? ecoProgress.ecoPoints : (user.ecoPoints ?? 0);
+  const effectiveEcoPoints = Math.max(user.ecoPoints ?? 0, ecoProgress.ecoPoints);
 
   useEffect(() => {
     if (!isOpen) return;

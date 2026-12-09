@@ -406,7 +406,43 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
             </a>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={async () => {
+                const hashtags = user.socialLinks?.autoHashtags || '#MANGOREMA #GabonOutdoor';
+                const tiktokText = `${shareText}\n${hashtags}${
+                  user.socialLinks?.tiktokHandle ? `\nTikTok: ${user.socialLinks.tiktokHandle}` : ''
+                }`;
+                try {
+                  await navigator.clipboard.writeText(tiktokText);
+                } catch {
+                  // ignore
+                }
+                setShareFeedback(
+                  tr(
+                    'Légende + hashtags copiés pour TikTok ! Ouvrez TikTok Upload pour poster votre vidéo ou photo.',
+                    'Caption + hashtags copied for TikTok! Open TikTok Upload to post.',
+                    'تم نسخ الوصف والوسوم لتيك توك! افتح تيك توك للنشر.'
+                  )
+                );
+              }}
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              <Copy className="w-3.5 h-3.5 shrink-0" />
+              <span>TikTok · {tr('Copier', 'Copy', 'نسخ')}</span>
+            </button>
+
+            <a
+              href={user.socialLinks?.tiktokProfileUrl || 'https://www.tiktok.com/upload'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 font-semibold flex items-center justify-center gap-1.5 hover:border-amber-500/40 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span>{tr('Ouvrir TikTok', 'Open TikTok', 'فتح تيك توك')}</span>
+            </a>
+
             <a
               href={socialLinks.email}
               className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 font-semibold flex items-center justify-center gap-1.5 hover:border-amber-500/40 transition"
@@ -418,7 +454,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
             <button
               type="button"
               onClick={handleCopyMessage}
-              className="min-h-[40px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 font-semibold flex items-center justify-center gap-1.5 hover:border-amber-500/40 transition"
+              className="col-span-2 sm:col-span-3 min-h-[40px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-slate-700 dark:text-slate-300 font-semibold flex items-center justify-center gap-1.5 hover:border-amber-500/40 transition"
             >
               {copiedText ? (
                 <>
@@ -428,7 +464,7 @@ export const ExpeditionShareModal: React.FC<ExpeditionShareModalProps> = ({
               ) : (
                 <>
                   <Copy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>{tr('Copier texte', 'Copy text', 'نسخ النص')}</span>
+                  <span>{tr('Copier texte complet', 'Copy full text', 'نسخ النص الكامل')}</span>
                 </>
               )}
             </button>

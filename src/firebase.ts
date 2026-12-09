@@ -94,10 +94,71 @@ import {
   ListingLike,
   StoreOffer,
   StoreOfferStatus,
+  ActivityLiveLocation,
+  LiveLocationStatus,
+  LocationRefreshContextType,
+  UserLocationPrivacySettings,
+  FriendLocationShare,
+  CommunityTrail,
+  TrailDifficultyLevel,
+  MapFieldMarker,
+  MapFieldMarkerKind,
+  RangerChatMessage,
+  RangerChannelId,
+  RangerMessageSenderRole,
+  RangerTopic,
+  ShuttleLiveLocation,
+  ShuttleService,
+  ShuttleStopOption,
+  TouristZoneType,
+  BoardingCheckinRecord,
+  BoardingCheckinMethod,
+  RentalConditionInspection,
+  RentalDepositStatus,
+  SafetyCheckinSession,
+  SafetyCheckinStatus,
+  ReferralClaimRecord,
+  ReferralClaimStatus,
 } from './types';
+import { normalizeCheckinDocId } from './utils/qrCheckin';
+import {
+  buildExplorerReferralCode,
+  getCurrentMonthKey,
+  REFERRAL_INVITEE_BONUS,
+} from './data/activityPoints';
+import { isSiteEligibleInTouristZone } from './data/activitySites';
+import {
+  calculateTrailDistanceKm,
+  isValidCoords,
+  isValidTrailCoords,
+} from './utils/activityLocation';
+import {
+  buildActivityLiveLocationId,
+  clampLiveLocationTelemetry,
+  normalizeLiveLocationStatus,
+  sortActivityLiveLocations,
+} from './utils/liveLocation';
+import {
+  computeVisibleFriendUids,
+  isGhostModeCurrentlyActive,
+  normalizeFriendUidList,
+  normalizeGhostDuration,
+  normalizeVisibilityMode,
+  resolveEffectiveGhostSettings,
+  sanitizeLocationPrivacySettings,
+} from './utils/locationPrivacy';
 import { computeEcoProgress } from './data/ecoChallenges';
+import { computeTotemProgression } from './data/totemAnimals';
 import { sanitizeStoredMediaUrl } from './utils/urlSecurity';
 import { getLocaleForLang, getStoredLanguage, pickLang } from './contexts/LanguageContext';
+import {
+  normalizeTotemAnimalId,
+  normalizeTotemStage,
+  sanitizeGoogleFitSyncData,
+  sanitizeSocialShareLinks,
+  sanitizeTotemNickname,
+  sanitizeUserBiometrics,
+} from './utils/googleFit';
 
 const fbLang = () => getStoredLanguage();
 const fbLocale = () => getLocaleForLang(fbLang());
@@ -147,6 +208,11 @@ export const WORKSPACE_SCOPES = [
   ...WORKSPACE_GMAIL_SCOPES,
 ] as const;
 
+export const GOOGLE_FIT_SCOPES = [
+  'https://www.googleapis.com/auth/fitness.activity.read',
+  'https://www.googleapis.com/auth/fitness.body.read',
+] as const;
+
 const rawDbId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
 const firestoreDbId =
   typeof rawDbId === 'string' && rawDbId.trim().length > 0 ? rawDbId.trim() : undefined;
@@ -169,13 +235,23 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Strict in-memory OAuth access token storage (never localStorage / sessionStorage)
 let cachedGoogleAccessToken: string | null = null;
+let cachedGoogleFitAccessToken: string | null = null;
 
 export function getGoogleAccessToken(): string | null {
   return cachedGoogleAccessToken;
 }
 
+export function getGoogleFitAccessToken(): string | null {
+  return cachedGoogleFitAccessToken;
+}
+
 export function clearGoogleAccessToken(): void {
   cachedGoogleAccessToken = null;
+  cachedGoogleFitAccessToken = null;
+}
+
+export function clearGoogleFitAccessToken(): void {
+  cachedGoogleFitAccessToken = null;
 }
 
 // =========================================================================
@@ -532,6 +608,37 @@ export async function refreshWorkspaceAccessToken(): Promise<string> {
 
 export const refreshGoogleContactsAccessToken = refreshWorkspaceAccessToken;
 
+export async function refreshGoogleFitAccessToken(): Promise<string> {
+  if (isEmbeddedWebView()) {
+    throw mapFirebaseAuthError({ code: 'auth/webview-disallowed' });
+  }
+  const fitProvider = new GoogleAuthProvider();
+  GOOGLE_FIT_SCOPES.forEach((scope) => {
+    fitProvider.addScope(scope);
+  });
+  fitProvider.setCustomParameters({
+    prompt: 'consent',
+    include_granted_scopes: 'true',
+  });
+  try {
+    const result = await signInWithPopup(auth, fitProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      throw new Error(
+        fbPick(
+          "Impossible d'obtenir le jeton d'accès Google Fit.",
+          'Unable to obtain Google Fit access token.',
+          'تعذر الحصول على رمز وصول Google Fit.'
+        )
+      );
+    }
+    cachedGoogleFitAccessToken = credential.accessToken;
+    return credential.accessToken;
+  } catch (err) {
+    throw mapFirebaseAuthError(err);
+  }
+}
+
 export async function logoutUser(): Promise<void> {
   clearGoogleAccessToken();
   await signOut(auth);
@@ -734,6 +841,31 @@ export async function loadOrCreateUserProfile(
         : data.phoneVerified === true
         ? 'PHONE_VERIFIED'
         : 'UNVERIFIED',
+      biometrics: sanitizeUserBiometrics(data.biometrics) || fallbackProfile.biometrics,
+      totemAnimal: normalizeTotemAnimalId(data.totemAnimal) || fallbackProfile.totemAnimal || 'panthere_gabon',
+      totemNickname: sanitizeTotemNickname(data.totemNickname) || fallbackProfile.totemNickname,
+      googleFit: sanitizeGoogleFitSyncData(data.googleFit) || fallbackProfile.googleFit,
+      socialLinks: sanitizeSocialShareLinks(data.socialLinks) || fallbackProfile.socialLinks,
+      followedFriendUids: normalizeFriendUidList(data.followedFriendUids, uid),
+      adFreeUntilMs:
+        typeof data.adFreeUntilMs === 'number' && data.adFreeUntilMs > 0
+          ? data.adFreeUntilMs
+          : fallbackProfile.adFreeUntilMs,
+      referralCode:
+        typeof data.referralCode === 'string' && data.referralCode.trim().length >= 5
+          ? data.referralCode.trim().toUpperCase()
+          : buildExplorerReferralCode(uid, typeof data.name === 'string' ? data.name : fallbackProfile.name),
+      referredByUid: typeof data.referredByUid === 'string' && data.referredByUid ? data.referredByUid : undefined,
+      referredByCode: typeof data.referredByCode === 'string' && data.referredByCode ? data.referredByCode : undefined,
+      monthlyEcoPoints:
+        typeof data.monthlyEcoPoints === 'number' && data.monthlyKey === getCurrentMonthKey()
+          ? Math.max(0, Math.round(data.monthlyEcoPoints))
+          : 0,
+      monthlyKey: getCurrentMonthKey(),
+      monthlyContributionsCount:
+        typeof data.monthlyContributionsCount === 'number' && data.monthlyKey === getCurrentMonthKey()
+          ? Math.max(0, Math.floor(data.monthlyContributionsCount))
+          : 0,
     };
     void syncPublicExplorerProfile(uid, loadedProfile).catch(() => undefined);
     return loadedProfile;
@@ -751,10 +883,17 @@ export async function loadOrCreateUserProfile(
   );
 
   const initialAccountType = normalizeAccountType(fallbackProfile.accountType);
+  const initialDisplayName = sanitizeStr(
+    firebaseUser.displayName || fallbackProfile.name,
+    100,
+    'Explorateur MANGOREMA'
+  );
+  const initialReferralCode = buildExplorerReferralCode(uid, initialDisplayName);
+  const currentMonthKey = getCurrentMonthKey();
 
   const newProfilePayload: Record<string, unknown> = {
     uid,
-    name: sanitizeStr(firebaseUser.displayName || fallbackProfile.name, 100, 'Explorateur MANGOREMA'),
+    name: initialDisplayName,
     role: sanitizeStr(fallbackProfile.role, 80, 'Explorateur Particulier'),
     accountType: initialAccountType,
     phone: sanitizeStr(fallbackProfile.phone, 40, '+241 74 12 34 56'),
@@ -783,6 +922,11 @@ export async function loadOrCreateUserProfile(
     phoneVerified: false,
     identityVerified: false,
     verificationStatus: 'UNVERIFIED',
+    followedFriendUids: normalizeFriendUidList(fallbackProfile.followedFriendUids, uid),
+    referralCode: initialReferralCode,
+    monthlyEcoPoints: 0,
+    monthlyKey: currentMonthKey,
+    monthlyContributionsCount: 0,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -810,6 +954,11 @@ export async function loadOrCreateUserProfile(
     phoneVerified: false,
     identityVerified: false,
     verificationStatus: 'UNVERIFIED',
+    followedFriendUids: normalizeFriendUidList(fallbackProfile.followedFriendUids, uid),
+    referralCode: initialReferralCode,
+    monthlyEcoPoints: 0,
+    monthlyKey: currentMonthKey,
+    monthlyContributionsCount: 0,
   };
   void syncPublicExplorerProfile(uid, createdProfile).catch(() => undefined);
   return createdProfile;
@@ -817,7 +966,8 @@ export async function loadOrCreateUserProfile(
 
 export async function updateUserProfileFields(
   uid: string,
-  profile: UserProfile
+  profile: UserProfile,
+  totemStageOverride?: number
 ): Promise<void> {
   const safeUid = sanitizeId(uid);
   const userPath = `users/${safeUid}`;
@@ -850,11 +1000,73 @@ export async function updateUserProfileFields(
     if (safeAvatar) {
       updatePayload.avatar = safeAvatar.slice(0, 1000);
     }
+    const cleanBiometrics = sanitizeUserBiometrics(profile.biometrics);
+    if (cleanBiometrics) {
+      updatePayload.biometrics = cleanBiometrics;
+    }
+    const cleanTotem = normalizeTotemAnimalId(profile.totemAnimal);
+    if (cleanTotem) {
+      updatePayload.totemAnimal = cleanTotem;
+    }
+    if ('totemNickname' in profile) {
+      updatePayload.totemNickname = sanitizeTotemNickname(profile.totemNickname) || '';
+    }
+    const cleanFit = sanitizeGoogleFitSyncData(profile.googleFit);
+    if (cleanFit) {
+      updatePayload.googleFit = cleanFit;
+    }
+    const cleanSocial = sanitizeSocialShareLinks(profile.socialLinks);
+    if (cleanSocial) {
+      updatePayload.socialLinks = cleanSocial;
+    }
+    if (Array.isArray(profile.followedFriendUids)) {
+      updatePayload.followedFriendUids = normalizeFriendUidList(profile.followedFriendUids, safeUid);
+    }
+    if (typeof profile.adFreeUntilMs === 'number' && Number.isFinite(profile.adFreeUntilMs) && profile.adFreeUntilMs > 0) {
+      updatePayload.adFreeUntilMs = Math.round(profile.adFreeUntilMs);
+    }
+    const resolvedReferralCode = sanitizeStr(
+      profile.referralCode || buildExplorerReferralCode(safeUid, profile.name),
+      32
+    ).toUpperCase();
+    if (resolvedReferralCode) {
+      updatePayload.referralCode = resolvedReferralCode;
+    }
+    if (typeof profile.referredByUid === 'string' && profile.referredByUid.trim()) {
+      updatePayload.referredByUid = sanitizeId(profile.referredByUid);
+    }
+    if (typeof profile.referredByCode === 'string' && profile.referredByCode.trim()) {
+      updatePayload.referredByCode = sanitizeStr(profile.referredByCode, 32).toUpperCase();
+    }
+    updatePayload.monthlyKey = sanitizeStr(profile.monthlyKey || getCurrentMonthKey(), 16, getCurrentMonthKey());
+    updatePayload.monthlyEcoPoints = Math.max(0, Math.round(Number(profile.monthlyEcoPoints) || 0));
+    updatePayload.monthlyContributionsCount = Math.max(
+      0,
+      Math.floor(Number(profile.monthlyContributionsCount) || 0)
+    );
     await updateDoc(userRef, updatePayload);
-    void syncPublicExplorerProfile(safeUid, profile).catch(() => undefined);
+    void syncPublicExplorerProfile(safeUid, profile, undefined, totemStageOverride).catch(() => undefined);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, userPath);
   }
+}
+
+export async function updateFollowedFriendUidsInFirestore(
+  uid: string,
+  uids: string[]
+): Promise<string[]> {
+  const safeUid = sanitizeId(uid);
+  const cleanUids = normalizeFriendUidList(uids, safeUid);
+  const userPath = `users/${safeUid}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid), {
+      followedFriendUids: cleanUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, userPath);
+  }
+  return cleanUids;
 }
 
 export async function saveBookingToFirestore(uid: string, booking: Booking): Promise<void> {
@@ -1279,7 +1491,8 @@ export async function deleteEcoChallengeProofPhoto(storagePath?: string): Promis
 export async function saveEcoChallengeAndSyncProfile(
   uid: string,
   completion: Omit<EcoChallengeCompletion, 'userId' | 'createdAtMs'>,
-  allCompletionsAfter: EcoChallengeCompletion[]
+  allCompletionsAfter: EcoChallengeCompletion[],
+  totalEcoPointsOverride?: number
 ): Promise<void> {
   const safeUid = sanitizeId(uid);
   const safeChallengeId = sanitizeId(completion.id);
@@ -1299,6 +1512,10 @@ export async function saveEcoChallengeAndSyncProfile(
 
   const boundedEcoPoints = Math.min(500, Math.max(50, Math.round(Number(completion.ecoPoints) || 100)));
   const progress = computeEcoProgress(allCompletionsAfter);
+  const resolvedProfilePoints =
+    typeof totalEcoPointsOverride === 'number' && Number.isFinite(totalEcoPointsOverride)
+      ? Math.min(1_000_000, Math.max(Math.round(progress.ecoPoints), Math.round(totalEcoPointsOverride)))
+      : Math.max(0, Math.round(progress.ecoPoints));
 
   try {
     const challengePayload: Record<string, unknown> = {
@@ -1336,7 +1553,7 @@ export async function saveEcoChallengeAndSyncProfile(
     const batch = writeBatch(db);
     batch.set(doc(db, 'users', safeUid, 'eco_challenges', safeChallengeId), challengePayload);
     batch.update(doc(db, 'users', safeUid), {
-      ecoPoints: Math.max(0, Math.round(progress.ecoPoints)),
+      ecoPoints: resolvedProfilePoints,
       zeroWasteExpeditionsCount: Math.max(0, Math.floor(progress.zeroWasteExpeditionsCount)),
       unlockedBadgeIds: progress.unlockedBadgeIds.slice(0, 30).map((id) => sanitizeStr(id, 64)),
       updatedAt: serverTimestamp(),
@@ -1351,18 +1568,23 @@ export async function deleteEcoChallengeAndSyncProfile(
   uid: string,
   challengeId: string,
   remainingCompletions: EcoChallengeCompletion[],
-  proofStoragePath?: string
+  proofStoragePath?: string,
+  totalEcoPointsOverride?: number
 ): Promise<void> {
   const safeUid = sanitizeId(uid);
   const safeChallengeId = sanitizeId(challengeId);
   const path = `users/${safeUid}/eco_challenges/${safeChallengeId}`;
   const progress = computeEcoProgress(remainingCompletions);
+  const resolvedProfilePoints =
+    typeof totalEcoPointsOverride === 'number' && Number.isFinite(totalEcoPointsOverride)
+      ? Math.min(1_000_000, Math.max(Math.round(progress.ecoPoints), Math.round(totalEcoPointsOverride)))
+      : Math.max(0, Math.round(progress.ecoPoints));
 
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'users', safeUid, 'eco_challenges', safeChallengeId));
     batch.update(doc(db, 'users', safeUid), {
-      ecoPoints: Math.max(0, Math.round(progress.ecoPoints)),
+      ecoPoints: resolvedProfilePoints,
       zeroWasteExpeditionsCount: Math.max(0, Math.floor(progress.zeroWasteExpeditionsCount)),
       unlockedBadgeIds: progress.unlockedBadgeIds.slice(0, 30).map((id) => sanitizeStr(id, 64)),
       updatedAt: serverTimestamp(),
@@ -1735,6 +1957,23 @@ const VALID_COMMUNITY_ACTIVITY_TYPES: CommunityActivityType[] = [
 ];
 const VALID_CHAT_ROOMS: ChatRoomId[] = ['general', 'mondah', 'ivindo', 'pongara', 'cristal'];
 
+export async function uploadCommunityActivityPhoto(
+  uid: string,
+  activityId: string,
+  photoBlob: Blob,
+  onProgress?: (percent: number) => void
+): Promise<{ downloadUrl: string; storagePath: string }> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(activityId);
+  const path = `site-contributions/${safeUid}/feed-${safeId}-${Date.now()}.jpg`;
+  return uploadBlobToStoragePath(
+    path,
+    photoBlob,
+    { uid: safeUid, activityId: safeId },
+    onProgress
+  );
+}
+
 export async function publishCommunityActivity(
   uid: string,
   activity: Omit<CommunityActivity, 'userId' | 'isSynced' | 'createdAtMs'>
@@ -1790,6 +2029,14 @@ export async function publishCommunityActivity(
     const cleanPhoto = sanitizeStoredMediaUrl(activity.photoUrl);
     if (cleanPhoto) payload.photoUrl = cleanPhoto.slice(0, 1000);
 
+    if (
+      typeof activity.storagePath === 'string' &&
+      activity.storagePath.trim().length >= 3 &&
+      !activity.storagePath.includes('..')
+    ) {
+      payload.storagePath = sanitizeStr(activity.storagePath, 300);
+    }
+
     if (typeof activity.distanceKm === 'number' && !Number.isNaN(activity.distanceKm) && activity.distanceKm > 0) {
       payload.distanceKm = Math.min(500, Math.max(0, Number(activity.distanceKm.toFixed(1))));
     }
@@ -1803,11 +2050,17 @@ export async function publishCommunityActivity(
   }
 }
 
-export async function deleteCommunityActivity(activityId: string): Promise<void> {
+export async function deleteCommunityActivity(
+  activityId: string,
+  storagePath?: string
+): Promise<void> {
   const safeId = sanitizeId(activityId);
   const path = `community_activities/${safeId}`;
   try {
     await deleteDoc(doc(db, 'community_activities', safeId));
+    if (storagePath) {
+      await deleteStoredMediaPath(storagePath);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -1828,6 +2081,7 @@ function mapCommunityActivityDoc(d: QueryDocumentSnapshot<DocumentData>): Commun
     title: data.title || '',
     description: data.description || '',
     photoUrl: sanitizeStoredMediaUrl(typeof data.photoUrl === 'string' ? data.photoUrl : undefined),
+    storagePath: typeof data.storagePath === 'string' ? data.storagePath : undefined,
     distanceKm: typeof data.distanceKm === 'number' ? data.distanceKm : undefined,
     elevationM: typeof data.elevationM === 'number' ? data.elevationM : undefined,
     createdAtLabel: data.createdAtLabel || 'Récent',
@@ -2213,6 +2467,15 @@ export async function saveMarketplaceOrderToFirestore(
     if (cleanAddr) {
       payload.deliveryAddress = cleanAddr;
     }
+    if (typeof order.pointsDiscountXaf === 'number' && order.pointsDiscountXaf > 0) {
+      payload.pointsDiscountXaf = Math.round(order.pointsDiscountXaf);
+    }
+    if (typeof order.pointsRedeemed === 'number' && order.pointsRedeemed > 0) {
+      payload.pointsRedeemed = Math.round(order.pointsRedeemed);
+    }
+    if (typeof order.pointsTierId === 'string' && order.pointsTierId.trim()) {
+      payload.pointsTierId = sanitizeStr(order.pointsTierId, 48);
+    }
 
     await setDoc(doc(db, 'users', safeUid, 'orders', safeOrderId), payload);
   } catch (error) {
@@ -2308,6 +2571,15 @@ export function subscribeUserMarketplaceOrders(
           receiptHash: data.receiptHash || '',
           refundReason: typeof data.refundReason === 'string' ? data.refundReason : undefined,
           refundedAtLabel: typeof data.refundedAtLabel === 'string' ? data.refundedAtLabel : undefined,
+          pointsDiscountXaf:
+            typeof data.pointsDiscountXaf === 'number' && data.pointsDiscountXaf > 0
+              ? data.pointsDiscountXaf
+              : undefined,
+          pointsRedeemed:
+            typeof data.pointsRedeemed === 'number' && data.pointsRedeemed > 0
+              ? data.pointsRedeemed
+              : undefined,
+          pointsTierId: typeof data.pointsTierId === 'string' ? data.pointsTierId : undefined,
           createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
         };
       });
@@ -3318,13 +3590,16 @@ export async function uploadProfileAvatarPhoto(
 export async function syncPublicExplorerProfile(
   uid: string,
   profile: UserProfile,
-  contributionsCountOverride?: number
+  contributionsCountOverride?: number,
+  totemStageOverride?: number
 ): Promise<void> {
   const safeUid = sanitizeId(uid);
   const path = `public_profiles/${safeUid}`;
   const docRef = doc(db, 'public_profiles', safeUid);
 
-  const safeAvatar = sanitizeStoredMediaUrl(profile.avatar);
+  const safeAvatar =
+    sanitizeStoredMediaUrl(profile.avatar) ||
+    sanitizeStoredMediaUrl(auth.currentUser?.photoURL || undefined);
   const displayName = sanitizeStr(profile.name, 100, 'Explorateur MANGOREMA');
   const role = sanitizeStr(profile.role, 80, 'Explorateur Particulier');
   const accountType = normalizeAccountType(profile.accountType);
@@ -3333,6 +3608,8 @@ export async function syncPublicExplorerProfile(
   const favoritePark = sanitizeStr(profile.favoritePark, 100);
   const ecoPoints = Math.max(0, Math.round(Number(profile.ecoPoints) || 0));
   const isDiscoverable = profile.publicDiscoverable !== false;
+  const totemAnimal = normalizeTotemAnimalId(profile.totemAnimal) || 'panthere_gabon';
+  const totemNickname = sanitizeTotemNickname(profile.totemNickname) || '';
 
   try {
     const snap = await getDoc(docRef);
@@ -3345,6 +3622,33 @@ export async function syncPublicExplorerProfile(
         ? Math.max(0, Math.floor(contributionsCountOverride))
         : existingCount;
 
+    const baselineStage = computeTotemProgression({
+      user: profile,
+      bookingsCount: 0,
+      ecoChallengesCount: 0,
+      ecoLogsCount: 0,
+      contributionsCount,
+    }).stageInfo.stage;
+    const existingStage = snap.exists() ? normalizeTotemStage(snap.data()?.totemStage) : undefined;
+    const resolvedOverrideStage = normalizeTotemStage(totemStageOverride);
+    const totemStage: 1 | 2 | 3 | 4 | 5 =
+      resolvedOverrideStage ??
+      (existingStage && existingStage > baselineStage ? existingStage : baselineStage);
+
+    const resolvedReferralCode = sanitizeStr(
+      profile.referralCode || buildExplorerReferralCode(safeUid, displayName),
+      32
+    ).toUpperCase();
+    const resolvedMonthKey = sanitizeStr(profile.monthlyKey || getCurrentMonthKey(), 16, getCurrentMonthKey());
+    const resolvedMonthlyEcoPoints =
+      resolvedMonthKey === getCurrentMonthKey()
+        ? Math.max(0, Math.round(Number(profile.monthlyEcoPoints) || 0))
+        : 0;
+    const resolvedMonthlyContributions =
+      resolvedMonthKey === getCurrentMonthKey()
+        ? Math.max(0, Math.floor(Number(profile.monthlyContributionsCount) || 0))
+        : 0;
+
     if (snap.exists()) {
       await updateDoc(docRef, {
         displayName,
@@ -3354,9 +3658,16 @@ export async function syncPublicExplorerProfile(
         homeCity,
         favoritePark,
         avatarUrl: safeAvatar ? safeAvatar.slice(0, 1000) : '',
+        totemAnimal,
+        totemNickname,
+        totemStage,
         ecoPoints,
         contributionsCount,
         isDiscoverable,
+        referralCode: resolvedReferralCode,
+        monthlyEcoPoints: resolvedMonthlyEcoPoints,
+        monthlyKey: resolvedMonthKey,
+        monthlyContributionsCount: resolvedMonthlyContributions,
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -3369,9 +3680,16 @@ export async function syncPublicExplorerProfile(
         homeCity,
         favoritePark,
         avatarUrl: safeAvatar ? safeAvatar.slice(0, 1000) : '',
+        totemAnimal,
+        totemNickname,
+        totemStage,
         ecoPoints,
         contributionsCount,
         isDiscoverable,
+        referralCode: resolvedReferralCode,
+        monthlyEcoPoints: resolvedMonthlyEcoPoints,
+        monthlyKey: resolvedMonthKey,
+        monthlyContributionsCount: resolvedMonthlyContributions,
         identityVerified: false,
         verificationStatus: 'UNVERIFIED',
         visibility: 'PUBLIC',
@@ -3398,6 +3716,9 @@ export function subscribePublicProfiles(
         const data = d.data();
         const updatedVal = data.updatedAt as { toMillis?: () => number } | undefined;
         const createdVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const totemAnimal = normalizeTotemAnimalId(data.totemAnimal);
+        const totemNickname = sanitizeTotemNickname(data.totemNickname);
+        const totemStage = normalizeTotemStage(data.totemStage);
         return {
           uid: data.uid || d.id,
           displayName: data.displayName || 'Explorateur MANGOREMA',
@@ -3407,6 +3728,9 @@ export function subscribePublicProfiles(
           homeCity: typeof data.homeCity === 'string' && data.homeCity ? data.homeCity : undefined,
           favoritePark: typeof data.favoritePark === 'string' && data.favoritePark ? data.favoritePark : undefined,
           avatarUrl: sanitizeStoredMediaUrl(typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined),
+          totemAnimal,
+          totemNickname,
+          totemStage,
           ecoPoints: Math.max(0, Number(data.ecoPoints || 0)),
           contributionsCount: Math.max(0, Math.floor(Number(data.contributionsCount || 0))),
           isDiscoverable: data.isDiscoverable !== false,
@@ -3416,6 +3740,17 @@ export function subscribePublicProfiles(
             : data.identityVerified === true
             ? 'VERIFIED'
             : 'UNVERIFIED',
+          referralCode:
+            typeof data.referralCode === 'string' && data.referralCode ? data.referralCode : undefined,
+          monthlyEcoPoints:
+            typeof data.monthlyEcoPoints === 'number'
+              ? Math.max(0, Math.round(data.monthlyEcoPoints))
+              : undefined,
+          monthlyKey: typeof data.monthlyKey === 'string' && data.monthlyKey ? data.monthlyKey : undefined,
+          monthlyContributionsCount:
+            typeof data.monthlyContributionsCount === 'number'
+              ? Math.max(0, Math.floor(data.monthlyContributionsCount))
+              : undefined,
           createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
           updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : Date.now(),
         };
@@ -3592,6 +3927,8 @@ const VALID_SUBMITTED_SITE_TYPES: SubmittedSiteType[] = [
   'SENTIER_FORET',
   'MANGROVE_ZONE_HUMIDE',
   'ECOLODGE_CAMP',
+  'HOTEL',
+  'MAISON_DHOTES',
   'SITE_CULTUREL',
 ];
 
@@ -3664,6 +4001,35 @@ export async function saveSubmittedSiteToFirestore(
     ? site.difficulty
     : 'Modéré';
 
+  const safeTouristZoneType: TouristZoneType | undefined =
+    site.touristZoneType === 'RESERVE' || site.touristZoneType === 'ZONE_ACTIVITE_TOURISTIQUE'
+      ? site.touristZoneType
+      : undefined;
+  const safeTouristZoneName = sanitizeStr(site.touristZoneName, 120);
+  const safeLocationLabel = sanitizeStr(site.locationLabel, 120);
+  const requiresTouristZone =
+    safeSiteType === 'ECOLODGE_CAMP' ||
+    safeSiteType === 'HOTEL' ||
+    safeSiteType === 'MAISON_DHOTES';
+
+  if (
+    requiresTouristZone &&
+    !isSiteEligibleInTouristZone({
+      touristZoneType: safeTouristZoneType,
+      touristZoneName: safeTouristZoneName,
+      province,
+      parkName: safeLocationLabel,
+    })
+  ) {
+    throw new Error(
+      fbPick(
+        'Les hôtels, maisons d’hôtes et écolodges doivent être situés dans une réserve ou une zone d’activité touristique.',
+        'Hotels, guest houses, and ecolodges must be located inside a reserve or tourist activity zone.',
+        'يجب أن تقع الفنادق وبيوت الضيافة والنزل البيئية داخل محمية أو منطقة نشاط سياحي.'
+      )
+    );
+  }
+
   const payload: Record<string, unknown> = {
     id: safeId,
     userId: safeUid,
@@ -3681,7 +4047,11 @@ export async function saveSubmittedSiteToFirestore(
 
   const cleanAvatar = sanitizeStoredMediaUrl(site.authorAvatar);
   if (cleanAvatar) payload.authorAvatar = cleanAvatar.slice(0, 1000);
-  if (site.locationLabel) payload.locationLabel = sanitizeStr(site.locationLabel, 120);
+  if (safeLocationLabel) payload.locationLabel = safeLocationLabel;
+  if (safeTouristZoneType && safeTouristZoneName.length >= 2) {
+    payload.touristZoneType = safeTouristZoneType;
+    payload.touristZoneName = safeTouristZoneName;
+  }
 
   const safePhoto = sanitizeStoredMediaUrl(site.photoUrl);
   if (safePhoto) payload.photoUrl = safePhoto.slice(0, 1000);
@@ -3740,6 +4110,14 @@ export function subscribeSubmittedSites(
             : 'PARC_NATIONAL',
           province: data.province || 'Estuaire',
           locationLabel: typeof data.locationLabel === 'string' && data.locationLabel ? data.locationLabel : undefined,
+          touristZoneType:
+            data.touristZoneType === 'RESERVE' || data.touristZoneType === 'ZONE_ACTIVITE_TOURISTIQUE'
+              ? data.touristZoneType
+              : undefined,
+          touristZoneName:
+            typeof data.touristZoneName === 'string' && data.touristZoneName
+              ? data.touristZoneName
+              : undefined,
           difficulty: VALID_SUBMITTED_DIFFICULTIES.includes(data.difficulty)
             ? data.difficulty
             : 'Modéré',
@@ -3750,6 +4128,334 @@ export function subscribeSubmittedSites(
           createdAtLabel: data.createdAtLabel || 'Récent',
           createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
         };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// COMMUNITY TRAILS (/community_trails) & FIELD SIGHTINGS (/map_field_markers)
+// =========================================================================
+const VALID_TRAIL_DIFFICULTIES: TrailDifficultyLevel[] = ['Facile', 'Modéré', 'Sportif'];
+const VALID_MAP_MARKER_KINDS: MapFieldMarkerKind[] = ['RIVER', 'WILDLIFE', 'TREE'];
+
+export async function uploadMapFieldMarkerPhoto(
+  uid: string,
+  markerId: string,
+  photoBlob: Blob,
+  onProgress?: (percent: number) => void
+): Promise<{ downloadUrl: string; storagePath: string }> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(markerId);
+  const path = `site-contributions/${safeUid}/map-${safeId}-${Date.now()}.jpg`;
+  return uploadBlobToStoragePath(
+    path,
+    photoBlob,
+    { uid: safeUid, markerId: safeId },
+    onProgress
+  );
+}
+
+export async function saveCommunityTrailToFirestore(
+  uid: string,
+  trail: Omit<CommunityTrail, 'userId' | 'createdAtMs'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(trail.id);
+  const path = `community_trails/${safeId}`;
+
+  const name = sanitizeStr(trail.name, 120);
+  const description = sanitizeStr(trail.description, 800);
+  if (name.length < 2 || description.length < 2) {
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un nom (>= 2 car.) et une description (>= 2 car.) pour le sentier.',
+        'Please enter a trail name (>= 2 chars) and description (>= 2 chars).',
+        'يرجى إدخال اسم المسار (حرفين على الأقل) ووصفه (حرفين على الأقل).'
+      )
+    );
+  }
+
+  if (!isValidTrailCoords(trail.coords)) {
+    throw new Error(
+      fbPick(
+        'Le tracé doit contenir entre 2 et 80 points GPS valides.',
+        'The trail must contain between 2 and 80 valid GPS points.',
+        'يجب أن يحتوي المسار على ما بين نقطتين و80 نقطة GPS صالحة.'
+      )
+    );
+  }
+
+  const points = trail.coords.map(([lat, lng]) => ({
+    lat: Math.round(lat * 100000) / 100000,
+    lng: Math.round(lng * 100000) / 100000,
+  }));
+
+  const safeDifficulty: TrailDifficultyLevel = VALID_TRAIL_DIFFICULTIES.includes(trail.difficulty)
+    ? trail.difficulty
+    : 'Modéré';
+  const computedDistance = calculateTrailDistanceKm(trail.coords);
+  const distanceKm =
+    typeof trail.distanceKm === 'number' && Number.isFinite(trail.distanceKm) && trail.distanceKm >= 0
+      ? Math.min(500, Math.round(trail.distanceKm * 100) / 100)
+      : Math.min(500, computedDistance);
+
+  const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(trail.color || '') ? trail.color : '#10b981';
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    userId: safeUid,
+    authorName: sanitizeStr(trail.authorName, 80, 'Explorateur MANGOREMA'),
+    parkId: sanitizeId(trail.parkId || 'mondah'),
+    parkName: sanitizeStr(trail.parkName, 120, 'Parc National du Gabon'),
+    name,
+    difficulty: safeDifficulty,
+    distanceKm,
+    description,
+    points,
+    color: safeColor,
+    visibility: 'PUBLIC',
+    createdAtLabel: sanitizeStr(trail.createdAtLabel, 64, "Aujourd'hui"),
+    createdAt: serverTimestamp(),
+  };
+
+  const cleanAvatar = sanitizeStoredMediaUrl(trail.authorAvatar);
+  if (cleanAvatar) payload.authorAvatar = cleanAvatar.slice(0, 1000);
+
+  if (
+    typeof trail.elevationM === 'number' &&
+    Number.isFinite(trail.elevationM) &&
+    trail.elevationM >= 0
+  ) {
+    payload.elevationM = Math.min(6000, Math.round(trail.elevationM));
+  }
+
+  try {
+    await setDoc(doc(db, 'community_trails', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteCommunityTrailFromFirestore(trailId: string): Promise<void> {
+  const safeId = sanitizeId(trailId);
+  const path = `community_trails/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'community_trails', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeCommunityTrails(
+  onData: (trails: CommunityTrail[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'community_trails';
+  const q = query(collection(db, 'community_trails'), where('visibility', '==', 'PUBLIC'), limit(60));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: CommunityTrail[] = [];
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const rawPoints = Array.isArray(data.points) ? data.points : [];
+        const coords: [number, number][] = [];
+        for (const pt of rawPoints) {
+          if (
+            pt &&
+            typeof pt === 'object' &&
+            typeof (pt as { lat?: unknown }).lat === 'number' &&
+            typeof (pt as { lng?: unknown }).lng === 'number'
+          ) {
+            const pair: [number, number] = [(pt as { lat: number }).lat, (pt as { lng: number }).lng];
+            if (isValidCoords(pair)) coords.push(pair);
+          }
+        }
+        if (coords.length < 2) return;
+
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        list.push({
+          id: data.id || d.id,
+          userId: data.userId || '',
+          authorName: data.authorName || 'Explorateur MANGOREMA',
+          authorAvatar: sanitizeStoredMediaUrl(
+            typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined
+          ),
+          parkId: data.parkId || 'mondah',
+          parkName: data.parkName || 'Parc National du Gabon',
+          name: data.name || 'Sentier forestier',
+          difficulty: VALID_TRAIL_DIFFICULTIES.includes(data.difficulty)
+            ? data.difficulty
+            : 'Modéré',
+          distanceKm:
+            typeof data.distanceKm === 'number' && Number.isFinite(data.distanceKm)
+              ? data.distanceKm
+              : calculateTrailDistanceKm(coords),
+          elevationM:
+            typeof data.elevationM === 'number' && Number.isFinite(data.elevationM)
+              ? data.elevationM
+              : undefined,
+          description: data.description || '',
+          coords,
+          color: typeof data.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(data.color)
+            ? data.color
+            : '#10b981',
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs:
+            typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+        });
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function saveMapFieldMarkerToFirestore(
+  uid: string,
+  marker: Omit<MapFieldMarker, 'userId' | 'createdAtMs'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(marker.id);
+  const path = `map_field_markers/${safeId}`;
+
+  const title = sanitizeStr(marker.title, 120);
+  const description = sanitizeStr(marker.description, 800);
+  if (title.length < 2 || description.length < 2) {
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un titre (>= 2 car.) et une description (>= 2 car.).',
+        'Please enter a title (>= 2 chars) and description (>= 2 chars).',
+        'يرجى إدخال عنوان (حرفين على الأقل) ووصف (حرفين على الأقل).'
+      )
+    );
+  }
+
+  if (!isValidCoords(marker.coords)) {
+    throw new Error(
+      fbPick(
+        'Veuillez placer le point sur la carte ou utiliser votre position GPS.',
+        'Please place the pin on the map or use your GPS location.',
+        'يرجى وضع العلامة على الخريطة أو استخدام موقعك GPS.'
+      )
+    );
+  }
+
+  const safeKind: MapFieldMarkerKind = VALID_MAP_MARKER_KINDS.includes(marker.kind)
+    ? marker.kind
+    : 'WILDLIFE';
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    userId: safeUid,
+    authorName: sanitizeStr(marker.authorName, 80, 'Explorateur MANGOREMA'),
+    kind: safeKind,
+    parkId: sanitizeId(marker.parkId || 'mondah'),
+    parkName: sanitizeStr(marker.parkName, 120, 'Parc National du Gabon'),
+    title,
+    description,
+    lat: Math.round(marker.coords[0] * 100000) / 100000,
+    lng: Math.round(marker.coords[1] * 100000) / 100000,
+    visibility: 'PUBLIC',
+    createdAtLabel: sanitizeStr(marker.createdAtLabel, 64, "Aujourd'hui"),
+    createdAt: serverTimestamp(),
+  };
+
+  const cleanAvatar = sanitizeStoredMediaUrl(marker.authorAvatar);
+  if (cleanAvatar) payload.authorAvatar = cleanAvatar.slice(0, 1000);
+  if (marker.subLabel) payload.subLabel = sanitizeStr(marker.subLabel, 120);
+
+  const safePhoto = sanitizeStoredMediaUrl(marker.photoUrl);
+  if (safePhoto) payload.photoUrl = safePhoto.slice(0, 1000);
+  if (
+    marker.storagePath &&
+    marker.storagePath.startsWith(`site-contributions/${safeUid}/`) &&
+    !marker.storagePath.includes('..')
+  ) {
+    payload.storagePath = sanitizeStr(marker.storagePath, 300);
+  }
+
+  try {
+    await setDoc(doc(db, 'map_field_markers', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMapFieldMarkerFromFirestore(
+  markerId: string,
+  storagePath?: string
+): Promise<void> {
+  const safeId = sanitizeId(markerId);
+  const path = `map_field_markers/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'map_field_markers', safeId));
+    if (storagePath) {
+      await deleteStoredMediaPath(storagePath);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeMapFieldMarkers(
+  onData: (markers: MapFieldMarker[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'map_field_markers';
+  const q = query(collection(db, 'map_field_markers'), where('visibility', '==', 'PUBLIC'), limit(60));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MapFieldMarker[] = [];
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        const coords: [number, number] = [Number(data.lat), Number(data.lng)];
+        if (!isValidCoords(coords)) return;
+
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        list.push({
+          id: data.id || d.id,
+          userId: data.userId || '',
+          authorName: data.authorName || 'Explorateur MANGOREMA',
+          authorAvatar: sanitizeStoredMediaUrl(
+            typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined
+          ),
+          kind: VALID_MAP_MARKER_KINDS.includes(data.kind) ? data.kind : 'WILDLIFE',
+          parkId: data.parkId || 'mondah',
+          parkName: data.parkName || 'Parc National du Gabon',
+          title: data.title || 'Observation terrain',
+          subLabel:
+            typeof data.subLabel === 'string' && data.subLabel ? data.subLabel : undefined,
+          description: data.description || '',
+          coords,
+          photoUrl: sanitizeStoredMediaUrl(
+            typeof data.photoUrl === 'string' ? data.photoUrl : undefined
+          ),
+          storagePath: typeof data.storagePath === 'string' ? data.storagePath : undefined,
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs:
+            typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+        });
       });
       list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
@@ -3846,8 +4552,14 @@ export async function sendDirectChatMessage(params: SendDirectChatParams): Promi
   const chatRef = doc(db, 'direct_chats', chatId);
   const msgRef = doc(db, 'direct_chats', chatId, 'messages', msgId);
 
+  let chatSnap;
   try {
-    const chatSnap = await getDoc(chatRef);
+    chatSnap = await getDoc(chatRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `direct_chats/${chatId}`);
+  }
+
+  try {
     const batch = writeBatch(db);
 
     if (chatSnap.exists()) {
@@ -5012,5 +5724,1640 @@ export function subscribeMyReceivedStoreOffers(
     }
   );
 }
+
+// =========================================================================
+// Participant Real-Time GPS Tracking During Activities (Owner + Superadmin)
+// =========================================================================
+const createdLiveLocationIds = new Set<string>();
+
+export { buildActivityLiveLocationId };
+
+export interface UpsertActivityLiveLocationParams {
+  userName: string;
+  userAvatar?: string;
+  activityId: string;
+  activityTitle: string;
+  parkName: string;
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+  speedKmh?: number;
+  headingDeg?: number;
+  status: LiveLocationStatus;
+  note?: string;
+}
+
+export async function upsertActivityLiveLocation(
+  uid: string,
+  params: UpsertActivityLiveLocationParams
+): Promise<string> {
+  const safeUid = sanitizeId(uid).slice(0, 62);
+  const safeActivityId = sanitizeId(params.activityId).slice(0, 64);
+  const locationId = buildActivityLiveLocationId(safeUid, safeActivityId);
+  const path = `activity_live_locations/${locationId}`;
+  const clamped = clampLiveLocationTelemetry({
+    lat: params.lat,
+    lng: params.lng,
+    accuracyM: params.accuracyM,
+    speedKmh: params.speedKmh,
+    headingDeg: params.headingDeg,
+  });
+
+  if (!clamped) {
+    throw new Error('Coordonnées GPS invalides.');
+  }
+
+  const nowLabel = new Date().toLocaleTimeString(fbLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+  const safeAvatar = sanitizeStoredMediaUrl(params.userAvatar);
+  const mutableFields: Record<string, unknown> = {
+    userName: sanitizeStr(params.userName, 80, 'Explorateur'),
+    activityTitle: sanitizeStr(params.activityTitle, 120, 'Expédition'),
+    parkName: sanitizeStr(params.parkName, 120, 'Gabon'),
+    lat: clamped.lat,
+    lng: clamped.lng,
+    status: normalizeLiveLocationStatus(params.status),
+    updatedAtLabel: sanitizeStr(nowLabel, 64, "À l'instant"),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (safeAvatar) {
+    mutableFields.userAvatar = safeAvatar.slice(0, 1000);
+  }
+  if (typeof clamped.accuracyM === 'number') {
+    mutableFields.accuracyM = clamped.accuracyM;
+  }
+  if (typeof clamped.speedKmh === 'number') {
+    mutableFields.speedKmh = clamped.speedKmh;
+  }
+  if (typeof clamped.headingDeg === 'number') {
+    mutableFields.headingDeg = clamped.headingDeg;
+  }
+  if (typeof params.note === 'string') {
+    mutableFields.note = sanitizeStr(params.note, 240);
+  }
+
+  const docRef = doc(db, 'activity_live_locations', locationId);
+
+  try {
+    if (createdLiveLocationIds.has(locationId)) {
+      try {
+        await updateDoc(docRef, mutableFields);
+        return locationId;
+      } catch (updateErr) {
+        const msg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+        if (!msg.includes('No document to update') && !msg.includes('not-found')) {
+          throw updateErr;
+        }
+        createdLiveLocationIds.delete(locationId);
+      }
+    }
+
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, mutableFields);
+      createdLiveLocationIds.add(locationId);
+      return locationId;
+    }
+
+    const createPayload: Record<string, unknown> = {
+      id: locationId,
+      userId: safeUid,
+      activityId: safeActivityId,
+      ...mutableFields,
+      createdAt: serverTimestamp(),
+    };
+    await setDoc(docRef, createPayload);
+    createdLiveLocationIds.add(locationId);
+    return locationId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return locationId;
+  }
+}
+
+export async function adminUpdateActivityLiveLocationStatus(
+  locationId: string,
+  status: LiveLocationStatus,
+  note?: string
+): Promise<void> {
+  const safeId = sanitizeId(locationId);
+  const path = `activity_live_locations/${safeId}`;
+  const nowLabel = new Date().toLocaleTimeString(fbLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const payload: Record<string, unknown> = {
+    status: normalizeLiveLocationStatus(status),
+    updatedAtLabel: sanitizeStr(nowLabel, 64, "À l'instant"),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof note === 'string') {
+    payload.note = sanitizeStr(note, 240);
+  }
+  try {
+    await updateDoc(doc(db, 'activity_live_locations', safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteActivityLiveLocation(locationId: string): Promise<void> {
+  const safeId = sanitizeId(locationId);
+  const path = `activity_live_locations/${safeId}`;
+  try {
+    createdLiveLocationIds.delete(safeId);
+    await deleteDoc(doc(db, 'activity_live_locations', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+function mapActivityLiveLocationDoc(
+  docId: string,
+  data: Record<string, unknown>
+): ActivityLiveLocation {
+  const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedAtVal = data.updatedAt as { toMillis?: () => number } | undefined;
+  return {
+    id: (typeof data.id === 'string' && data.id) || docId,
+    userId: typeof data.userId === 'string' ? data.userId : '',
+    userName: typeof data.userName === 'string' ? data.userName : 'Explorateur',
+    userAvatar: sanitizeStoredMediaUrl(
+      typeof data.userAvatar === 'string' ? data.userAvatar : undefined
+    ),
+    activityId: typeof data.activityId === 'string' ? data.activityId : '',
+    activityTitle: typeof data.activityTitle === 'string' ? data.activityTitle : 'Expédition',
+    parkName: typeof data.parkName === 'string' ? data.parkName : 'Gabon',
+    lat: typeof data.lat === 'number' ? data.lat : 0,
+    lng: typeof data.lng === 'number' ? data.lng : 0,
+    accuracyM: typeof data.accuracyM === 'number' ? data.accuracyM : undefined,
+    speedKmh: typeof data.speedKmh === 'number' ? data.speedKmh : undefined,
+    headingDeg: typeof data.headingDeg === 'number' ? data.headingDeg : undefined,
+    status: normalizeLiveLocationStatus(data.status),
+    note: typeof data.note === 'string' && data.note.trim() ? data.note : undefined,
+    updatedAtLabel: typeof data.updatedAtLabel === 'string' ? data.updatedAtLabel : "À l'instant",
+    createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+    updatedAtMs: typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now(),
+  };
+}
+
+export function subscribeAllActivityLiveLocations(
+  onData: (locations: ActivityLiveLocation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'activity_live_locations';
+  const q = collection(db, 'activity_live_locations');
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapActivityLiveLocationDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortActivityLiveLocations(list));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeOwnActivityLiveLocations(
+  uid: string,
+  onData: (locations: ActivityLiveLocation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid).slice(0, 62);
+  const path = 'activity_live_locations';
+  const q = query(collection(db, 'activity_live_locations'), where('userId', '==', safeUid));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) =>
+        mapActivityLiveLocationDoc(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortActivityLiveLocations(list));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// Friend Location Privacy, Ghost Mode & Context-Triggered Sharing
+// =========================================================================
+const createdFriendLocationUids = new Set<string>();
+
+export async function saveUserLocationPrivacyToFirestore(
+  uid: string,
+  settings: UserLocationPrivacySettings
+): Promise<UserLocationPrivacySettings> {
+  const safeUid = sanitizeId(uid);
+  const path = `users/${safeUid}/location_privacy/config`;
+  const clean = resolveEffectiveGhostSettings(sanitizeLocationPrivacySettings(settings, safeUid));
+  const nowLabel = new Date().toLocaleTimeString(fbLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const mutableFields: Record<string, unknown> = {
+    visibilityMode: clean.visibilityMode,
+    selectedFriendUids: normalizeFriendUidList(clean.selectedFriendUids, safeUid),
+    ghostMode: Boolean(clean.ghostMode),
+    ghostDuration: normalizeGhostDuration(clean.ghostDuration),
+    ghostUntilMs:
+      clean.ghostMode && clean.ghostDuration !== 'INDEFINITE'
+        ? Math.max(0, Math.round(clean.ghostUntilMs || 0))
+        : 0,
+    updatedAtLabel: sanitizeStr(nowLabel, 64, "À l'instant"),
+    updatedAt: serverTimestamp(),
+  };
+
+  const docRef = doc(db, 'users', safeUid, 'location_privacy', 'config');
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, mutableFields);
+    } else {
+      await setDoc(docRef, {
+        id: 'config',
+        userId: safeUid,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return {
+      ...clean,
+      updatedAtLabel: mutableFields.updatedAtLabel as string,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    return clean;
+  }
+}
+
+export function subscribeUserLocationPrivacy(
+  uid: string,
+  onData: (settings: UserLocationPrivacySettings | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = `users/${safeUid}/location_privacy/config`;
+  const docRef = doc(db, 'users', safeUid, 'location_privacy', 'config');
+
+  return onSnapshot(
+    docRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(null);
+        return;
+      }
+      onData(sanitizeLocationPrivacySettings(snapshot.data(), safeUid));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function syncFriendLocationVisibilityOnly(
+  uid: string,
+  params: {
+    settings: UserLocationPrivacySettings;
+    allFriendUids: string[];
+    userName: string;
+    userAvatar?: string;
+  }
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const path = `friend_locations/${safeUid}`;
+  const docRef = doc(db, 'friend_locations', safeUid);
+  const effective = resolveEffectiveGhostSettings(params.settings);
+  const ghostActive = isGhostModeCurrentlyActive(effective);
+  const visibleToUids = computeVisibleFriendUids(effective, params.allFriendUids, safeUid);
+  const nowLabel = new Date().toLocaleTimeString(fbLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  try {
+    const snap = await getDoc(docRef);
+    if (!snap.exists()) return;
+    createdFriendLocationUids.add(safeUid);
+    const updatePayload: Record<string, unknown> = {
+      userName: sanitizeStr(params.userName, 80, 'Explorateur'),
+      visibilityMode: effective.visibilityMode,
+      ghostActive,
+      visibleToUids,
+      updatedAtLabel: sanitizeStr(nowLabel, 64, "À l'instant"),
+      updatedAt: serverTimestamp(),
+    };
+    const cleanAvatar = sanitizeStoredMediaUrl(params.userAvatar);
+    if (cleanAvatar) updatePayload.userAvatar = cleanAvatar.slice(0, 1000);
+    await updateDoc(docRef, updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function normalizeLocationRefreshContext(raw: unknown): LocationRefreshContextType {
+  if (raw === 'PARCOURS' || raw === 'ACTIVITE' || raw === 'CHALLENGE' || raw === 'MANUAL') {
+    return raw;
+  }
+  return 'MANUAL';
+}
+
+export async function upsertFriendLocationShare(
+  uid: string,
+  params: {
+    userName: string;
+    userAvatar?: string;
+    lat: number;
+    lng: number;
+    accuracyM?: number;
+    settings: UserLocationPrivacySettings;
+    allFriendUids: string[];
+    lastContextType: LocationRefreshContextType;
+    lastContextTitle?: string;
+  }
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const path = `friend_locations/${safeUid}`;
+  const effective = resolveEffectiveGhostSettings(params.settings);
+  const ghostActive = isGhostModeCurrentlyActive(effective);
+  const visibleToUids = computeVisibleFriendUids(effective, params.allFriendUids, safeUid);
+
+  const clampedLat = Math.max(-90, Math.min(90, Number(params.lat) || 0));
+  const clampedLng = Math.max(-180, Math.min(180, Number(params.lng) || 0));
+  const nowLabel = new Date().toLocaleTimeString(fbLocale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const mutableFields: Record<string, unknown> = {
+    userName: sanitizeStr(params.userName, 80, 'Explorateur'),
+    lat: Number(clampedLat.toFixed(6)),
+    lng: Number(clampedLng.toFixed(6)),
+    visibilityMode: effective.visibilityMode,
+    ghostActive,
+    visibleToUids,
+    lastContextType: normalizeLocationRefreshContext(params.lastContextType),
+    updatedAtLabel: sanitizeStr(nowLabel, 64, "À l'instant"),
+    updatedAt: serverTimestamp(),
+  };
+
+  const cleanAvatar = sanitizeStoredMediaUrl(params.userAvatar);
+  if (cleanAvatar) mutableFields.userAvatar = cleanAvatar.slice(0, 1000);
+
+  if (typeof params.accuracyM === 'number' && Number.isFinite(params.accuracyM)) {
+    mutableFields.accuracyM = Math.max(0, Math.min(50000, Math.round(params.accuracyM)));
+  }
+
+  const cleanTitle = sanitizeStr(params.lastContextTitle, 140);
+  if (cleanTitle) mutableFields.lastContextTitle = cleanTitle;
+
+  const docRef = doc(db, 'friend_locations', safeUid);
+
+  try {
+    if (createdFriendLocationUids.has(safeUid)) {
+      try {
+        await updateDoc(docRef, mutableFields);
+        return;
+      } catch (updateErr) {
+        const msg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+        if (!msg.includes('No document to update') && !msg.includes('not-found')) {
+          throw updateErr;
+        }
+        createdFriendLocationUids.delete(safeUid);
+      }
+    }
+
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, mutableFields);
+      createdFriendLocationUids.add(safeUid);
+      return;
+    }
+
+    await setDoc(docRef, {
+      userId: safeUid,
+      ...mutableFields,
+      createdAt: serverTimestamp(),
+    });
+    createdFriendLocationUids.add(safeUid);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeVisibleFriendLocations(
+  myUid: string,
+  onData: (locations: FriendLocationShare[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeMyUid = sanitizeId(myUid);
+  const path = 'friend_locations';
+  const q = query(
+    collection(db, 'friend_locations'),
+    where('visibleToUids', 'array-contains', safeMyUid)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: FriendLocationShare[] = [];
+      for (const d of snapshot.docs) {
+        const data = d.data() as Record<string, unknown>;
+        const userId = typeof data.userId === 'string' ? data.userId : d.id;
+        if (!userId || userId === safeMyUid) continue;
+        const visibilityMode = normalizeVisibilityMode(data.visibilityMode);
+        const ghostActive = Boolean(data.ghostActive);
+        if (ghostActive || visibilityMode === 'NONE') continue;
+        const updatedAtVal = data.updatedAt as { toMillis?: () => number } | undefined;
+        list.push({
+          userId,
+          userName: typeof data.userName === 'string' ? data.userName : 'Ami MANGOREMA',
+          userAvatar: sanitizeStoredMediaUrl(
+            typeof data.userAvatar === 'string' ? data.userAvatar : undefined
+          ),
+          lat: typeof data.lat === 'number' ? data.lat : 0,
+          lng: typeof data.lng === 'number' ? data.lng : 0,
+          accuracyM: typeof data.accuracyM === 'number' ? data.accuracyM : undefined,
+          visibilityMode,
+          ghostActive,
+          visibleToUids: Array.isArray(data.visibleToUids)
+            ? data.visibleToUids.filter((id): id is string => typeof id === 'string')
+            : [],
+          lastContextType: normalizeLocationRefreshContext(data.lastContextType),
+          lastContextTitle:
+            typeof data.lastContextTitle === 'string' && data.lastContextTitle.trim()
+              ? data.lastContextTitle
+              : undefined,
+          updatedAtLabel:
+            typeof data.updatedAtLabel === 'string' ? data.updatedAtLabel : "À l'instant",
+          updatedAtMs:
+            typeof updatedAtVal?.toMillis === 'function' ? updatedAtVal.toMillis() : Date.now(),
+        });
+      }
+      list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// Real-Time Park Ranger & Support Agent Messaging (/users/{uid}/ranger_messages)
+// =========================================================================
+const VALID_RANGER_CHANNELS: RangerChannelId[] = [
+  'dispatch',
+  'mondah',
+  'ivindo',
+  'pongara',
+  'cristal',
+  'loango',
+  'lope',
+];
+const VALID_RANGER_ROLES: RangerMessageSenderRole[] = ['USER', 'RANGER_AGENT', 'HUMAN_RANGER'];
+const VALID_RANGER_TOPICS: RangerTopic[] = ['WEATHER', 'TRAIL', 'WILDLIFE', 'EMERGENCY', 'GENERAL'];
+
+export async function saveRangerChatMessageToFirestore(
+  uid: string,
+  message: Omit<RangerChatMessage, 'userId' | 'createdAtMs'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeMsgId = sanitizeId(message.id);
+  const path = `users/${safeUid}/ranger_messages/${safeMsgId}`;
+
+  const cleanText = sanitizeStr(message.text, 1500);
+  if (!cleanText) {
+    throw new Error(
+      fbPick(
+        'Veuillez saisir un message avant envoi.',
+        'Please enter a message before sending.',
+        'يرجى كتابة رسالة قبل الإرسال.'
+      )
+    );
+  }
+
+  const safeChannel: RangerChannelId = VALID_RANGER_CHANNELS.includes(message.channelId)
+    ? message.channelId
+    : 'dispatch';
+  const safeRole: RangerMessageSenderRole = VALID_RANGER_ROLES.includes(message.senderRole)
+    ? message.senderRole
+    : 'USER';
+  const safeTopic: RangerTopic = VALID_RANGER_TOPICS.includes(message.topic)
+    ? message.topic
+    : 'GENERAL';
+
+  try {
+    const payload: Record<string, unknown> = {
+      id: safeMsgId,
+      userId: safeUid,
+      channelId: safeChannel,
+      senderRole: safeRole,
+      senderName: sanitizeStr(message.senderName, 80, 'Explorateur MANGOREMA'),
+      topic: safeTopic,
+      text: cleanText,
+      createdAtLabel: sanitizeStr(message.createdAtLabel, 64, "À l'instant"),
+      createdAt: serverTimestamp(),
+    };
+
+    const cleanBadge = sanitizeStr(message.senderBadge, 64);
+    if (cleanBadge) {
+      payload.senderBadge = cleanBadge;
+    }
+
+    if (Array.isArray(message.suggestedPrompts)) {
+      const cleanedPrompts = message.suggestedPrompts
+        .map((p) => sanitizeStr(typeof p === 'string' ? p : '', 80))
+        .filter((p) => p.length > 0)
+        .slice(0, 4);
+      if (cleanedPrompts.length > 0) {
+        payload.suggestedPrompts = cleanedPrompts;
+      }
+    }
+
+    await setDoc(doc(db, 'users', safeUid, 'ranger_messages', safeMsgId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRangerChatMessageFromFirestore(
+  uid: string,
+  messageId: string
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeMsgId = sanitizeId(messageId);
+  const path = `users/${safeUid}/ranger_messages/${safeMsgId}`;
+  try {
+    await deleteDoc(doc(db, 'users', safeUid, 'ranger_messages', safeMsgId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearRangerChatHistoryInFirestore(
+  uid: string,
+  messageIds: string[]
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const uniqueIds = Array.from(new Set(messageIds.map((id) => sanitizeId(id)))).slice(0, 80);
+  if (uniqueIds.length === 0) return;
+  const path = `users/${safeUid}/ranger_messages`;
+  try {
+    const batch = writeBatch(db);
+    for (const msgId of uniqueIds) {
+      batch.delete(doc(db, 'users', safeUid, 'ranger_messages', msgId));
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeRangerChatMessages(
+  uid: string,
+  onData: (messages: RangerChatMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = `users/${safeUid}/ranger_messages`;
+  const q = query(
+    collection(db, 'users', safeUid, 'ranger_messages'),
+    where('userId', '==', safeUid),
+    limit(80)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: RangerChatMessage[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          userId: data.userId || safeUid,
+          channelId: VALID_RANGER_CHANNELS.includes(data.channelId) ? data.channelId : 'dispatch',
+          senderRole: VALID_RANGER_ROLES.includes(data.senderRole) ? data.senderRole : 'USER',
+          senderName: typeof data.senderName === 'string' ? data.senderName : 'Écogarde ANPN',
+          senderBadge: typeof data.senderBadge === 'string' ? data.senderBadge : undefined,
+          topic: VALID_RANGER_TOPICS.includes(data.topic) ? data.topic : 'GENERAL',
+          text: typeof data.text === 'string' ? data.text : '',
+          suggestedPrompts: Array.isArray(data.suggestedPrompts)
+            ? data.suggestedPrompts
+                .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+                .slice(0, 4)
+            : undefined,
+          createdAtLabel: typeof data.createdAtLabel === 'string' ? data.createdAtLabel : 'Récent',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+        };
+      });
+      list.sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// Shuttle Schedules & Live H-30 Driver GPS Tracking (Firestore)
+// =========================================================================
+const VALID_SHUTTLE_LIVE_STATUSES: ShuttleLiveLocation['status'][] = [
+  'WAITING',
+  'BOARDING',
+  'EN_ROUTE',
+  'ARRIVED',
+];
+
+function sanitizeShuttleStopsDetail(raw?: ShuttleStopOption[]): ShuttleStopOption[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: ShuttleStopOption[] = [];
+  for (const s of raw.slice(0, 12)) {
+    if (!s || typeof s.name !== 'string' || !isValidCoords(s.coords)) continue;
+    cleaned.push({
+      id: sanitizeId(s.id || `stop-${cleaned.length}`),
+      name: sanitizeStr(s.name, 90, 'Arrêt'),
+      coords: [
+        Math.round(s.coords[0] * 100000) / 100000,
+        Math.round(s.coords[1] * 100000) / 100000,
+      ],
+      pickupTime: sanitizeStr(s.pickupTime, 16, '07h00'),
+      segmentPrice: Math.max(500, Math.round(Number(s.segmentPrice) || 500)),
+      isHub: Boolean(s.isHub),
+    });
+  }
+  return cleaned;
+}
+
+export async function upsertShuttleScheduleInFirestore(
+  uid: string,
+  shuttle: ShuttleService
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(shuttle.id || `shut-${Date.now()}`);
+  const path = `shuttle_schedules/${safeId}`;
+  const ref = doc(db, 'shuttle_schedules', safeId);
+
+  const totalSeats = Math.max(1, Math.min(80, Math.round(Number(shuttle.totalSeats) || 12)));
+  const bookedSeats = Math.max(0, Math.min(totalSeats, Math.round(Number(shuttle.bookedSeats) || 0)));
+  const seatsLeft = Math.max(0, totalSeats - bookedSeats);
+  const computedStatus: ShuttleService['vehicleStatus'] =
+    seatsLeft <= 0 ? 'Complet' : seatsLeft <= 3 ? 'Dernières places' : 'Confirmé';
+
+  const cleanStops = sanitizeShuttleStopsDetail(shuttle.pickupStopsDetail);
+  const cleanRoute = Array.isArray(shuttle.routeCoords)
+    ? shuttle.routeCoords.filter((pt) => isValidCoords(pt)).slice(0, 30)
+    : [];
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        type: sanitizeStr(shuttle.type, 60, 'Minibus 15 places'),
+        model: sanitizeStr(shuttle.model, 80, 'Navette Gabon'),
+        departurePoint: sanitizeStr(shuttle.departurePoint, 100, 'Libreville · PK8'),
+        destination: sanitizeStr(shuttle.destination, 100, 'Destination Gabon'),
+        departureHub: sanitizeStr(shuttle.departureHub || shuttle.departurePoint, 80),
+        destinationHub: sanitizeStr(shuttle.destinationHub || shuttle.destination, 80),
+        pickupStops: (cleanStops.length > 0
+          ? cleanStops.map((s) => s.name)
+          : shuttle.pickupStops || [shuttle.departurePoint]
+        ).slice(0, 12),
+        pickupStopsDetailJson: JSON.stringify(cleanStops).slice(0, 12000),
+        routeCoordsJson: JSON.stringify(cleanRoute).slice(0, 6000),
+        ...(isValidCoords(shuttle.departureCoords) ? { departureCoords: shuttle.departureCoords } : {}),
+        ...(isValidCoords(shuttle.destinationCoords) ? { destinationCoords: shuttle.destinationCoords } : {}),
+        departureTime: sanitizeStr(shuttle.departureTime, 24, '07h00'),
+        returnTime: sanitizeStr(shuttle.returnTime, 24, '17h00'),
+        ...(shuttle.departureDateIso ? { departureDateIso: sanitizeStr(shuttle.departureDateIso, 20) } : {}),
+        price: Math.max(500, Math.round(Number(shuttle.price) || 5000)),
+        totalSeats,
+        bookedSeats,
+        driverName: sanitizeStr(shuttle.driverName, 80, 'Chauffeur Partenaire'),
+        driverPhone: sanitizeStr(shuttle.driverPhone, 32, '+241 74 00 00 00'),
+        vehicleStatus: computedStatus,
+        partnerName: sanitizeStr(shuttle.partnerName || shuttle.driverName, 80),
+        isProvincialRoute: Boolean(shuttle.isProvincialRoute),
+        gpsTrackingEnabled: Boolean(shuttle.gpsTrackingEnabled),
+        visibility: 'PUBLIC',
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    await setDoc(ref, {
+      id: safeId,
+      ownerUserId: safeUid,
+      type: sanitizeStr(shuttle.type, 60, 'Minibus 15 places'),
+      model: sanitizeStr(shuttle.model, 80, 'Navette Gabon'),
+      departurePoint: sanitizeStr(shuttle.departurePoint, 100, 'Libreville · PK8'),
+      destination: sanitizeStr(shuttle.destination, 100, 'Destination Gabon'),
+      departureHub: sanitizeStr(shuttle.departureHub || shuttle.departurePoint, 80),
+      destinationHub: sanitizeStr(shuttle.destinationHub || shuttle.destination, 80),
+      pickupStops: (cleanStops.length > 0
+        ? cleanStops.map((s) => s.name)
+        : shuttle.pickupStops || [shuttle.departurePoint]
+      ).slice(0, 12),
+      pickupStopsDetailJson: JSON.stringify(cleanStops).slice(0, 12000),
+      routeCoordsJson: JSON.stringify(cleanRoute).slice(0, 6000),
+      ...(isValidCoords(shuttle.departureCoords) ? { departureCoords: shuttle.departureCoords } : {}),
+      ...(isValidCoords(shuttle.destinationCoords) ? { destinationCoords: shuttle.destinationCoords } : {}),
+      departureTime: sanitizeStr(shuttle.departureTime, 24, '07h00'),
+      returnTime: sanitizeStr(shuttle.returnTime, 24, '17h00'),
+      ...(shuttle.departureDateIso ? { departureDateIso: sanitizeStr(shuttle.departureDateIso, 20) } : {}),
+      price: Math.max(500, Math.round(Number(shuttle.price) || 5000)),
+      totalSeats,
+      bookedSeats,
+      driverName: sanitizeStr(shuttle.driverName, 80, 'Chauffeur Partenaire'),
+      driverPhone: sanitizeStr(shuttle.driverPhone, 32, '+241 74 00 00 00'),
+      vehicleStatus: computedStatus,
+      partnerOwnerId: safeUid,
+      partnerName: sanitizeStr(shuttle.partnerName || shuttle.driverName, 80),
+      isProvincialRoute: Boolean(shuttle.isProvincialRoute),
+      gpsTrackingEnabled: Boolean(shuttle.gpsTrackingEnabled),
+      visibility: 'PUBLIC',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteShuttleScheduleInFirestore(shuttleId: string): Promise<void> {
+  const safeId = sanitizeId(shuttleId);
+  const path = `shuttle_schedules/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'shuttle_schedules', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function incrementShuttleBookedSeatsInFirestore(
+  shuttleId: string,
+  seatsDelta: number
+): Promise<void> {
+  const safeId = sanitizeId(shuttleId);
+  const safeDelta = Math.max(1, Math.round(Number(seatsDelta) || 1));
+  const ref = doc(db, 'shuttle_schedules', safeId);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const totalSeats = Math.max(1, Number(data.totalSeats || 12));
+    const currentBooked = Math.max(0, Number(data.bookedSeats || 0));
+    const nextBooked = Math.min(totalSeats, currentBooked + safeDelta);
+    const seatsLeft = Math.max(0, totalSeats - nextBooked);
+    const nextStatus: ShuttleService['vehicleStatus'] =
+      seatsLeft <= 0 ? 'Complet' : seatsLeft <= 3 ? 'Dernières places' : 'Confirmé';
+
+    await updateDoc(ref, {
+      bookedSeats: nextBooked,
+      vehicleStatus: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal fallback if offline or not permitted
+  }
+}
+
+export function subscribeShuttleSchedules(
+  onData: (shuttles: ShuttleService[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'shuttle_schedules';
+  const q = query(
+    collection(db, 'shuttle_schedules'),
+    where('visibility', '==', 'PUBLIC'),
+    limit(60)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ShuttleService[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        let stopsDetail: ShuttleStopOption[] | undefined;
+        if (typeof data.pickupStopsDetailJson === 'string' && data.pickupStopsDetailJson) {
+          try {
+            const parsed = JSON.parse(data.pickupStopsDetailJson);
+            if (Array.isArray(parsed)) stopsDetail = sanitizeShuttleStopsDetail(parsed);
+          } catch {
+            stopsDetail = undefined;
+          }
+        }
+        let routeCoords: [number, number][] | undefined;
+        if (typeof data.routeCoordsJson === 'string' && data.routeCoordsJson) {
+          try {
+            const parsed = JSON.parse(data.routeCoordsJson);
+            if (Array.isArray(parsed)) {
+              routeCoords = parsed.filter((pt) => isValidCoords(pt));
+            }
+          } catch {
+            routeCoords = undefined;
+          }
+        }
+
+        const totalSeats = Math.max(1, Number(data.totalSeats || 12));
+        const bookedSeats = Math.max(0, Math.min(totalSeats, Number(data.bookedSeats || 0)));
+        const rawStatus = data.vehicleStatus;
+        const vehicleStatus: ShuttleService['vehicleStatus'] =
+          rawStatus === 'Complet' || rawStatus === 'Dernières places' || rawStatus === 'Confirmé'
+            ? rawStatus
+            : totalSeats - bookedSeats <= 0
+            ? 'Complet'
+            : totalSeats - bookedSeats <= 3
+            ? 'Dernières places'
+            : 'Confirmé';
+
+        return {
+          id: data.id || d.id,
+          type: typeof data.type === 'string' ? data.type : 'Minibus 15 places',
+          model: typeof data.model === 'string' ? data.model : 'Navette Gabon',
+          departurePoint: typeof data.departurePoint === 'string' ? data.departurePoint : '',
+          destination: typeof data.destination === 'string' ? data.destination : '',
+          departureHub: typeof data.departureHub === 'string' ? data.departureHub : undefined,
+          destinationHub: typeof data.destinationHub === 'string' ? data.destinationHub : undefined,
+          pickupStops: Array.isArray(data.pickupStops)
+            ? data.pickupStops.filter((s): s is string => typeof s === 'string')
+            : undefined,
+          pickupStopsDetail: stopsDetail,
+          routeCoords,
+          departureCoords: isValidCoords(data.departureCoords) ? data.departureCoords : undefined,
+          destinationCoords: isValidCoords(data.destinationCoords) ? data.destinationCoords : undefined,
+          departureTime: typeof data.departureTime === 'string' ? data.departureTime : '07h00',
+          returnTime: typeof data.returnTime === 'string' ? data.returnTime : '17h00',
+          departureDateIso: typeof data.departureDateIso === 'string' ? data.departureDateIso : undefined,
+          price: Math.max(500, Number(data.price || 5000)),
+          totalSeats,
+          bookedSeats,
+          driverName: typeof data.driverName === 'string' ? data.driverName : 'Chauffeur Partenaire',
+          driverPhone: typeof data.driverPhone === 'string' ? data.driverPhone : '',
+          vehicleStatus,
+          partnerOwnerId:
+            typeof data.partnerOwnerId === 'string'
+              ? data.partnerOwnerId
+              : typeof data.ownerUserId === 'string'
+              ? data.ownerUserId
+              : undefined,
+          partnerName: typeof data.partnerName === 'string' ? data.partnerName : undefined,
+          isProvincialRoute: Boolean(data.isProvincialRoute),
+          gpsTrackingEnabled: Boolean(data.gpsTrackingEnabled),
+        };
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function upsertShuttleLiveLocationInFirestore(
+  uid: string,
+  loc: Omit<ShuttleLiveLocation, 'driverUserId' | 'updatedAtMs'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeShuttleId = sanitizeId(loc.shuttleId);
+  const path = `shuttle_live_locations/${safeShuttleId}`;
+  const ref = doc(db, 'shuttle_live_locations', safeShuttleId);
+  const clamped = clampLiveLocationTelemetry({
+    lat: loc.lat,
+    lng: loc.lng,
+    speedKmh: loc.speedKmh,
+    headingDeg: loc.headingDeg,
+  });
+  if (!clamped) return;
+  const safeStatus = VALID_SHUTTLE_LIVE_STATUSES.includes(loc.status) ? loc.status : 'EN_ROUTE';
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        driverName: sanitizeStr(loc.driverName, 80, 'Chauffeur MANGOREMA'),
+        routeLabel: sanitizeStr(loc.routeLabel, 100, ''),
+        lat: clamped.lat,
+        lng: clamped.lng,
+        ...(typeof clamped.speedKmh === 'number' ? { speedKmh: clamped.speedKmh } : {}),
+        ...(typeof clamped.headingDeg === 'number' ? { headingDeg: clamped.headingDeg } : {}),
+        status: safeStatus,
+        ...(typeof loc.departureTimestampMs === 'number'
+          ? { departureTimestampMs: Math.round(loc.departureTimestampMs) }
+          : {}),
+        updatedAtLabel: sanitizeStr(loc.updatedAtLabel, 40, 'En direct'),
+        updatedAtMs: Date.now(),
+        visibility: 'PUBLIC',
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    await setDoc(ref, {
+      shuttleId: safeShuttleId,
+      ownerUserId: safeUid,
+      driverUserId: safeUid,
+      driverName: sanitizeStr(loc.driverName, 80, 'Chauffeur MANGOREMA'),
+      routeLabel: sanitizeStr(loc.routeLabel, 100, ''),
+      lat: clamped.lat,
+      lng: clamped.lng,
+      ...(typeof clamped.speedKmh === 'number' ? { speedKmh: clamped.speedKmh } : {}),
+      ...(typeof clamped.headingDeg === 'number' ? { headingDeg: clamped.headingDeg } : {}),
+      status: safeStatus,
+      ...(typeof loc.departureTimestampMs === 'number'
+        ? { departureTimestampMs: Math.round(loc.departureTimestampMs) }
+        : {}),
+      updatedAtLabel: sanitizeStr(loc.updatedAtLabel, 40, 'En direct'),
+      updatedAtMs: Date.now(),
+      visibility: 'PUBLIC',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function stopShuttleLiveLocationInFirestore(shuttleId: string): Promise<void> {
+  const safeShuttleId = sanitizeId(shuttleId);
+  const path = `shuttle_live_locations/${safeShuttleId}`;
+  try {
+    await deleteDoc(doc(db, 'shuttle_live_locations', safeShuttleId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeShuttleLiveLocations(
+  onData: (locations: ShuttleLiveLocation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'shuttle_live_locations';
+  const q = query(
+    collection(db, 'shuttle_live_locations'),
+    where('visibility', '==', 'PUBLIC'),
+    limit(50)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ShuttleLiveLocation[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const lat = Number(data.lat);
+          const lng = Number(data.lng);
+          if (!isValidCoords([lat, lng])) return null;
+          return {
+            shuttleId: data.shuttleId || d.id,
+            driverUserId: data.driverUserId || data.ownerUserId || '',
+            driverName: typeof data.driverName === 'string' ? data.driverName : 'Chauffeur',
+            routeLabel: typeof data.routeLabel === 'string' ? data.routeLabel : undefined,
+            lat,
+            lng,
+            speedKmh: typeof data.speedKmh === 'number' ? data.speedKmh : undefined,
+            headingDeg: typeof data.headingDeg === 'number' ? data.headingDeg : undefined,
+            status: VALID_SHUTTLE_LIVE_STATUSES.includes(data.status) ? data.status : 'EN_ROUTE',
+            departureTimestampMs:
+              typeof data.departureTimestampMs === 'number' ? data.departureTimestampMs : undefined,
+            updatedAtLabel: typeof data.updatedAtLabel === 'string' ? data.updatedAtLabel : 'En direct',
+            updatedAtMs: typeof data.updatedAtMs === 'number' ? data.updatedAtMs : Date.now(),
+          } as ShuttleLiveLocation;
+        })
+        .filter((item): item is ShuttleLiveLocation => item !== null);
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function markBookingUsedInFirestore(uid: string, bookingId: string): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeBookingId = sanitizeId(bookingId);
+  const path = `users/${safeUid}/bookings/${safeBookingId}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid, 'bookings', safeBookingId), {
+      status: 'USED',
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+const VALID_CHECKIN_METHODS: BoardingCheckinMethod[] = ['QR_CAMERA', 'MANUAL_REF', 'OFFLINE_SYNC'];
+
+export async function saveBoardingCheckinToFirestore(
+  uid: string,
+  checkin: {
+    refNumber: string;
+    targetOwnerId?: string;
+    shuttleId?: string;
+    eventTitle: string;
+    passengerLabel: string;
+    validatedByName: string;
+    method: BoardingCheckinMethod;
+    validatedAtLabel: string;
+  }
+): Promise<BoardingCheckinRecord> {
+  const safeUid = sanitizeId(uid);
+  const safeRef = sanitizeStr(checkin.refNumber, 64, `CHK-${Date.now()}`);
+  const safeId = normalizeCheckinDocId(safeRef);
+  const path = `boarding_checkins/${safeId}`;
+  const ref = doc(db, 'boarding_checkins', safeId);
+  const safeMethod: BoardingCheckinMethod = VALID_CHECKIN_METHODS.includes(checkin.method)
+    ? checkin.method
+    : 'MANUAL_REF';
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    refNumber: safeRef,
+    ...(checkin.targetOwnerId ? { targetOwnerId: sanitizeId(checkin.targetOwnerId) } : {}),
+    ...(checkin.shuttleId ? { shuttleId: sanitizeId(checkin.shuttleId) } : {}),
+    eventTitle: sanitizeStr(checkin.eventTitle, 160, 'Embarquement MANGOREMA'),
+    passengerLabel: sanitizeStr(checkin.passengerLabel, 80, 'Voyageur'),
+    validatedByUid: safeUid,
+    validatedByName: sanitizeStr(checkin.validatedByName, 80, 'Guide / Transporteur'),
+    method: safeMethod,
+    validatedAtLabel: sanitizeStr(checkin.validatedAtLabel, 64, 'À l’instant'),
+    visibility: 'PUBLIC',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        ...(checkin.shuttleId ? { shuttleId: sanitizeId(checkin.shuttleId) } : {}),
+        eventTitle: payload.eventTitle,
+        passengerLabel: payload.passengerLabel,
+        validatedByName: payload.validatedByName,
+        method: safeMethod,
+        validatedAtLabel: payload.validatedAtLabel,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+
+  return {
+    id: safeId,
+    refNumber: safeRef,
+    targetOwnerId: checkin.targetOwnerId,
+    shuttleId: checkin.shuttleId,
+    eventTitle: String(payload.eventTitle),
+    passengerLabel: String(payload.passengerLabel),
+    validatedByUid: safeUid,
+    validatedByName: String(payload.validatedByName),
+    method: safeMethod,
+    validatedAtLabel: String(payload.validatedAtLabel),
+    createdAtMs: Date.now(),
+  };
+}
+
+export function subscribeBoardingCheckins(
+  onData: (checkins: BoardingCheckinRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'boarding_checkins';
+  const q = query(
+    collection(db, 'boarding_checkins'),
+    where('visibility', '==', 'PUBLIC'),
+    limit(100)
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: BoardingCheckinRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          refNumber: typeof data.refNumber === 'string' ? data.refNumber : d.id,
+          targetOwnerId: typeof data.targetOwnerId === 'string' ? data.targetOwnerId : undefined,
+          shuttleId: typeof data.shuttleId === 'string' ? data.shuttleId : undefined,
+          eventTitle: typeof data.eventTitle === 'string' ? data.eventTitle : 'Embarquement MANGOREMA',
+          passengerLabel: typeof data.passengerLabel === 'string' ? data.passengerLabel : 'Voyageur',
+          validatedByUid: typeof data.validatedByUid === 'string' ? data.validatedByUid : '',
+          validatedByName: typeof data.validatedByName === 'string' ? data.validatedByName : 'Équipe Pro',
+          method: VALID_CHECKIN_METHODS.includes(data.method) ? data.method : 'MANUAL_REF',
+          validatedAtLabel: typeof data.validatedAtLabel === 'string' ? data.validatedAtLabel : 'Validé',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : undefined,
+        };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// RENTAL CONDITION INSPECTIONS & DEPOSIT TRACKING (/rental_inspections)
+// =========================================================================
+const VALID_DEPOSIT_STATUSES: RentalDepositStatus[] = ['HELD', 'RELEASED', 'PARTIAL_RETAINED'];
+
+export async function uploadRentalInspectionPhoto(
+  uid: string,
+  inspectionId: string,
+  stage: 'pickup' | 'return',
+  photoBlob: Blob,
+  onProgress?: (percent: number) => void
+): Promise<{ downloadUrl: string; storagePath: string }> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(inspectionId);
+  const safeStage = stage === 'return' ? 'return' : 'pickup';
+  const path = `rental-inspections/${safeUid}/${safeId}-${safeStage}-${Date.now()}.jpg`;
+  return uploadBlobToStoragePath(
+    path,
+    photoBlob,
+    { uid: safeUid, inspectionId: safeId, stage: safeStage },
+    onProgress
+  );
+}
+
+export async function upsertRentalInspectionInFirestore(
+  inspection: Omit<RentalConditionInspection, 'createdAtMs' | 'updatedAtMs'>
+): Promise<void> {
+  const safeId = sanitizeId(inspection.id);
+  const path = `rental_inspections/${safeId}`;
+  const docRef = doc(db, 'rental_inspections', safeId);
+  const depositStatus: RentalDepositStatus = VALID_DEPOSIT_STATUSES.includes(inspection.depositStatus)
+    ? inspection.depositStatus
+    : 'HELD';
+  const depositAmount = Math.max(0, Math.round(Number(inspection.depositAmount || 0)));
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    orderId: sanitizeId(inspection.orderId),
+    refNumber: sanitizeStr(inspection.refNumber, 64, safeId),
+    itemRefId: sanitizeId(inspection.itemRefId),
+    itemTitle: sanitizeStr(inspection.itemTitle, 140, 'Matériel Outdoor'),
+    ownerUserId: sanitizeId(inspection.ownerUserId || 'mangorema_official'),
+    renterUserId: sanitizeId(inspection.renterUserId),
+    depositAmount,
+    depositStatus,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof inspection.retainedAmount === 'number' && inspection.retainedAmount >= 0) {
+    payload.retainedAmount = Math.min(depositAmount, Math.round(inspection.retainedAmount));
+  }
+  const safePickupUrl = sanitizeStoredMediaUrl(inspection.pickupPhotoUrl);
+  if (safePickupUrl) payload.pickupPhotoUrl = safePickupUrl.slice(0, 1000);
+  if (inspection.pickupStoragePath) payload.pickupStoragePath = sanitizeStr(inspection.pickupStoragePath, 300);
+  if (inspection.pickupNotes) payload.pickupNotes = sanitizeStr(inspection.pickupNotes, 400);
+  if (inspection.pickupAtLabel) payload.pickupAtLabel = sanitizeStr(inspection.pickupAtLabel, 64);
+
+  const safeReturnUrl = sanitizeStoredMediaUrl(inspection.returnPhotoUrl);
+  if (safeReturnUrl) payload.returnPhotoUrl = safeReturnUrl.slice(0, 1000);
+  if (inspection.returnStoragePath) payload.returnStoragePath = sanitizeStr(inspection.returnStoragePath, 300);
+  if (inspection.returnNotes) payload.returnNotes = sanitizeStr(inspection.returnNotes, 400);
+  if (inspection.returnAtLabel) payload.returnAtLabel = sanitizeStr(inspection.returnAtLabel, 64);
+
+  if (inspection.resolutionNote) payload.resolutionNote = sanitizeStr(inspection.resolutionNote, 400);
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, payload);
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+function mapRentalInspectionDoc(d: QueryDocumentSnapshot<DocumentData>): RentalConditionInspection {
+  const data = d.data();
+  const createdVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedVal = data.updatedAt as { toMillis?: () => number } | undefined;
+  return {
+    id: data.id || d.id,
+    orderId: typeof data.orderId === 'string' ? data.orderId : '',
+    refNumber: typeof data.refNumber === 'string' ? data.refNumber : '',
+    itemRefId: typeof data.itemRefId === 'string' ? data.itemRefId : '',
+    itemTitle: typeof data.itemTitle === 'string' ? data.itemTitle : 'Équipement Outdoor',
+    ownerUserId: typeof data.ownerUserId === 'string' ? data.ownerUserId : 'mangorema_official',
+    renterUserId: typeof data.renterUserId === 'string' ? data.renterUserId : '',
+    depositAmount: Math.max(0, Math.round(Number(data.depositAmount || 0))),
+    depositStatus: VALID_DEPOSIT_STATUSES.includes(data.depositStatus) ? data.depositStatus : 'HELD',
+    retainedAmount:
+      typeof data.retainedAmount === 'number' ? Math.max(0, Math.round(data.retainedAmount)) : undefined,
+    pickupPhotoUrl: sanitizeStoredMediaUrl(
+      typeof data.pickupPhotoUrl === 'string' ? data.pickupPhotoUrl : undefined
+    ),
+    pickupStoragePath: typeof data.pickupStoragePath === 'string' ? data.pickupStoragePath : undefined,
+    pickupNotes: typeof data.pickupNotes === 'string' ? data.pickupNotes : undefined,
+    pickupAtLabel: typeof data.pickupAtLabel === 'string' ? data.pickupAtLabel : undefined,
+    returnPhotoUrl: sanitizeStoredMediaUrl(
+      typeof data.returnPhotoUrl === 'string' ? data.returnPhotoUrl : undefined
+    ),
+    returnStoragePath: typeof data.returnStoragePath === 'string' ? data.returnStoragePath : undefined,
+    returnNotes: typeof data.returnNotes === 'string' ? data.returnNotes : undefined,
+    returnAtLabel: typeof data.returnAtLabel === 'string' ? data.returnAtLabel : undefined,
+    resolutionNote: typeof data.resolutionNote === 'string' ? data.resolutionNote : undefined,
+    createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
+    updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : undefined,
+  };
+}
+
+export function subscribeRenterRentalInspections(
+  uid: string,
+  onData: (inspections: RentalConditionInspection[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = 'rental_inspections';
+  const q = query(
+    collection(db, 'rental_inspections'),
+    where('renterUserId', '==', safeUid),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map(mapRentalInspectionDoc);
+      list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeOwnerRentalInspections(
+  uid: string,
+  onData: (inspections: RentalConditionInspection[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = 'rental_inspections';
+  const q = query(
+    collection(db, 'rental_inspections'),
+    where('ownerUserId', '==', safeUid),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map(mapRentalInspectionDoc);
+      list.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// TRAIL SAFETY CHECK-IN SESSIONS (/users/{uid}/safety_checkins)
+// =========================================================================
+const VALID_SAFETY_CHECKIN_STATUSES: SafetyCheckinStatus[] = [
+  'ACTIVE',
+  'CHECKED_IN',
+  'OVERDUE_ALERTED',
+  'CANCELLED',
+];
+
+export async function upsertSafetyCheckinInFirestore(
+  uid: string,
+  session: Omit<SafetyCheckinSession, 'userId' | 'createdAtMs' | 'updatedAtMs'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeId = sanitizeId(session.id);
+  const path = `users/${safeUid}/safety_checkins/${safeId}`;
+  const docRef = doc(db, 'users', safeUid, 'safety_checkins', safeId);
+
+  const safeStatus: SafetyCheckinStatus = VALID_SAFETY_CHECKIN_STATUSES.includes(session.status)
+    ? session.status
+    : 'ACTIVE';
+
+  const payload: Record<string, unknown> = {
+    id: safeId,
+    userId: safeUid,
+    trailName: sanitizeStr(session.trailName, 140, 'Sortie Nature'),
+    parkName: sanitizeStr(session.parkName, 120, 'Parc National du Gabon'),
+    deadlineAtMs: Math.round(Number(session.deadlineAtMs) || Date.now() + 3600000),
+    deadlineLabel: sanitizeStr(session.deadlineLabel, 64, 'Dans 1h'),
+    status: safeStatus,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof session.lastLat === 'number' && typeof session.lastLng === 'number' && isValidCoords([session.lastLat, session.lastLng])) {
+    payload.lastLat = Number(session.lastLat.toFixed(6));
+    payload.lastLng = Number(session.lastLng.toFixed(6));
+  }
+  if (session.notes) {
+    payload.notes = sanitizeStr(session.notes, 300);
+  }
+  if (typeof session.notifiedContactCount === 'number') {
+    payload.notifiedContactCount = Math.max(0, Math.floor(session.notifiedContactCount));
+  }
+  if (session.alertedAtLabel) {
+    payload.alertedAtLabel = sanitizeStr(session.alertedAtLabel, 64);
+  }
+
+  try {
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      await updateDoc(docRef, payload);
+    } else {
+      await setDoc(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeUserSafetyCheckins(
+  uid: string,
+  onData: (sessions: SafetyCheckinSession[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = `users/${safeUid}/safety_checkins`;
+  const q = query(
+    collection(db, 'users', safeUid, 'safety_checkins'),
+    where('userId', '==', safeUid),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: SafetyCheckinSession[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const updatedVal = data.updatedAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          userId: typeof data.userId === 'string' ? data.userId : safeUid,
+          trailName: typeof data.trailName === 'string' ? data.trailName : 'Sortie Nature',
+          parkName: typeof data.parkName === 'string' ? data.parkName : 'Gabon',
+          deadlineAtMs: Number(data.deadlineAtMs || Date.now()),
+          deadlineLabel: typeof data.deadlineLabel === 'string' ? data.deadlineLabel : '',
+          status: VALID_SAFETY_CHECKIN_STATUSES.includes(data.status) ? data.status : 'ACTIVE',
+          lastLat: typeof data.lastLat === 'number' ? data.lastLat : undefined,
+          lastLng: typeof data.lastLng === 'number' ? data.lastLng : undefined,
+          notes: typeof data.notes === 'string' ? data.notes : undefined,
+          notifiedContactCount:
+            typeof data.notifiedContactCount === 'number' ? data.notifiedContactCount : undefined,
+          alertedAtLabel: typeof data.alertedAtLabel === 'string' ? data.alertedAtLabel : undefined,
+          createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
+          updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : undefined,
+        };
+      });
+      list.sort((a, b) => (b.updatedAtMs || b.deadlineAtMs) - (a.updatedAtMs || a.deadlineAtMs));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// EXPLORER REFERRAL CLAIMS (/referral_claims)
+// =========================================================================
+const VALID_REFERRAL_STATUSES: ReferralClaimStatus[] = ['PENDING_FIRST_OUTING', 'REWARDED'];
+
+export async function createReferralClaimInFirestore(params: {
+  inviteeUid: string;
+  inviteeName: string;
+  sponsorUid: string;
+  sponsorName: string;
+  sponsorCode: string;
+  hasConfirmedOutingAlready: boolean;
+}): Promise<ReferralClaimRecord> {
+  const safeInviteeUid = sanitizeId(params.inviteeUid);
+  const safeSponsorUid = sanitizeId(params.sponsorUid);
+  if (safeInviteeUid === safeSponsorUid) {
+    throw new Error('Vous ne pouvez pas utiliser votre propre code de parrainage.');
+  }
+  const path = `referral_claims/${safeInviteeUid}`;
+  const docRef = doc(db, 'referral_claims', safeInviteeUid);
+  const existing = await getDoc(docRef);
+  if (existing.exists()) {
+    throw new Error('Un parrainage a déjà été enregistré pour votre compte.');
+  }
+
+  const nowLabel = new Date().toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const status: ReferralClaimStatus = params.hasConfirmedOutingAlready
+    ? 'REWARDED'
+    : 'PENDING_FIRST_OUTING';
+
+  const payload: Record<string, unknown> = {
+    id: safeInviteeUid,
+    inviteeUid: safeInviteeUid,
+    inviteeName: sanitizeStr(params.inviteeName, 80, 'Explorateur'),
+    sponsorUid: safeSponsorUid,
+    sponsorName: sanitizeStr(params.sponsorName, 80, 'Parrain MANGOREMA'),
+    sponsorCode: sanitizeStr(params.sponsorCode, 32).toUpperCase(),
+    rewardPoints: REFERRAL_INVITEE_BONUS,
+    status,
+    createdAtLabel: nowLabel,
+    ...(status === 'REWARDED' ? { rewardedAtLabel: nowLabel } : {}),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(docRef, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+
+  return {
+    id: safeInviteeUid,
+    inviteeUid: safeInviteeUid,
+    inviteeName: String(payload.inviteeName),
+    sponsorUid: safeSponsorUid,
+    sponsorName: String(payload.sponsorName),
+    sponsorCode: String(payload.sponsorCode),
+    rewardPoints: REFERRAL_INVITEE_BONUS,
+    status,
+    createdAtLabel: nowLabel,
+    ...(status === 'REWARDED' ? { rewardedAtLabel: nowLabel } : {}),
+    createdAtMs: Date.now(),
+    updatedAtMs: Date.now(),
+  };
+}
+
+export async function markReferralClaimRewardedInFirestore(claimId: string): Promise<void> {
+  const safeId = sanitizeId(claimId);
+  const path = `referral_claims/${safeId}`;
+  const nowLabel = new Date().toLocaleDateString('fr-FR', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  try {
+    await updateDoc(doc(db, 'referral_claims', safeId), {
+      status: 'REWARDED',
+      rewardedAtLabel: nowLabel,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+function mapReferralClaimData(id: string, data: DocumentData): ReferralClaimRecord {
+  const createdVal = data.createdAt as { toMillis?: () => number } | undefined;
+  const updatedVal = data.updatedAt as { toMillis?: () => number } | undefined;
+  return {
+    id: data.id || id,
+    inviteeUid: typeof data.inviteeUid === 'string' ? data.inviteeUid : id,
+    inviteeName: typeof data.inviteeName === 'string' ? data.inviteeName : 'Explorateur',
+    sponsorUid: typeof data.sponsorUid === 'string' ? data.sponsorUid : '',
+    sponsorName: typeof data.sponsorName === 'string' ? data.sponsorName : 'Parrain',
+    sponsorCode: typeof data.sponsorCode === 'string' ? data.sponsorCode : '',
+    rewardPoints: Math.max(0, Math.round(Number(data.rewardPoints || REFERRAL_INVITEE_BONUS))),
+    status: VALID_REFERRAL_STATUSES.includes(data.status) ? data.status : 'PENDING_FIRST_OUTING',
+    createdAtLabel: typeof data.createdAtLabel === 'string' ? data.createdAtLabel : '',
+    rewardedAtLabel: typeof data.rewardedAtLabel === 'string' ? data.rewardedAtLabel : undefined,
+    createdAtMs: typeof createdVal?.toMillis === 'function' ? createdVal.toMillis() : undefined,
+    updatedAtMs: typeof updatedVal?.toMillis === 'function' ? updatedVal.toMillis() : undefined,
+  };
+}
+
+export function subscribeMyReferralClaim(
+  uid: string,
+  onData: (claim: ReferralClaimRecord | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = `referral_claims/${safeUid}`;
+  return onSnapshot(
+    doc(db, 'referral_claims', safeUid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapReferralClaimData(snap.id, snap.data()));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export function subscribeSponsorReferralClaims(
+  uid: string,
+  onData: (claims: ReferralClaimRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeUid = sanitizeId(uid);
+  const path = 'referral_claims';
+  const q = query(
+    collection(db, 'referral_claims'),
+    where('sponsorUid', '==', safeUid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapReferralClaimData(d.id, d.data()));
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+
+
 
 

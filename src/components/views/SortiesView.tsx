@@ -19,9 +19,11 @@ import {
   Navigation,
   SlidersHorizontal,
   ChevronDown,
+  Radio,
 } from 'lucide-react';
 import { CategoryIcon } from '../CategoryIcon';
 import { getEcoChallengeByEventId } from '../../data/ecoChallenges';
+import { formatActivityPointsLabel, getEventActivityPoints } from '../../data/activityPoints';
 import { ACTIVITY_COLLECTIONS, enrichEvent } from '../../data/marketplaceData';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -60,6 +62,15 @@ interface SortiesViewProps {
   onDismissAd?: (adId: string) => void;
   onUpgradeAdFree?: () => void;
   onNavigateTab?: (tab: TabType) => void;
+  isAdmin?: boolean;
+  liveTrackingCount?: number;
+  liveSosCount?: number;
+  onOpenSuperadminLiveTracking?: () => void;
+  activeLiveActivityId?: string | null;
+  onStartLiveShare?: (event: ExpeditionEvent) => void;
+  onStopLiveShare?: () => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
 }
 
 const BUDGET_OPTIONS: Array<{ id: string; max: number }> = [
@@ -92,6 +103,15 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
   onDismissAd,
   onUpgradeAdFree,
   onNavigateTab,
+  isAdmin = false,
+  liveTrackingCount = 0,
+  liveSosCount = 0,
+  onOpenSuperadminLiveTracking,
+  activeLiveActivityId = null,
+  onStartLiveShare,
+  onStopLiveShare,
+  userEcoPoints = 0,
+  onRedeemAdFreePass,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
   const disciplines: Array<{ id: 'ALL' | ActivityDiscipline; label: string }> = [
@@ -196,7 +216,25 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {isAdmin && onOpenSuperadminLiveTracking && (
+            <button
+              type="button"
+              onClick={onOpenSuperadminLiveTracking}
+              className={`min-h-[40px] sm:min-h-[44px] px-3 py-1.5 sm:py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap border ${
+                liveSosCount > 0
+                  ? 'bg-rose-600 text-white border-rose-400 animate-pulse'
+                  : 'glass-card border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {liveSosCount > 0
+                  ? `${tr('SOS Live', 'SOS Live', 'طوارئ مباشر')} (${liveSosCount})`
+                  : `${tr('Suivi GPS', 'Live GPS', 'تتبع GPS')} (${liveTrackingCount})`}
+              </span>
+            </button>
+          )}
           {onNavigateShuttles && (
             <button
               type="button"
@@ -593,6 +631,9 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                         <span className="truncate">{evt.organizer}</span>
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                          {formatActivityPointsLabel(getEventActivityPoints(evt), lang)}
+                        </span>
                         {evt.rating && (
                           <span className="flex items-center gap-0.5 text-xs font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
                             <Star className="w-3.5 h-3.5 text-amber-500 fill-current" />
@@ -680,6 +721,38 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
                       </button>
                     </div>
 
+                    {onStartLiveShare && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeLiveActivityId === evt.id) {
+                            onStopLiveShare?.();
+                          } else {
+                            onStartLiveShare(evt);
+                          }
+                        }}
+                        className={`w-full min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition active:scale-95 ${
+                          activeLiveActivityId === evt.id
+                            ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                            : 'bg-stone-50 dark:bg-slate-950/70 border-stone-200 dark:border-white/10 hover:border-emerald-500/45 text-emerald-700 dark:text-emerald-300'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Radio className={`w-3.5 h-3.5 shrink-0 ${activeLiveActivityId === evt.id ? 'animate-pulse' : ''}`} />
+                          <span className="truncate">
+                            {activeLiveActivityId === evt.id
+                              ? tr('GPS Live actif · Arrêter le partage', 'Live GPS active · Stop sharing', 'مشاركة GPS مباشرة نشطة · إيقاف')
+                              : tr('Partager GPS en direct (supervision)', 'Share live GPS (supervision)', 'مشاركة GPS مباشر (إشراف)')}
+                          </span>
+                        </span>
+                        {activeLiveActivityId === evt.id && (
+                          <span className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono shrink-0">
+                            LIVE
+                          </span>
+                        )}
+                      </button>
+                    )}
+
                     {(() => {
                       const rawChallenge = getEcoChallengeByEventId(evt.id);
                       if (!rawChallenge || !onOpenEcoChallenge) return null;
@@ -730,10 +803,12 @@ export const SortiesView: React.FC<SortiesViewProps> = ({
       <SponsoredAdCard
         placement="sorties"
         isFreeTier={isFreeTier}
-        isDismissed={dismissedAdIds.includes('ad-sorties-komo')}
+        dismissedAdIds={dismissedAdIds}
         onDismiss={onDismissAd}
         onNavigateTab={onNavigateTab}
         onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints}
+        onRedeemAdFreePass={onRedeemAdFreePass}
       />
     </div>
   );

@@ -50,7 +50,7 @@ const EVENT_TRANSLATIONS: Record<
   'evt-1': {
     en: {
       title: 'Mondah Bivouac & Canopy',
-      date: 'Sat, Nov 14, 2026',
+      date: 'Sat, Dec 12, 2026',
       location: 'Cap Estérias, Estuaire',
       parkName: 'Mondah National Park',
       organizer: 'Libreville Ecotourism Club',
@@ -74,7 +74,7 @@ const EVENT_TRANSLATIONS: Record<
     },
     ar: {
       title: 'تخييم وظلة غابة موندا',
-      date: 'السبت 14 نوفمبر 2026',
+      date: 'السبت 12 ديسمبر 2026',
       location: 'كاب إستيرياس، إستوير',
       parkName: 'محمية موندا الوطنية',
       organizer: 'نادي السياحة البيئية ليبرفيل',
@@ -100,7 +100,7 @@ const EVENT_TRANSLATIONS: Record<
   'evt-2': {
     en: {
       title: 'Djidji Waterfalls Expedition',
-      date: 'Fri, Nov 20, 2026',
+      date: 'Fri, Dec 18, 2026',
       location: 'Makokou, Ogooué-Ivindo',
       parkName: 'Ivindo National Park (UNESCO)',
       organizer: 'Equator Adventures Team & Steph',
@@ -124,7 +124,7 @@ const EVENT_TRANSLATIONS: Record<
     },
     ar: {
       title: 'رحلة استكشافية إلى شلالات دجيدجي',
-      date: 'الجمعة 20 نوفمبر 2026',
+      date: 'الجمعة 18 ديسمبر 2026',
       location: 'ماكوكو، أوغوي-إيفيندو',
       parkName: 'محمية إيفيندو الوطنية (اليونسكو)',
       organizer: 'فريق مغامرات خط الاستواء وستيف',
@@ -150,7 +150,7 @@ const EVENT_TRANSLATIONS: Record<
   'evt-3': {
     en: {
       title: 'Nyonié Coastal Safari & Bivouac',
-      date: 'Sat, Nov 28, 2026',
+      date: 'Sat, Dec 26, 2026',
       location: 'Nyonié, Pongara Nat. Park',
       parkName: 'Pongara National Park',
       organizer: 'United Guides of Komo-Océan',
@@ -173,7 +173,7 @@ const EVENT_TRANSLATIONS: Record<
     },
     ar: {
       title: 'سفاري ساحلي وتخييم نيونيي',
-      date: 'السبت 28 نوفمبر 2026',
+      date: 'السبت 26 ديسمبر 2026',
       location: 'نيونيي، محمية بونغارا الوطنية',
       parkName: 'محمية بونغارا الوطنية',
       organizer: 'مرشدو كومو-أوسيان المتحدون',
@@ -198,7 +198,7 @@ const EVENT_TRANSLATIONS: Record<
   'evt-4': {
     en: {
       title: 'Wonga Mangrove & Lagoon Restoration',
-      date: 'Sun, Nov 29, 2026',
+      date: 'Sun, Dec 27, 2026',
       location: 'Wonga-Wongué Reserve, Ogooué-Maritime',
       parkName: 'Wonga-Wongué Reserve',
       organizer: 'Ministry of Water & Forests x Rangers',
@@ -220,7 +220,7 @@ const EVENT_TRANSLATIONS: Record<
     },
     ar: {
       title: 'إعادة تأهيل المانغروف وبحيرة وونغا',
-      date: 'الأحد 29 نوفمبر 2026',
+      date: 'الأحد 27 ديسمبر 2026',
       location: 'محمية وونغا-وونغي، أوغوي البحرية',
       parkName: 'محمية وونغا-وونغي',
       organizer: 'وزارة المياه والغابات × حراس الطبيعة',
@@ -244,7 +244,7 @@ const EVENT_TRANSLATIONS: Record<
   'evt-5': {
     en: {
       title: 'Kinguélé & Crystal Ridges Trek',
-      date: 'Sat, Dec 05, 2026',
+      date: 'Sat, Jan 09, 2027',
       location: 'Kinguélé, Crystal Mountains',
       parkName: 'Crystal Mountains National Park',
       organizer: 'Gabonese Hikers Association',
@@ -266,7 +266,7 @@ const EVENT_TRANSLATIONS: Record<
     },
     ar: {
       title: 'مسير قمم كينغويلي وجبال الكريستال',
-      date: 'السبت 05 ديسمبر 2026',
+      date: 'السبت 09 يناير 2027',
       location: 'كينغويلي، جبال الكريستال',
       parkName: 'محمية جبال الكريستال الوطنية',
       organizer: 'جمعية المتنزهين الغابونيين',
@@ -695,6 +695,9 @@ const SHUTTLE_TRANSLATIONS: Record<
     type: string;
     departurePoint: string;
     destination: string;
+    departureHub?: string;
+    destinationHub?: string;
+    pickupStops?: string[];
     vehicleStatus: string;
   }>
 > = {
@@ -703,12 +706,18 @@ const SHUTTLE_TRANSLATIONS: Record<
       type: '15-Seat Minibus',
       departurePoint: 'Charbonnages Roundabout (opp. gas station)',
       destination: 'Mondah National Park (ANPN Post)',
+      departureHub: 'Libreville · Charbonnages',
+      destinationHub: 'Mondah / Cap Estérias',
+      pickupStops: ['Charbonnages', 'Okala', 'Angondjé', 'Mondah ANPN'],
       vehicleStatus: 'Last seats',
     },
     ar: {
       type: 'حافلة صغيرة 15 مقعدًا',
       departurePoint: 'دوار شاربوناج (مقابل المحطة)',
       destination: 'محمية موندا الوطنية (مركز ANPN)',
+      departureHub: 'ليبرفيل · شاربوناج',
+      destinationHub: 'موندا / كاب إستيرياس',
+      pickupStops: ['شاربوناج', 'أوكالا', 'أنغوندجي', 'موندا ANPN'],
       vehicleStatus: 'المقاعد الأخيرة',
     },
   },
@@ -717,12 +726,18 @@ const SHUTTLE_TRANSLATIONS: Record<
       type: '4x4 Off-Road',
       departurePoint: 'Okala Junction (bakery)',
       destination: 'Cap Estérias / Mondah Lighthouse',
+      departureHub: 'Akanda · Okala',
+      destinationHub: 'Mondah / Cap Estérias',
+      pickupStops: ['Okala Junction', 'La Sablière', 'Cap Estérias'],
       vehicleStatus: 'Confirmed',
     },
     ar: {
       type: 'دفع رباعي 4x4',
       departurePoint: 'مفترق أوكالا (المخبز)',
       destination: 'كاب إستيرياس / منارة موندا',
+      departureHub: 'أكاندا · أوكالا',
+      destinationHub: 'موندا / كاب إستيرياس',
+      pickupStops: ['مفترق أوكالا', 'لا سابليير', 'كاب إستيرياس'],
       vehicleStatus: 'مؤكد',
     },
   },
@@ -731,12 +746,18 @@ const SHUTTLE_TRANSLATIONS: Record<
       type: 'Fast Certified Pirogue',
       departurePoint: 'Libreville Port-Môle (South Pier)',
       destination: 'Pointe Denis / Pongara Park Wharf',
+      departureHub: 'Libreville · Port-Môle',
+      destinationHub: 'Pointe-Denis / Pongara',
+      pickupStops: ['Port-Môle South Pier', 'Pointe-Denis', 'Pongara ANPN'],
       vehicleStatus: 'Confirmed',
     },
     ar: {
       type: 'قارب سريع معتمد',
       departurePoint: 'ميناء Port-Môle ليبرفيل (الرصيف الجنوبي)',
       destination: 'بوانت دينيس / رصيف محمية بونغارا',
+      departureHub: 'ليبرفيل · Port-Môle',
+      destinationHub: 'بوانت دينيس / بونغارا',
+      pickupStops: ['ميناء Port-Môle', 'بوانت دينيس', 'بونغارا ANPN'],
       vehicleStatus: 'مؤكد',
     },
   },
@@ -745,13 +766,159 @@ const SHUTTLE_TRANSLATIONS: Record<
       type: 'Owendo Express Shuttle',
       departurePoint: 'Owendo Railway Station',
       destination: 'Kango / Komo Ecotourism Base',
+      departureHub: 'Owendo · Station',
+      destinationHub: 'Kango',
+      pickupStops: ['Owendo Station', 'PK12', 'Ntoum', 'Kango / Komo'],
       vehicleStatus: 'Last seats',
     },
     ar: {
       type: 'حافلة أويندو السريعة',
       departurePoint: 'محطة قطار أويندو',
       destination: 'قاعدة كانغو / كومو للسياحة البيئية',
+      departureHub: 'أويندو · المحطة',
+      destinationHub: 'كانغو',
+      pickupStops: ['محطة أويندو', 'PK12', 'نتوم', 'كانغو / كومو'],
       vehicleStatus: 'المقاعد الأخيرة',
+    },
+  },
+  'shut-5': {
+    en: {
+      type: '15-Seat Minibus',
+      departurePoint: 'PK8 Bus Terminal (Libreville)',
+      destination: 'Cocobeach / Muni-Mondah Bay Pier',
+      departureHub: 'Libreville · PK8',
+      destinationHub: 'Cocobeach',
+      pickupStops: ['PK8 Terminal', 'PK12 Junction', 'Ntoum', 'Kouamé', 'Cocobeach'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة صغيرة 15 مقعدًا',
+      departurePoint: 'محطة حافلات PK8 (ليبرفيل)',
+      destination: 'كوكوبيتش / رصيف خليج موندا-موني',
+      departureHub: 'ليبرفيل · PK8',
+      destinationHub: 'كوكوبيتش',
+      pickupStops: ['محطة PK8', 'مفترق PK12', 'نتوم', 'كوامي', 'كوكوبيتش'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-6': {
+    en: {
+      type: '4x4 Off-Road',
+      departurePoint: 'Léon Mba Junction / Airport (Libreville)',
+      destination: 'Cocobeach · Seafront & Corisco Pier',
+      departureHub: 'Libreville · Léon Mba',
+      destinationHub: 'Cocobeach',
+      pickupStops: ['Léon Mba Junction', 'Charbonnages', 'Ntoum', 'Cocobeach'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'دفع رباعي 4x4',
+      departurePoint: 'مفترق ليون مبا / المطار (ليبرفيل)',
+      destination: 'كوكوبيتش · الواجهة البحرية ورصيف كوريسكو',
+      departureHub: 'ليبرفيل · ليون مبا',
+      destinationHub: 'كوكوبيتش',
+      pickupStops: ['مفترق ليون مبا', 'شاربوناج', 'نتوم', 'كوكوبيتش'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-7': {
+    en: {
+      type: '15-Seat Minibus',
+      departurePoint: 'Ntoum Town Center Junction (Petro Station)',
+      destination: 'Cocobeach / Komo-Ocean Beaches',
+      departureHub: 'Ntoum · Center',
+      destinationHub: 'Cocobeach',
+      pickupStops: ['Ntoum Center', 'Kouamé', 'Cocobeach'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة صغيرة 15 مقعدًا',
+      departurePoint: 'وسط نتوم (محطة بترو)',
+      destination: 'كوكوبيتش / شواطئ كومو-أوسيان',
+      departureHub: 'نتوم · المركز',
+      destinationHub: 'كوكوبيتش',
+      pickupStops: ['مركز نتوم', 'كوامي', 'كوكوبيتش'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-8': {
+    en: {
+      type: '15-Seat Minibus',
+      departurePoint: 'PK8 Bus Terminal (Libreville)',
+      destination: 'Kango Center / Komo River Bridge',
+      departureHub: 'Libreville · PK8',
+      destinationHub: 'Kango',
+      pickupStops: ['PK8 Terminal', 'PK12', 'Ntoum', 'Kango Fork', 'Kango'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة صغيرة 15 مقعدًا',
+      departurePoint: 'محطة حافلات PK8 (ليبرفيل)',
+      destination: 'وسط كانغو / جسر نهر كومو',
+      departureHub: 'ليبرفيل · PK8',
+      destinationHub: 'كانغو',
+      pickupStops: ['محطة PK8', 'PK12', 'نتوم', 'مفرق كانغو', 'كانغو'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-9': {
+    en: {
+      type: '4x4 Off-Road',
+      departurePoint: 'Kango (Komo Pier & Market Square)',
+      destination: 'Kinguélé Falls / Monts de Cristal',
+      departureHub: 'Kango · Center',
+      destinationHub: 'Monts de Cristal / Kinguélé',
+      pickupStops: ['Kango Market', 'Andock Foula', 'Kinguélé'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'دفع رباعي 4x4',
+      departurePoint: 'كانغو (الرصيف وساحة السوق)',
+      destination: 'شلالات كينغويلي / جبال الكريستال',
+      departureHub: 'كانغو · المركز',
+      destinationHub: 'جبال الكريستال / كينغويلي',
+      pickupStops: ['سوق كانغو', 'أندوك فولا', 'كينغويلي'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-10': {
+    en: {
+      type: 'Fast Certified Pirogue',
+      departurePoint: 'Owendo Port (Michel Marine Pier)',
+      destination: 'Nyonié / Wonga-Wongué Coastal Reserve',
+      departureHub: 'Owendo · Port',
+      destinationHub: 'Nyonié',
+      pickupStops: ['Owendo Port', 'South Pointe-Denis', 'Nyonié'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'قارب سريع معتمد',
+      departurePoint: 'ميناء أويندو (رصيف ميشيل مارين)',
+      destination: 'نيونييه / محمية وونغا وونغي الساحلية',
+      departureHub: 'أويندو · الميناء',
+      destinationHub: 'نيونييه',
+      pickupStops: ['ميناء أويندو', 'جنوب بوانت دينيس', 'نيونييه'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'shut-11': {
+    en: {
+      type: '4x4 Off-Road',
+      departurePoint: 'Owendo Railway Station (North Lot)',
+      destination: 'Lopé National Park (Mikongo Gate)',
+      departureHub: 'Owendo · Station',
+      destinationHub: 'Lopé',
+      pickupStops: ['Owendo Station', 'Ntoum', 'Kango', 'Ndjolé', 'Lopé'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'دفع رباعي 4x4',
+      departurePoint: 'محطة قطار أويندو (الموقف الشمالي)',
+      destination: 'محمية لوبي الوطنية (مدخل ميكونغو)',
+      departureHub: 'أويندو · المحطة',
+      destinationHub: 'لوبي',
+      pickupStops: ['محطة أويندو', 'نتوم', 'كانغو', 'ندجولي', 'لوبي'],
+      vehicleStatus: 'مؤكد',
     },
   },
 };
@@ -760,9 +927,14 @@ export function localizeShuttle(shuttle: ShuttleService, lang: AppLanguage): Shu
   if (lang === 'fr') return shuttle;
   const entry = SHUTTLE_TRANSLATIONS[shuttle.id]?.[lang];
   if (!entry) return shuttle;
+  const localizedDetail = shuttle.pickupStopsDetail?.map((stop, idx) => ({
+    ...stop,
+    name: entry.pickupStops?.[idx] || stop.name,
+  }));
   return {
     ...shuttle,
     ...entry,
+    ...(localizedDetail ? { pickupStopsDetail: localizedDetail } : {}),
     vehicleStatus: entry.vehicleStatus as ShuttleService['vehicleStatus'],
   };
 }

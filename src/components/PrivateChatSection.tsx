@@ -35,6 +35,8 @@ import { MediaCaptureBox } from './MediaCaptureBox';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getAccountTypeShortLabel } from '../data/accountTypes';
+import { localizeTotemAnimal, resolveTotemAnimal } from '../data/totemAnimals';
+import { TotemMedallion3D } from './TotemMedallion3D';
 
 interface AuthUserSummary {
   uid: string;
@@ -71,6 +73,37 @@ interface PrivateChatSectionProps {
   }) => Promise<string>;
   onDeleteMessage: (chatId: string, msg: DirectChatMessage) => Promise<void>;
 }
+
+const ChatPeerAvatar: React.FC<{ src?: string; name: string; sizeClass?: string }> = ({
+  src,
+  name,
+  sizeClass = 'w-10 h-10',
+}) => {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
+  const safeSrc = !broken ? sanitizeImageUrl(src) : '';
+  if (safeSrc) {
+    return (
+      <img
+        src={safeSrc}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className={`${sizeClass} rounded-full object-cover border border-white/40 shrink-0`}
+      />
+    );
+  }
+  return (
+    <div
+      aria-label={name}
+      className={`${sizeClass} rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0`}
+    >
+      {(name || 'M').slice(0, 1).toUpperCase()}
+    </div>
+  );
+};
 
 export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
   authUser,
@@ -201,7 +234,7 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
       map.set(g.ownerUserId, {
         uid: g.ownerUserId,
         displayName: existing?.displayName || g.displayName,
-        avatarUrl: sanitizeImageUrl(g.photoUrl) || existing?.avatarUrl,
+        avatarUrl: existing?.avatarUrl || sanitizeImageUrl(g.photoUrl),
         accountType: 'PROFESSION_GUIDE',
         subtitle: [getAccountTypeShortLabel('PROFESSION_GUIDE', lang), g.title || tr('Guide Certifié', 'Certified Guide', 'مرشد معتمد')]
           .filter(Boolean)
@@ -221,6 +254,14 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
       );
     });
   }, [publicProfiles, storeProfiles, proProfiles, authUser?.uid, searchQuery, directoryFilter, lang, tr]);
+
+  const publicProfileByUid = useMemo(() => {
+    const map = new Map<string, PublicExplorerProfile>();
+    for (const p of publicProfiles) {
+      if (p.uid) map.set(p.uid, p);
+    }
+    return map;
+  }, [publicProfiles]);
 
   const verifiedUidSet = useMemo(() => {
     const s = new Set<string>();
@@ -412,6 +453,7 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                 ) : (
                   contactDirectory.map((contact) => {
                     const isSelected = selectedRecipient?.uid === contact.uid;
+                    const contactPublic = publicProfileByUid.get(contact.uid);
                     return (
                       <button
                         key={contact.uid}
@@ -426,18 +468,22 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                             : 'hover:bg-white/40 dark:hover:bg-white/10'
                         }`}
                       >
-                        {contact.avatarUrl ? (
-                          <img
-                            src={contact.avatarUrl}
-                            alt={contact.displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-10 h-10 rounded-full object-cover border border-white/40 shrink-0"
+                        <div className="flex items-center shrink-0">
+                          <ChatPeerAvatar
+                            src={contactPublic?.avatarUrl || contact.avatarUrl}
+                            name={contact.displayName}
                           />
-                        ) : (
-                          <div className="w-10 h-10 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0">
-                            {contact.displayName.slice(0, 1).toUpperCase()}
-                          </div>
-                        )}
+                          {contactPublic?.totemAnimal && (
+                            <div className="-ms-2.5 shrink-0">
+                              <TotemMedallion3D
+                                animalId={contactPublic.totemAnimal}
+                                stage={contactPublic.totemStage || 1}
+                                size="xs"
+                                className="!w-7 !h-7"
+                              />
+                            </div>
+                          )}
+                        </div>
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
                             <span className="truncate">{contact.displayName}</span>
@@ -462,7 +508,10 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                 const isA = chat.participantAId === authUser.uid;
                 const peerUid = isA ? chat.participantBId : chat.participantAId;
                 const peerName = isA ? chat.participantBName : chat.participantAName;
-                const peerAvatar = sanitizeImageUrl(isA ? chat.participantBAvatar : chat.participantAAvatar);
+                const peerPublic = publicProfileByUid.get(peerUid);
+                const peerAvatar = sanitizeImageUrl(
+                  peerPublic?.avatarUrl || (isA ? chat.participantBAvatar : chat.participantAAvatar)
+                );
                 const isSelected = selectedRecipient?.uid === peerUid;
 
                 return (
@@ -476,18 +525,19 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                         : 'hover:bg-white/40 dark:hover:bg-white/10'
                     }`}
                   >
-                    {peerAvatar ? (
-                      <img
-                        src={peerAvatar}
-                        alt={peerName}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-full object-cover border border-white/40 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0">
-                        {peerName.slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
+                    <div className="flex items-center shrink-0">
+                      <ChatPeerAvatar src={peerAvatar} name={peerName} />
+                      {peerPublic?.totemAnimal && (
+                        <div className="-ms-2.5 shrink-0">
+                          <TotemMedallion3D
+                            animalId={peerPublic.totemAnimal}
+                            stage={peerPublic.totemStage || 1}
+                            size="xs"
+                            className="!w-7 !h-7"
+                          />
+                        </div>
+                      )}
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-bold text-slate-900 dark:text-white truncate flex items-center gap-1">
@@ -556,38 +606,56 @@ export const PrivateChatSection: React.FC<PrivateChatSectionProps> = ({
                     <ChevronLeft className="w-4 h-4 rtl:rotate-180" />
                   </button>
 
-                  {selectedRecipient.avatarUrl ? (
-                    <img
-                      src={selectedRecipient.avatarUrl}
-                      alt={selectedRecipient.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-full object-cover border border-white/40 shrink-0"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-sm flex items-center justify-center shrink-0">
-                      {selectedRecipient.displayName.slice(0, 1).toUpperCase()}
-                    </div>
-                  )}
+                  {(() => {
+                    const activePeerPublic = publicProfileByUid.get(selectedRecipient.uid);
+                    const activeTotemLoc = activePeerPublic?.totemAnimal
+                      ? localizeTotemAnimal(resolveTotemAnimal(activePeerPublic.totemAnimal), lang)
+                      : null;
+                    return (
+                      <>
+                        <div className="flex items-center shrink-0">
+                          <ChatPeerAvatar
+                            src={activePeerPublic?.avatarUrl || selectedRecipient.avatarUrl}
+                            name={selectedRecipient.displayName}
+                            sizeClass="w-10 h-10"
+                          />
+                          {activePeerPublic?.totemAnimal && (
+                            <div className="-ms-2.5 shrink-0">
+                              <TotemMedallion3D
+                                animalId={activePeerPublic.totemAnimal}
+                                stage={activePeerPublic.totemStage || 1}
+                                size="xs"
+                                className="!w-7 !h-7"
+                              />
+                            </div>
+                          )}
+                        </div>
 
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
-                      <span className="truncate">{selectedRecipient.displayName}</span>
-                      {verifiedUidSet.has(selectedRecipient.uid) && (
-                        <ShieldCheck
-                          className="w-4 h-4 text-emerald-500 shrink-0"
-                          aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
-                        />
-                      )}
-                    </h4>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 truncate">
-                      <ShieldCheck className="w-3 h-3 shrink-0" />
-                      <span>
-                        {verifiedUidSet.has(selectedRecipient.uid)
-                          ? `${tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')} · ${selectedRecipient.subtitle || t.chat.privateThreadFallback}`
-                          : selectedRecipient.subtitle || t.chat.privateThreadFallback}
-                      </span>
-                    </p>
-                  </div>
+                        <div className="min-w-0">
+                          <h4 className="text-sm font-extrabold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                            <span className="truncate">{selectedRecipient.displayName}</span>
+                            {verifiedUidSet.has(selectedRecipient.uid) && (
+                              <ShieldCheck
+                                className="w-4 h-4 text-emerald-500 shrink-0"
+                                aria-label={tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')}
+                              />
+                            )}
+                          </h4>
+                          <p className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 truncate">
+                            <ShieldCheck className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {verifiedUidSet.has(selectedRecipient.uid)
+                                ? `${tr('Identité vérifiée', 'Verified ID', 'هوية موثقة')} · ${selectedRecipient.subtitle || t.chat.privateThreadFallback}`
+                                : selectedRecipient.subtitle || t.chat.privateThreadFallback}
+                              {activeTotemLoc
+                                ? ` · ${activePeerPublic?.totemNickname || activeTotemLoc.name} (${tr('Niv.', 'Lv.', 'م')} ${activePeerPublic?.totemStage || 1})`
+                                : ''}
+                            </span>
+                          </p>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 

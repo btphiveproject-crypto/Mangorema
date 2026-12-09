@@ -49,8 +49,11 @@ import {
   PublicExplorerProfile,
   SiteContribution,
   StoreProfile,
+  TabType,
+  TotemAnimalId,
   UserProfile,
 } from '../../types';
+import { SponsoredAdCard } from '../SponsoredAdCard';
 import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import {
   auth,
@@ -60,10 +63,31 @@ import {
   subscribeActivityLikes,
   toggleActivityLike,
 } from '../../firebase';
+import { formatActivityPointsLabel, getCommunityPostPoints } from '../../data/activityPoints';
 import { fetchCommunityActivitiesPage } from '../../services/firestorePagination';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { sanitizeImageUrl, sanitizeStoredMediaUrl } from '../../utils/urlSecurity';
+import { compressImageBlobToJpeg } from '../../utils/imageCompression';
 import { getAccountTypeShortLabel } from '../../data/accountTypes';
+import {
+  TOTEM_ANIMALS_CATALOG,
+  computeTotemProgression,
+  localizeTotemAnimal,
+  localizeTotemStage,
+  resolveTotemAnimal,
+  type TotemProgressionResult,
+} from '../../data/totemAnimals';
+import { TotemMedallion3D } from '../TotemMedallion3D';
+import {
+  ExplorerProfileModal,
+  type ExplorerDetailTarget,
+} from '../ExplorerProfileModal';
+import { MediaCaptureBox } from '../MediaCaptureBox';
+import {
+  FOLLOWED_FRIENDS_UPDATED_EVENT,
+  loadFollowedFriendUids,
+  saveFollowedFriendUids,
+} from '../../utils/locationPrivacy';
 import {
   SiteContributionsSection,
   type SiteContributionDraftInput,
@@ -72,6 +96,7 @@ import {
   PrivateChatSection,
   type ChatRecipientTarget,
 } from '../PrivateChatSection';
+import { MonthlyEcoLeaderboardCard } from '../MonthlyEcoLeaderboardCard';
 
 export type SocialSubTab = 'feed' | 'rooms' | 'network' | 'field' | 'messages';
 
@@ -103,10 +128,12 @@ interface SocialViewProps {
     title: string;
     description: string;
     photoUrl?: string;
+    photoBlob?: Blob | null;
+    onUploadProgress?: (pct: number) => void;
     distanceKm?: number;
     elevationM?: number;
   }) => Promise<void>;
-  onDeleteActivity: (activityId: string) => Promise<void>;
+  onDeleteActivity: (activityId: string, storagePath?: string) => Promise<void>;
   onSendChatMessage: (payload: { roomId: ChatRoomId; text: string }) => Promise<CommunityChatMessage>;
   onDeleteChatMessage: (messageId: string) => Promise<void>;
   onPublishSiteContribution: (input: SiteContributionDraftInput) => Promise<void>;
@@ -120,7 +147,21 @@ interface SocialViewProps {
     onUploadProgress?: (pct: number) => void;
   }) => Promise<string>;
   onDeleteDirectChatMessage: (chatId: string, msg: DirectChatMessage) => Promise<void>;
+  totemProgression?: TotemProgressionResult;
+  followedFriendUids?: string[];
+  onToggleFollowFriend?: (targetUid: string) => void;
+  onUploadProfileAvatar?: (blob: Blob, onProgress?: (pct: number) => void) => Promise<void>;
   onOpenProfile?: () => void;
+  onOpenTotemSettings?: () => void;
+  onOpenLevelUpCelebration?: () => void;
+  isFreeTier?: boolean;
+  dismissedAdIds?: string[];
+  onDismissAd?: (adId: string) => void;
+  onUpgradeAdFree?: () => void;
+  onNavigateTab?: (tab: TabType) => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
+  onOpenReferral?: () => void;
 }
 
 const CHAT_ROOM_LOCALES: Record<
@@ -181,6 +222,53 @@ const ACTIVITY_TYPE_META: Record<
   ECO_ACTION: { icon: Leaf, accentText: 'text-teal-700 dark:text-teal-400' },
 };
 
+interface ExplorerAvatarProps {
+  src?: string;
+  name: string;
+  sizeClass?: string;
+  borderClass?: string;
+  textClass?: string;
+}
+
+const ExplorerAvatar: React.FC<ExplorerAvatarProps> = ({
+  src,
+  name,
+  sizeClass = 'w-10 h-10',
+  borderClass = 'border border-amber-500/40',
+  textClass = 'text-xs',
+}) => {
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
+
+  const safeUrl = !broken ? sanitizeImageUrl(src) : '';
+  const initials = (name || 'EX').trim().slice(0, 2).toUpperCase();
+
+  if (safeUrl) {
+    return (
+      <img
+        src={safeUrl}
+        alt={name}
+        referrerPolicy="no-referrer"
+        decoding="async"
+        onError={() => setBroken(true)}
+        className={`${sizeClass} rounded-full object-cover ${borderClass} shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-label={name}
+      className={`${sizeClass} rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold ${textClass} flex items-center justify-center ${borderClass} shrink-0`}
+    >
+      {initials}
+    </div>
+  );
+};
+
 interface DirectoryMember {
   uid: string;
   displayName: string;
@@ -190,6 +278,9 @@ interface DirectoryMember {
   favoritePark?: string;
   bio?: string;
   avatarUrl?: string;
+  totemAnimal?: TotemAnimalId;
+  totemNickname?: string;
+  totemStage?: 1 | 2 | 3 | 4 | 5;
   ecoPoints?: number;
   contributionsCount?: number;
   isVerified: boolean;
@@ -198,20 +289,34 @@ interface DirectoryMember {
 
 interface FeedPostCardProps {
   activity: CommunityActivity;
+  authorPublicProfile?: PublicExplorerProfile;
+  fallbackSelfAvatar?: string;
+  fallbackSelfTotem?: {
+    animalId: TotemAnimalId;
+    nickname?: string;
+    stage: 1 | 2 | 3 | 4 | 5;
+  };
   authUser: AuthUserSummary | null;
-  onDeleteActivity: (id: string) => Promise<void>;
+  onDeleteActivity: (id: string, storagePath?: string) => Promise<void>;
   onSignInGoogle: () => Promise<void>;
   onMessageAuthor: (target: ChatRecipientTarget) => void;
+  onInspectAuthor?: (member: ExplorerDetailTarget) => void;
+  onOpenTotemSettings?: () => void;
 }
 
 const FeedPostCard: React.FC<FeedPostCardProps> = ({
   activity,
+  authorPublicProfile,
+  fallbackSelfAvatar,
+  fallbackSelfTotem,
   authUser,
   onDeleteActivity,
   onSignInGoogle,
   onMessageAuthor,
+  onInspectAuthor,
+  onOpenTotemSettings,
 }) => {
-  const { locale, t, tr } = useLanguage();
+  const { lang, locale, t, tr } = useLanguage();
   const [comments, setComments] = useState<CommunityActivityComment[]>([]);
   const [likeUserIds, setLikeUserIds] = useState<string[]>([]);
   const [commentsExpanded, setCommentsExpanded] = useState(false);
@@ -220,7 +325,6 @@ const FeedPostCard: React.FC<FeedPostCardProps> = ({
   const [isTogglingLike, setIsTogglingLike] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [brokenPhoto, setBrokenPhoto] = useState(false);
-  const [brokenAvatar, setBrokenAvatar] = useState(false);
   const [cardError, setCardError] = useState<string | null>(null);
 
   const isSignedIn = Boolean(authUser?.uid);
@@ -253,7 +357,20 @@ const FeedPostCard: React.FC<FeedPostCardProps> = ({
 
   const typeMeta = ACTIVITY_TYPE_META[activity.activityType] || ACTIVITY_TYPE_META.RANDONNEE;
   const TypeIcon = typeMeta.icon;
-  const safeAuthorAvatar = !brokenAvatar ? sanitizeImageUrl(activity.authorAvatar) : '';
+  const safeAuthorAvatar = sanitizeImageUrl(
+    authorPublicProfile?.avatarUrl ||
+      (isAuthor ? fallbackSelfAvatar : undefined) ||
+      activity.authorAvatar
+  );
+  const resolvedTotemAnimal =
+    authorPublicProfile?.totemAnimal || (isAuthor ? fallbackSelfTotem?.animalId : undefined);
+  const resolvedTotemStage: 1 | 2 | 3 | 4 | 5 =
+    authorPublicProfile?.totemStage || (isAuthor ? fallbackSelfTotem?.stage : undefined) || 1;
+  const resolvedTotemNickname =
+    authorPublicProfile?.totemNickname || (isAuthor ? fallbackSelfTotem?.nickname : undefined);
+  const localizedAuthorTotem = resolvedTotemAnimal
+    ? localizeTotemAnimal(resolveTotemAnimal(resolvedTotemAnimal), lang)
+    : null;
   const safePhotoUrl = !brokenPhoto ? sanitizeImageUrl(activity.photoUrl) : '';
 
   const localizedPark = PARK_TRANSLATIONS[activity.parkName]
@@ -330,7 +447,7 @@ const FeedPostCard: React.FC<FeedPostCardProps> = ({
     if (!isAuthor || isDeleting) return;
     setIsDeleting(true);
     try {
-      await onDeleteActivity(activity.id);
+      await onDeleteActivity(activity.id, activity.storagePath);
     } catch (err) {
       setCardError(
         err instanceof Error ? err.message : tr('Suppression impossible.', 'Unable to delete.', 'تعذر الحذف.')
@@ -339,28 +456,77 @@ const FeedPostCard: React.FC<FeedPostCardProps> = ({
     }
   };
 
+  const handleOpenAuthorModal = () => {
+    if (!onInspectAuthor || !activity.userId) return;
+    onInspectAuthor({
+      uid: activity.userId,
+      displayName: authorPublicProfile?.displayName || activity.authorName,
+      accountType: authorPublicProfile?.accountType,
+      roleLabel: authorPublicProfile?.role,
+      city: authorPublicProfile?.homeCity,
+      favoritePark: authorPublicProfile?.favoritePark || localizedPark,
+      bio: authorPublicProfile?.bio,
+      avatarUrl: safeAuthorAvatar || undefined,
+      totemAnimal: resolvedTotemAnimal,
+      totemNickname: resolvedTotemNickname,
+      totemStage: resolvedTotemStage,
+      ecoPoints: authorPublicProfile?.ecoPoints,
+      contributionsCount: authorPublicProfile?.contributionsCount,
+      isVerified: Boolean(authorPublicProfile?.identityVerified),
+    });
+  };
+
   return (
     <article className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-4 sm:p-5 space-y-3 transition-colors">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          {safeAuthorAvatar ? (
-            <img
+          <button
+            type="button"
+            disabled={!onInspectAuthor || !activity.userId}
+            onClick={handleOpenAuthorModal}
+            className="relative shrink-0 flex items-center text-start hover:opacity-85 transition cursor-pointer disabled:cursor-default"
+            aria-label={`${tr('Voir le profil de', 'View profile of', 'عرض ملف')} ${activity.authorName}`}
+          >
+            <ExplorerAvatar
               src={safeAuthorAvatar}
-              alt={activity.authorName}
-              referrerPolicy="no-referrer"
-              onError={() => setBrokenAvatar(true)}
-              className="w-10 h-10 rounded-full object-cover border border-amber-500/40 shrink-0"
+              name={activity.authorName}
+              sizeClass="w-11 h-11"
+              borderClass="border-2 border-amber-500/45"
             />
-          ) : (
-            <div className="w-10 h-10 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
-              {activity.authorName.slice(0, 2).toUpperCase()}
-            </div>
-          )}
+            {resolvedTotemAnimal && (
+              <div
+                title={
+                  localizedAuthorTotem
+                    ? `${resolvedTotemNickname ? `${resolvedTotemNickname} · ` : ''}${localizedAuthorTotem.name} · ${tr('Niv.', 'Lv.', 'مستوى')} ${resolvedTotemStage}/5`
+                    : undefined
+                }
+                className="-ms-2.5 z-10 shrink-0"
+              >
+                <TotemMedallion3D
+                  animalId={resolvedTotemAnimal}
+                  stage={resolvedTotemStage}
+                  size="xs"
+                  className="!w-8 !h-8"
+                />
+              </div>
+            )}
+          </button>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                {activity.authorName}
-              </h3>
+              <button
+                type="button"
+                disabled={!onInspectAuthor || !activity.userId}
+                onClick={handleOpenAuthorModal}
+                className="text-sm font-bold text-slate-900 dark:text-white truncate hover:text-amber-700 dark:hover:text-amber-400 hover:underline transition text-start disabled:no-underline"
+              >
+                {authorPublicProfile?.displayName || activity.authorName}
+              </button>
+              {authorPublicProfile?.identityVerified && (
+                <ShieldCheck
+                  className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
+                  aria-label={tr('Vérifié', 'Verified', 'موثق')}
+                />
+              )}
               <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${typeMeta.accentText}`}>
                 <TypeIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.community.activityTypes[activity.activityType]}</span>
@@ -373,6 +539,30 @@ const FeedPostCard: React.FC<FeedPostCardProps> = ({
                 <MapPin className="w-3 h-3 shrink-0" />
                 {localizedPark}
               </span>
+              {localizedAuthorTotem && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  {isAuthor && onOpenTotemSettings ? (
+                    <button
+                      type="button"
+                      onClick={onOpenTotemSettings}
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      <span>{resolvedTotemNickname || localizedAuthorTotem.name}</span>
+                      <span className="font-mono tabular-nums">
+                        ({tr('Niv.', 'Lv.', 'م')} {resolvedTotemStage})
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span>{resolvedTotemNickname || localizedAuthorTotem.name}</span>
+                      <span className="font-mono tabular-nums">
+                        ({tr('Niv.', 'Lv.', 'م')} {resolvedTotemStage})
+                      </span>
+                    </span>
+                  )}
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -579,11 +769,118 @@ export const SocialView: React.FC<SocialViewProps> = ({
   onDeleteSiteContribution,
   onSendDirectChatMessage,
   onDeleteDirectChatMessage,
+  totemProgression,
+  followedFriendUids: externalFollowedUids,
+  onToggleFollowFriend,
+  onUploadProfileAvatar,
   onOpenProfile,
+  onOpenTotemSettings,
+  onOpenLevelUpCelebration,
+  isFreeTier = false,
+  dismissedAdIds = [],
+  onDismissAd,
+  onUpgradeAdFree,
+  onNavigateTab,
+  userEcoPoints,
+  onRedeemAdFreePass,
+  onOpenReferral,
 }) => {
-  const { lang, t, tr } = useLanguage();
+  const { lang, locale, t, tr } = useLanguage();
 
   const [subTab, setSubTab] = useState<SocialSubTab>(initialSubTab);
+  const [selectedExplorerMember, setSelectedExplorerMember] =
+    useState<ExplorerDetailTarget | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarUploadProgress, setAvatarUploadProgress] = useState<number | null>(null);
+  const [avatarUploadError, setAvatarUploadError] = useState<string | null>(null);
+
+  const ownContributionsCount = useMemo(
+    () =>
+      authUser?.uid
+        ? siteContributions.filter((c) => c.userId === authUser.uid).length
+        : 0,
+    [authUser?.uid, siteContributions]
+  );
+
+  const resolvedMyTotem = useMemo(
+    () =>
+      totemProgression ||
+      computeTotemProgression({
+        user: userProfile,
+        bookingsCount: 0,
+        ecoChallengesCount: 0,
+        ecoLogsCount: 0,
+        contributionsCount: ownContributionsCount,
+      }),
+    [totemProgression, userProfile, ownContributionsCount]
+  );
+
+  const myTotemAnimalLoc = useMemo(
+    () => localizeTotemAnimal(resolvedMyTotem.animal, lang),
+    [resolvedMyTotem.animal, lang]
+  );
+  const myTotemStageLoc = useMemo(
+    () => localizeTotemStage(resolvedMyTotem.stageInfo, lang),
+    [resolvedMyTotem.stageInfo, lang]
+  );
+
+  const publicProfilesByUid = useMemo(() => {
+    const byUid = new Map<string, PublicExplorerProfile>();
+    for (const p of publicProfiles) {
+      if (p.uid) byUid.set(p.uid, p);
+    }
+    return byUid;
+  }, [publicProfiles]);
+
+  const effectiveSelfAvatar = useMemo(
+    () => sanitizeImageUrl(userProfile.avatar || authUser?.photoURL),
+    [userProfile.avatar, authUser?.photoURL]
+  );
+
+  const handleSocialAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!authUser) {
+      await onSignInGoogle();
+      return;
+    }
+    if (!onUploadProfileAvatar) {
+      onOpenProfile?.();
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      setAvatarUploadError(
+        tr(
+          'Sélectionnez une image valide (JPG, PNG, WebP).',
+          'Select a valid image file (JPG, PNG, WebP).',
+          'اختر صورة صالحة (JPG أو PNG أو WebP).'
+        )
+      );
+      return;
+    }
+    setAvatarUploadError(null);
+    setIsUploadingAvatar(true);
+    setAvatarUploadProgress(5);
+    try {
+      const compressed = await compressImageBlobToJpeg(file);
+      await onUploadProfileAvatar(compressed, (pct) => setAvatarUploadProgress(pct));
+    } catch (err) {
+      setAvatarUploadError(
+        err instanceof Error
+          ? err.message
+          : tr(
+              'Impossible de mettre à jour la photo de profil.',
+              'Unable to update profile photo.',
+              'تعذر تحديث صورة الملف الشخصي.'
+            )
+      );
+    } finally {
+      setIsUploadingAvatar(false);
+      setAvatarUploadProgress(null);
+    }
+  };
 
   // Sync external navigation deep-links (e.g. from Header / HomeView / Explorer)
   useEffect(() => {
@@ -600,36 +897,30 @@ export const SocialView: React.FC<SocialViewProps> = ({
     }
   }, [initialChatRecipient]);
 
-  // Following list persisted locally per signed-in uid (or guest)
-  const followingStorageKey = `mangorema_social_following_${authUser?.uid || 'guest'}`;
-  const [followedUids, setFollowedUids] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(followingStorageKey);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
-    } catch {
-      return [];
-    }
-  });
+  // Following list synchronized with Firestore (when prop provided) & Map Privacy
+  const currentUid = authUser?.uid || null;
+  const [localFollowedUids, setLocalFollowedUids] = useState<string[]>(() =>
+    loadFollowedFriendUids(currentUid)
+  );
+  const followedUids = externalFollowedUids ?? localFollowedUids;
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(followingStorageKey);
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      setFollowedUids(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []);
-    } catch {
-      setFollowedUids([]);
-    }
-  }, [followingStorageKey]);
+    setLocalFollowedUids(loadFollowedFriendUids(currentUid));
+    const handleSync = () => {
+      setLocalFollowedUids(loadFollowedFriendUids(currentUid));
+    };
+    window.addEventListener(FOLLOWED_FRIENDS_UPDATED_EVENT, handleSync);
+    return () => window.removeEventListener(FOLLOWED_FRIENDS_UPDATED_EVENT, handleSync);
+  }, [currentUid]);
 
   const toggleFollowMember = (uid: string) => {
-    setFollowedUids((prev) => {
+    if (onToggleFollowFriend) {
+      onToggleFollowFriend(uid);
+      return;
+    }
+    setLocalFollowedUids((prev) => {
       const next = prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid];
-      try {
-        localStorage.setItem(followingStorageKey, JSON.stringify(next));
-      } catch {
-        // ignore quota errors
-      }
+      saveFollowedFriendUids(currentUid, next);
       return next;
     });
   };
@@ -680,7 +971,8 @@ export const SocialView: React.FC<SocialViewProps> = ({
   const [description, setDescription] = useState('');
   const [distanceKm, setDistanceKm] = useState('');
   const [elevationM, setElevationM] = useState('');
-  const [photoUrl, setPhotoUrl] = useState('');
+  const [activityPhotoBlob, setActivityPhotoBlob] = useState<Blob | null>(null);
+  const [activityUploadProgress, setActivityUploadProgress] = useState<number | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
 
@@ -698,6 +990,7 @@ export const SocialView: React.FC<SocialViewProps> = ({
   // Network directory filters
   const [networkSearch, setNetworkSearch] = useState('');
   const [networkRoleFilter, setNetworkRoleFilter] = useState<'ALL' | AccountType | 'FOLLOWING'>('ALL');
+  const [networkTotemFilter, setNetworkTotemFilter] = useState<'ALL' | TotemAnimalId>('ALL');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
 
   // Selected recipient routed from Feed/Directory/Field to Messages sub-tab
@@ -887,6 +1180,9 @@ export const SocialView: React.FC<SocialViewProps> = ({
         favoritePark: p.favoritePark,
         bio: p.bio,
         avatarUrl: sanitizeImageUrl(p.avatarUrl),
+        totemAnimal: p.totemAnimal,
+        totemNickname: p.totemNickname,
+        totemStage: p.totemStage,
         ecoPoints: p.ecoPoints,
         contributionsCount: p.contributionsCount,
         isVerified: Boolean(p.identityVerified || p.verificationStatus === 'VERIFIED'),
@@ -904,7 +1200,10 @@ export const SocialView: React.FC<SocialViewProps> = ({
         city: existing?.city,
         favoritePark: pro.parks?.[0] || existing?.favoritePark,
         bio: pro.bio || existing?.bio,
-        avatarUrl: sanitizeImageUrl(pro.photoUrl) || existing?.avatarUrl,
+        avatarUrl: existing?.avatarUrl || sanitizeImageUrl(pro.photoUrl),
+        totemAnimal: existing?.totemAnimal,
+        totemNickname: existing?.totemNickname,
+        totemStage: existing?.totemStage,
         ecoPoints: existing?.ecoPoints,
         contributionsCount: existing?.contributionsCount,
         isVerified: Boolean(pro.anpnLicense || existing?.isVerified),
@@ -923,6 +1222,9 @@ export const SocialView: React.FC<SocialViewProps> = ({
         favoritePark: existing?.favoritePark,
         bio: st.description || existing?.bio,
         avatarUrl: sanitizeImageUrl(st.logoUrl) || existing?.avatarUrl,
+        totemAnimal: existing?.totemAnimal,
+        totemNickname: existing?.totemNickname,
+        totemStage: existing?.totemStage,
         ecoPoints: existing?.ecoPoints,
         contributionsCount: existing?.contributionsCount,
         isVerified: Boolean(existing?.isVerified),
@@ -945,13 +1247,19 @@ export const SocialView: React.FC<SocialViewProps> = ({
       } else if (networkRoleFilter !== 'ALL' && m.accountType !== networkRoleFilter) {
         return false;
       }
+      if (networkTotemFilter !== 'ALL' && m.totemAnimal !== networkTotemFilter) {
+        return false;
+      }
       if (q) {
-        const hay = `${m.displayName} ${m.roleLabel} ${m.city || ''} ${m.favoritePark || ''} ${m.bio || ''}`.toLowerCase();
+        const totemName = m.totemAnimal
+          ? localizeTotemAnimal(resolveTotemAnimal(m.totemAnimal), lang).name
+          : '';
+        const hay = `${m.displayName} ${m.roleLabel} ${m.city || ''} ${m.favoritePark || ''} ${m.bio || ''} ${m.totemNickname || ''} ${totemName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [directoryMembers, authUser?.uid, verifiedOnly, networkRoleFilter, followedUids, networkSearch]);
+  }, [directoryMembers, authUser?.uid, verifiedOnly, networkRoleFilter, networkTotemFilter, followedUids, networkSearch, lang]);
 
   const verifiedUserIds = useMemo(
     () => new Set(directoryMembers.filter((m) => m.isVerified).map((m) => m.uid)),
@@ -982,13 +1290,15 @@ export const SocialView: React.FC<SocialViewProps> = ({
     const parsedElevation = elevationM ? Number(elevationM) : undefined;
 
     setIsPublishing(true);
+    setActivityUploadProgress(activityPhotoBlob ? 5 : null);
     try {
       await onPublishActivity({
         parkName,
         activityType,
         title: cleanTitle,
         description: cleanDesc,
-        photoUrl: photoUrl.trim() || undefined,
+        photoBlob: activityPhotoBlob,
+        onUploadProgress: (pct) => setActivityUploadProgress(pct),
         distanceKm: parsedDistance && !Number.isNaN(parsedDistance) ? parsedDistance : undefined,
         elevationM: parsedElevation && !Number.isNaN(parsedElevation) ? parsedElevation : undefined,
       });
@@ -996,7 +1306,7 @@ export const SocialView: React.FC<SocialViewProps> = ({
       setDescription('');
       setDistanceKm('');
       setElevationM('');
-      setPhotoUrl('');
+      setActivityPhotoBlob(null);
       setShowComposer(false);
     } catch (err) {
       setPublishError(
@@ -1006,6 +1316,7 @@ export const SocialView: React.FC<SocialViewProps> = ({
       );
     } finally {
       setIsPublishing(false);
+      setActivityUploadProgress(null);
     }
   };
 
@@ -1210,13 +1521,11 @@ export const SocialView: React.FC<SocialViewProps> = ({
             <div className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-4 sm:p-5 space-y-3">
               {!showComposer ? (
                 <div className="flex items-center gap-3">
-                  <img
-                    src={sanitizeImageUrl(authUser?.photoURL || userProfile.avatar, {
-                      fallback: '/logo-badge.png',
-                    })}
-                    alt={authUser?.displayName || userProfile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-full object-cover border border-amber-500/40 shrink-0"
+                  <ExplorerAvatar
+                    src={effectiveSelfAvatar}
+                    name={userProfile.name || authUser?.displayName || 'Explorateur'}
+                    sizeClass="w-10 h-10"
+                    borderClass="border-2 border-amber-500/45"
                   />
                   <button
                     type="button"
@@ -1253,11 +1562,16 @@ export const SocialView: React.FC<SocialViewProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleCreatePost} className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Footprints className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      <span>{tr('Partager une activité', 'Share an activity', 'مشاركة نشاط')}</span>
-                    </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Footprints className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {tr('Partager une activité', 'Share an activity', 'مشاركة نشاط')}
+                      </h2>
+                      <span className="font-mono text-xs font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                        {formatActivityPointsLabel(getCommunityPostPoints(Boolean(activityPhotoBlob)), lang)}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowComposer(false)}
@@ -1335,7 +1649,7 @@ export const SocialView: React.FC<SocialViewProps> = ({
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
                       type="number"
                       min={0}
@@ -1355,15 +1669,20 @@ export const SocialView: React.FC<SocialViewProps> = ({
                       placeholder={t.community.elevationPlaceholder}
                       className="min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-300 dark:border-white/15 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
                     />
-                    <input
-                      type="url"
-                      maxLength={1000}
-                      value={photoUrl}
-                      onChange={(e) => setPhotoUrl(e.target.value)}
-                      placeholder={t.community.photoPlaceholder}
-                      className="min-h-[44px] bg-stone-50 dark:bg-slate-950 border border-stone-300 dark:border-white/15 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white"
-                    />
                   </div>
+
+                  <MediaCaptureBox
+                    compact
+                    label={tr(
+                      'Photo de la sortie (caméra ou galerie · optionnel)',
+                      'Activity photo (camera or gallery · optional)',
+                      'صورة النشاط (الكاميرا أو المعرض · اختياري)'
+                    )}
+                    selectedBlob={activityPhotoBlob}
+                    onBlobChange={setActivityPhotoBlob}
+                    uploadProgress={activityUploadProgress}
+                    disabled={isPublishing}
+                  />
 
                   {publishError && (
                     <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 px-3 py-2 rounded-xl">
@@ -1449,6 +1768,19 @@ export const SocialView: React.FC<SocialViewProps> = ({
               </div>
             </div>
 
+            {/* Native Free-Tier Partner Ad */}
+            <SponsoredAdCard
+              placement="social"
+              compact
+              isFreeTier={isFreeTier}
+              dismissedAdIds={dismissedAdIds}
+              onDismiss={onDismissAd}
+              onNavigateTab={onNavigateTab}
+              onUpgradeAdFree={onUpgradeAdFree}
+              userEcoPoints={userEcoPoints ?? userProfile?.ecoPoints ?? 0}
+              onRedeemAdFreePass={onRedeemAdFreePass}
+            />
+
             {/* Feed Posts */}
             {filteredActivities.length === 0 ? (
               <div className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-8 text-center space-y-2.5">
@@ -1476,10 +1808,19 @@ export const SocialView: React.FC<SocialViewProps> = ({
                   <FeedPostCard
                     key={act.id}
                     activity={act}
+                    authorPublicProfile={publicProfilesByUid.get(act.userId)}
+                    fallbackSelfAvatar={effectiveSelfAvatar}
+                    fallbackSelfTotem={{
+                      animalId: resolvedMyTotem.animal.id,
+                      nickname: userProfile.totemNickname,
+                      stage: resolvedMyTotem.stageInfo.stage,
+                    }}
                     authUser={authUser}
                     onDeleteActivity={onDeleteActivity}
                     onSignInGoogle={onSignInGoogle}
                     onMessageAuthor={handleRouteToDirectMessage}
+                    onInspectAuthor={setSelectedExplorerMember}
+                    onOpenTotemSettings={onOpenTotemSettings}
                   />
                 ))}
                 {(filteredActivities.length > visibleFeedCount || (authUser && hasMoreHistory && activities.length >= 10)) && (
@@ -1522,25 +1863,152 @@ export const SocialView: React.FC<SocialViewProps> = ({
 
           {/* Right Social Sidebar */}
           <aside className="lg:col-span-4 space-y-4">
-            {/* My Social Identity Card */}
+            {/* My Social Identity & Totem Card */}
             <section className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-5 space-y-4">
-              <div className="flex items-center gap-3">
-                <img
-                  src={sanitizeImageUrl(authUser?.photoURL || userProfile.avatar, {
-                    fallback: '/logo-badge.png',
-                  })}
-                  alt={authUser?.displayName || userProfile.name}
-                  referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-full object-cover border-2 border-amber-500/60 shrink-0"
-                />
-                <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    {authUser?.displayName || userProfile.name}
-                  </h2>
+              <div className="flex items-center gap-3.5">
+                <div className="relative shrink-0">
+                  <ExplorerAvatar
+                    src={effectiveSelfAvatar}
+                    name={userProfile.name || authUser?.displayName || 'Explorateur'}
+                    sizeClass="w-16 h-16"
+                    borderClass="border-2 border-amber-500/65 shadow-sm"
+                    textClass="text-base"
+                  />
+                  {authUser && (
+                    <>
+                      <input
+                        ref={avatarFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => void handleSocialAvatarFileSelected(e)}
+                        className="sr-only"
+                        aria-label={tr(
+                          'Changer ma photo de profil',
+                          'Change my profile photo',
+                          'تغيير صورة ملفي الشخصي'
+                        )}
+                      />
+                      <button
+                        type="button"
+                        disabled={isUploadingAvatar}
+                        onClick={() => avatarFileInputRef.current?.click()}
+                        title={tr(
+                          'Changer ma photo de profil',
+                          'Change my profile photo',
+                          'تغيير صورة ملفي الشخصي'
+                        )}
+                        className="absolute -bottom-1 -end-1 w-8 h-8 rounded-full bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 border-2 border-white dark:border-slate-900 flex items-center justify-center shadow-md hover:scale-105 transition disabled:opacity-60"
+                      >
+                        {isUploadingAvatar ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {userProfile.name || authUser?.displayName}
+                    </h2>
+                    {userProfile.identityVerified && (
+                      <ShieldCheck
+                        className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                        aria-label={tr('Vérifié', 'Verified', 'موثق')}
+                      />
+                    )}
+                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
                     {userProfile.role}
                     {userProfile.homeCity ? ` · ${userProfile.homeCity}` : ''}
                   </p>
+                  {userProfile.favoritePark && (
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-medium flex items-center gap-1 truncate mt-0.5">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{userProfile.favoritePark}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {avatarUploadProgress !== null && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-mono text-amber-700 dark:text-amber-400 tabular-nums">
+                    <span>{tr('Téléversement photo...', 'Uploading photo...', 'جارٍ رفع الصورة...')}</span>
+                    <span>{avatarUploadProgress}%</span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-stone-200 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-500 transition-all duration-300"
+                      style={{ width: `${avatarUploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {avatarUploadError && (
+                <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 px-3 py-2 rounded-xl">
+                  {avatarUploadError}
+                </p>
+              )}
+
+              {/* Embedded Animal Totem Living Showcase */}
+              <div
+                className={`rounded-2xl bg-gradient-to-br ${resolvedMyTotem.animal.bgGradient} border border-amber-500/35 p-3.5 text-white space-y-2.5`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tr('Mon Animal Totem', 'My Spirit Totem', 'حيوان الطوطم')}</span>
+                  </span>
+                  <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                    {tr('Niv.', 'Lv.', 'م')} {resolvedMyTotem.stageInfo.stage}/5 · {resolvedMyTotem.xp.toLocaleString(locale)} XP
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <TotemMedallion3D
+                    animalId={resolvedMyTotem.animal.id}
+                    stage={resolvedMyTotem.stageInfo.stage}
+                    size="sm"
+                    selected
+                    dormant={resolvedMyTotem.vitality.state === 'dormant'}
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="font-serif-display font-bold text-sm text-white truncate">
+                      {userProfile.totemNickname?.trim()
+                        ? `${userProfile.totemNickname.trim()} · ${myTotemAnimalLoc.name}`
+                        : myTotemAnimalLoc.name}
+                    </p>
+                    <p className="text-[11px] text-emerald-300 font-semibold truncate">
+                      {myTotemStageLoc.label}
+                    </p>
+                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.max(8, resolvedMyTotem.progressPercent)}%`,
+                          background: `linear-gradient(90deg, ${resolvedMyTotem.animal.primaryColor}, ${resolvedMyTotem.animal.accentColor})`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-300 font-mono tabular-nums">
+                      <span>
+                        {tr('Vitalité', 'Vitality', 'الحيوية')} {resolvedMyTotem.vitality.vitalityPercent}%
+                      </span>
+                      {resolvedMyTotem.nextStageInfo ? (
+                        <span>
+                          +{resolvedMyTotem.xpToNextStage.toLocaleString(locale)} XP → {tr('Niv.', 'Lv.', 'م')}{' '}
+                          {resolvedMyTotem.nextStageInfo.stage}
+                        </span>
+                      ) : (
+                        <span>{tr('Stade maximal', 'Max stage', 'أقصى مستوى')}</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1572,15 +2040,45 @@ export const SocialView: React.FC<SocialViewProps> = ({
               </div>
 
               {authUser ? (
-                onOpenProfile && (
-                  <button
-                    type="button"
-                    onClick={onOpenProfile}
-                    className="w-full min-h-[44px] rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/10 border border-white/60 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-slate-100 transition"
-                  >
-                    {tr('Voir mon profil complet', 'View my full profile', 'عرض ملفي الشخصي الكامل')}
-                  </button>
-                )
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    {onOpenProfile && (
+                      <button
+                        type="button"
+                        onClick={onOpenProfile}
+                        className="min-h-[44px] px-3 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/10 border border-white/60 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-slate-100 transition"
+                      >
+                        {tr('Mon profil', 'My profile', 'ملفي')}
+                      </button>
+                    )}
+                    {onOpenTotemSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenTotemSettings}
+                        className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{tr('Totem 3D', '3D Totem', 'الطوطم 3D')}</span>
+                      </button>
+                    )}
+                  </div>
+                  {onOpenLevelUpCelebration && (
+                    <button
+                      type="button"
+                      onClick={onOpenLevelUpCelebration}
+                      className="w-full min-h-[40px] px-3 rounded-xl copper-gradient text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      <span>
+                        {tr(
+                          'Célébrer & partager mon Totem',
+                          'Celebrate & share my Totem',
+                          'الاحتفال ومشاركة الطوطم'
+                        )}
+                      </span>
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"
@@ -1592,6 +2090,15 @@ export const SocialView: React.FC<SocialViewProps> = ({
                 </button>
               )}
             </section>
+
+            {/* Monthly Inter-Park Eco Leaderboard */}
+            <MonthlyEcoLeaderboardCard
+              publicProfiles={publicProfiles}
+              currentUid={authUser?.uid}
+              currentUserProfile={userProfile}
+              onOpenReferral={onOpenReferral || onOpenProfile}
+              compact
+            />
 
             {/* Quick Live Rooms Card */}
             <section className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-5 space-y-3">
@@ -1667,57 +2174,78 @@ export const SocialView: React.FC<SocialViewProps> = ({
                   {directoryMembers
                     .filter((m) => m.uid !== authUser?.uid)
                     .slice(0, 4)
-                    .map((member) => (
-                      <div
-                        key={member.uid}
-                        className="flex items-center justify-between gap-2.5 py-1"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {member.avatarUrl ? (
-                            <img
-                              src={member.avatarUrl}
-                              alt={member.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-9 h-9 rounded-full object-cover border border-amber-500/40 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-9 h-9 rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-bold text-xs flex items-center justify-center shrink-0">
-                              {member.displayName.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {member.displayName}
-                              </span>
-                              {member.isVerified && (
-                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    .map((member) => {
+                      const memberTotemLoc = member.totemAnimal
+                        ? localizeTotemAnimal(resolveTotemAnimal(member.totemAnimal), lang)
+                        : null;
+                      return (
+                        <div
+                          key={member.uid}
+                          className="flex items-center justify-between gap-2.5 py-1"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedExplorerMember(member)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-start hover:opacity-85 transition cursor-pointer"
+                          >
+                            <div className="flex items-center shrink-0">
+                              <ExplorerAvatar
+                                src={member.avatarUrl}
+                                name={member.displayName}
+                                sizeClass="w-10 h-10"
+                                borderClass="border border-amber-500/45"
+                              />
+                              {member.totemAnimal && (
+                                <div className="-ms-2.5 shrink-0">
+                                  <TotemMedallion3D
+                                    animalId={member.totemAnimal}
+                                    stage={member.totemStage || 1}
+                                    size="xs"
+                                    className="!w-7 !h-7"
+                                  />
+                                </div>
                               )}
                             </div>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
-                              {member.roleLabel}
-                              {member.city ? ` · ${member.city}` : ''}
-                            </span>
-                          </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1">
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate hover:underline">
+                                  {member.displayName}
+                                </span>
+                                {member.isVerified && (
+                                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                                {member.roleLabel}
+                                {member.city ? ` · ${member.city}` : ''}
+                              </span>
+                              {memberTotemLoc && (
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 block truncate">
+                                  {member.totemNickname || memberTotemLoc.name} · {tr('Niv.', 'Lv.', 'م')}{' '}
+                                  {member.totemStage || 1}/5
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleRouteToDirectMessage({
+                                uid: member.uid,
+                                displayName: member.displayName,
+                                avatarUrl: member.avatarUrl,
+                                subtitle: member.roleLabel,
+                                accountType: member.accountType,
+                              })
+                            }
+                            title={tr('Message privé', 'Private message', 'رسالة خاصة')}
+                            className="min-w-[40px] min-h-[40px] rounded-xl glass-surface border border-white/60 dark:border-white/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleRouteToDirectMessage({
-                              uid: member.uid,
-                              displayName: member.displayName,
-                              avatarUrl: member.avatarUrl,
-                              subtitle: member.roleLabel,
-                              accountType: member.accountType,
-                            })
-                          }
-                          title={tr('Message privé', 'Private message', 'رسالة خاصة')}
-                          className="min-w-[38px] min-h-[38px] rounded-xl glass-surface border border-white/60 dark:border-white/10 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0"
-                        >
-                          <MessageSquare className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                 </div>
               )}
             </section>
@@ -1806,36 +2334,83 @@ export const SocialView: React.FC<SocialViewProps> = ({
               ) : (
                 roomMessages.map((msg) => {
                   const isMine = Boolean(authUser?.uid && authUser.uid === msg.userId);
+                  const senderPub = publicProfilesByUid.get(msg.userId);
+                  const liveAvatar = sanitizeImageUrl(
+                    senderPub?.avatarUrl ||
+                      (isMine ? effectiveSelfAvatar : undefined) ||
+                      msg.authorAvatar
+                  );
+                  const senderTotemAnimal =
+                    senderPub?.totemAnimal || (isMine ? resolvedMyTotem.animal.id : undefined);
+                  const senderTotemStage: 1 | 2 | 3 | 4 | 5 =
+                    senderPub?.totemStage || (isMine ? resolvedMyTotem.stageInfo.stage : undefined) || 1;
+                  const senderDisplayName = senderPub?.displayName || msg.authorName;
+
+                  const handleOpenRoomAuthor = () => {
+                    if (isMine || !msg.userId || msg.userId === 'guest') return;
+                    setSelectedExplorerMember({
+                      uid: msg.userId,
+                      displayName: senderDisplayName,
+                      accountType: senderPub?.accountType,
+                      roleLabel: senderPub?.role,
+                      city: senderPub?.homeCity,
+                      favoritePark: senderPub?.favoritePark || activeRoomLabel,
+                      bio: senderPub?.bio,
+                      avatarUrl: liveAvatar || undefined,
+                      totemAnimal: senderTotemAnimal,
+                      totemNickname: senderPub?.totemNickname,
+                      totemStage: senderTotemStage,
+                      ecoPoints: senderPub?.ecoPoints,
+                      contributionsCount: senderPub?.contributionsCount,
+                      isVerified: Boolean(senderPub?.identityVerified),
+                    });
+                  };
+
                   return (
                     <div key={msg.id} className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
                       <div
-                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs space-y-1 shadow-xs ${
+                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs space-y-1.5 shadow-xs ${
                           isMine
                             ? 'bg-emerald-600 text-white rounded-be-sm'
                             : 'bg-white dark:bg-slate-900 border border-stone-200 dark:border-white/10 text-slate-800 dark:text-slate-100 rounded-bs-sm'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-4 text-[11px]">
+                        <div className="flex items-center justify-between gap-3 text-[11px]">
                           <button
                             type="button"
                             disabled={isMine || !msg.userId || msg.userId === 'guest'}
-                            onClick={() => {
-                              if (!isMine && msg.userId && msg.userId !== 'guest') {
-                                handleRouteToDirectMessage({
-                                  uid: msg.userId,
-                                  displayName: msg.authorName,
-                                  avatarUrl: sanitizeImageUrl(msg.authorAvatar),
-                                  subtitle: activeRoomLabel,
-                                });
-                              }
-                            }}
-                            className={`font-bold truncate ${
+                            onClick={handleOpenRoomAuthor}
+                            className={`flex items-center gap-1.5 min-w-0 font-bold text-start ${
                               isMine
                                 ? 'text-emerald-100 cursor-default'
-                                : 'text-amber-700 dark:text-amber-400 hover:underline'
+                                : 'text-amber-700 dark:text-amber-400 hover:underline cursor-pointer'
                             }`}
                           >
-                            {isMine ? t.community.you : msg.authorName}
+                            <span className="flex items-center shrink-0">
+                              <ExplorerAvatar
+                                src={liveAvatar}
+                                name={senderDisplayName}
+                                sizeClass="w-6 h-6"
+                                borderClass={isMine ? 'border border-white/60' : 'border border-amber-500/45'}
+                                textClass="text-[9px]"
+                              />
+                              {senderTotemAnimal && (
+                                <span className="-ms-1.5 shrink-0">
+                                  <TotemMedallion3D
+                                    animalId={senderTotemAnimal}
+                                    stage={senderTotemStage}
+                                    size="xs"
+                                    className="!w-5 !h-5"
+                                  />
+                                </span>
+                              )}
+                            </span>
+                            <span className="truncate">
+                              {isMine ? t.community.you : senderDisplayName}
+                            </span>
+                            {senderPub?.identityVerified && !isMine && (
+                              <ShieldCheck className="w-3 h-3 text-emerald-500 shrink-0" />
+                            )}
                           </button>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className={isMine ? 'text-emerald-100/80' : 'text-slate-400'}>
@@ -1911,6 +2486,12 @@ export const SocialView: React.FC<SocialViewProps> = ({
       {/* TAB 3: EXPLORERS, GUIDES & SHOPS NETWORK */}
       {subTab === 'network' && (
         <div className="space-y-4">
+          <MonthlyEcoLeaderboardCard
+            publicProfiles={publicProfiles}
+            currentUid={authUser?.uid}
+            currentUserProfile={userProfile}
+            onOpenReferral={onOpenReferral || onOpenProfile}
+          />
           <div className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-4 sm:p-5 space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
@@ -1969,6 +2550,41 @@ export const SocialView: React.FC<SocialViewProps> = ({
                 );
               })}
             </div>
+
+            {/* Totem Animal Filter Bar */}
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-stone-200/70 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setNetworkTotemFilter('ALL')}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                  networkTotemFilter === 'ALL'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-stone-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-white/10'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{tr('Tous les Totems', 'All Totems', 'كل الطوطم')}</span>
+              </button>
+              {TOTEM_ANIMALS_CATALOG.map((animal) => {
+                const locAnimal = localizeTotemAnimal(animal, lang);
+                const isSelected = networkTotemFilter === animal.id;
+                return (
+                  <button
+                    key={animal.id}
+                    type="button"
+                    onClick={() => setNetworkTotemFilter(animal.id)}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-stone-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <span aria-hidden="true">{animal.emoji}</span>
+                    <span>{locAnimal.name}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {filteredMembers.length === 0 ? (
@@ -1994,29 +2610,31 @@ export const SocialView: React.FC<SocialViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredMembers.map((member) => {
                 const isFollowing = followedUids.includes(member.uid);
+                const memberTotemLoc = member.totemAnimal
+                  ? localizeTotemAnimal(resolveTotemAnimal(member.totemAnimal), lang)
+                  : null;
                 return (
                   <article
                     key={member.uid}
                     className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedExplorerMember(member)}
+                        className="w-full flex items-start justify-between gap-3 text-start hover:opacity-85 transition cursor-pointer"
+                      >
                         <div className="flex items-center gap-3 min-w-0">
-                          {member.avatarUrl ? (
-                            <img
-                              src={member.avatarUrl}
-                              alt={member.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-12 h-12 rounded-full object-cover border border-amber-500/40 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-12 h-12 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold text-sm flex items-center justify-center shrink-0">
-                              {member.displayName.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
+                          <ExplorerAvatar
+                            src={member.avatarUrl}
+                            name={member.displayName}
+                            sizeClass="w-14 h-14"
+                            borderClass="border-2 border-amber-500/50"
+                            textClass="text-sm"
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate hover:underline">
                                 {member.displayName}
                               </h3>
                               {member.isVerified && (
@@ -2032,7 +2650,33 @@ export const SocialView: React.FC<SocialViewProps> = ({
                             </p>
                           </div>
                         </div>
-                      </div>
+                        {member.totemAnimal && (
+                          <div className="shrink-0">
+                            <TotemMedallion3D
+                              animalId={member.totemAnimal}
+                              stage={member.totemStage || 1}
+                              size="xs"
+                              className="!w-11 !h-11"
+                            />
+                          </div>
+                        )}
+                      </button>
+
+                      {memberTotemLoc && (
+                        <div className="rounded-2xl bg-stone-100/85 dark:bg-white/[0.04] border border-stone-200/80 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {member.totemNickname
+                                ? `${member.totemNickname} · ${memberTotemLoc.name}`
+                                : memberTotemLoc.name}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
+                            {tr('Niv.', 'Lv.', 'م')} {member.totemStage || 1}/5
+                          </span>
+                        </div>
+                      )}
 
                       {member.bio && (
                         <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
@@ -2102,10 +2746,17 @@ export const SocialView: React.FC<SocialViewProps> = ({
             contributions={siteContributions}
             authUser={authUser}
             userProfile={userProfile}
+            publicProfiles={publicProfiles}
+            selfTotem={{
+              animalId: resolvedMyTotem.animal.id,
+              nickname: userProfile.totemNickname,
+              stage: resolvedMyTotem.stageInfo.stage,
+            }}
             onSignInGoogle={() => void onSignInGoogle()}
             onPublishContribution={onPublishSiteContribution}
             onDeleteContribution={onDeleteSiteContribution}
             onStartPrivateChat={(target) => handleRouteToDirectMessage(target)}
+            onInspectMember={setSelectedExplorerMember}
             verifiedUserIds={verifiedUserIds}
           />
         </div>
@@ -2132,6 +2783,19 @@ export const SocialView: React.FC<SocialViewProps> = ({
           />
         </div>
       )}
+
+      {/* EXPLORER & TOTEM DETAIL MODAL */}
+      <ExplorerProfileModal
+        member={selectedExplorerMember}
+        isSelf={Boolean(authUser?.uid && selectedExplorerMember?.uid === authUser.uid)}
+        isFollowing={Boolean(
+          selectedExplorerMember && followedUids.includes(selectedExplorerMember.uid)
+        )}
+        onClose={() => setSelectedExplorerMember(null)}
+        onToggleFollow={toggleFollowMember}
+        onSendMessage={handleRouteToDirectMessage}
+        onOpenOwnTotemSettings={onOpenTotemSettings}
+      />
     </div>
   );
 };

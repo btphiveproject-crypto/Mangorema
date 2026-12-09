@@ -928,8 +928,7 @@ export const EcoChallengesSection: React.FC<EcoChallengesSectionProps> = ({
 
   const computed = computeEcoProgress(completions);
   const localizedRankLabel = localizeEcoRankLabel(computed.currentRankLabel, lang);
-  const effectiveEcoPoints =
-    completions.length > 0 ? computed.ecoPoints : (ecoPoints ?? 0);
+  const effectiveEcoPoints = Math.max(ecoPoints ?? 0, computed.ecoPoints);
   const effectiveUnlockedIds = new Set<string>([
     ...computed.unlockedBadgeIds,
     ...(unlockedBadgeIds || []),

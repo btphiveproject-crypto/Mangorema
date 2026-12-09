@@ -101,6 +101,8 @@ interface PhotoGalleryViewProps {
   onDismissAd?: (adId: string) => void;
   onUpgradeAdFree?: () => void;
   onNavigateTab?: (tab: TabType) => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
 }
 
 export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
@@ -123,6 +125,8 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
   onDismissAd,
   onUpgradeAdFree,
   onNavigateTab,
+  userEcoPoints,
+  onRedeemAdFreePass,
 }) => {
   const { lang, isRTL, locale, t, tr } = useLanguage();
 
@@ -905,10 +909,12 @@ export const PhotoGalleryView: React.FC<PhotoGalleryViewProps> = ({
         placement="galerie"
         compact
         isFreeTier={isFreeTier}
-        isDismissed={dismissedAdIds.includes('ad-galerie-optique')}
+        dismissedAdIds={dismissedAdIds}
         onDismiss={onDismissAd}
         onNavigateTab={onNavigateTab}
         onUpgradeAdFree={onUpgradeAdFree}
+        userEcoPoints={userEcoPoints ?? userProfile?.ecoPoints ?? 0}
+        onRedeemAdFreePass={onRedeemAdFreePass}
       />
 
       {/* Fullscreen Photo Lightbox with Prev/Next Navigation */}

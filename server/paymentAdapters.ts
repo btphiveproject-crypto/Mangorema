@@ -12,7 +12,7 @@ import { isSafeExternalHttpsWebhook, sanitizePlainText, VALID_ID_RE } from './au
 
 export interface ServerCatalogEntry {
   id: string;
-  kind: 'activity' | 'rental' | 'product' | 'shuttle';
+  kind: 'activity' | 'rental' | 'product' | 'shuttle' | 'accommodation';
   unitPrice: number;
   depositUnitAmount?: number;
   title: string;
@@ -23,6 +23,7 @@ export interface ServerCatalogEntry {
   storeName?: string;
   deliveryAvailable?: boolean;
   storeDeliveryFee?: number;
+  stopPrices?: Record<string, number>;
 }
 
 export interface ServerPaymentRecord {
@@ -52,6 +53,9 @@ export interface ServerPaymentRecord {
   refundedAtLabel?: string;
   gatewayMode?: 'LIVE_GATEWAY' | 'SANDBOX_ADAPTER';
   externalTransactionId?: string;
+  pointsDiscountXaf?: number;
+  pointsRedeemed?: number;
+  pointsTierId?: string;
 }
 
 export interface ServerStoreOffer {
@@ -68,7 +72,7 @@ export interface ServerStoreOffer {
 
 export interface CheckoutItemPayload {
   refId: string;
-  kind: 'activity' | 'rental' | 'product' | 'shuttle';
+  kind: 'activity' | 'rental' | 'product' | 'shuttle' | 'accommodation';
   quantity: number;
   rentalDays?: number;
   fulfillmentMode?: 'IN_PERSON' | 'PICKUP' | 'DELIVERY';
@@ -78,6 +82,13 @@ export interface CheckoutItemPayload {
     guideIncluded?: boolean;
     mealPackIncluded?: boolean;
     offerId?: string;
+    boardingStopId?: string;
+    boardingStopName?: string;
+    boardingStopTime?: string;
+    checkInDate?: string;
+    checkOutDate?: string;
+    nights?: number;
+    linkedShuttleId?: string;
   };
 }
 
@@ -97,10 +108,169 @@ export const SEEDED_ENTRIES: ServerCatalogEntry[] = [
   { id: 'evt-4', kind: 'activity', unitPrice: 0, title: 'Restauration Mangrove & Lagune Wonga', maxQty: 30, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Officiel' },
   { id: 'evt-5', kind: 'activity', unitPrice: 18000, title: 'Trek des Crêtes & Kinguélé', maxQty: 20, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Officiel' },
   // Shuttles
-  { id: 'shut-1', kind: 'shuttle', unitPrice: 5000, title: 'Navette Minibus 15 Places Mondah', maxQty: 15, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Transports' },
-  { id: 'shut-2', kind: 'shuttle', unitPrice: 10000, title: '4x4 Tout-Terrain Cap Estérias', maxQty: 6, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Transports' },
-  { id: 'shut-3', kind: 'shuttle', unitPrice: 18000, title: 'Pirogue Rapide Pongara', maxQty: 14, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Transports' },
-  { id: 'shut-4', kind: 'shuttle', unitPrice: 7500, title: 'Navette Express Owendo', maxQty: 14, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Transports' },
+  {
+    id: 'shut-1',
+    kind: 'shuttle',
+    unitPrice: 5000,
+    title: 'Navette Minibus 15 Places Mondah',
+    maxQty: 15,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-1-stop-0': 5000,
+      'shut-1-stop-1': 4000,
+      'shut-1-stop-2': 3000,
+      'shut-1-stop-3': 2000,
+    },
+  },
+  {
+    id: 'shut-2',
+    kind: 'shuttle',
+    unitPrice: 10000,
+    title: '4x4 Tout-Terrain Cap Estérias',
+    maxQty: 6,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-2-stop-0': 10000,
+      'shut-2-stop-1': 8000,
+      'shut-2-stop-2': 5000,
+    },
+  },
+  {
+    id: 'shut-3',
+    kind: 'shuttle',
+    unitPrice: 18000,
+    title: 'Pirogue Rapide Pongara',
+    maxQty: 14,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-3-stop-0': 18000,
+      'shut-3-stop-1': 12000,
+      'shut-3-stop-2': 9000,
+    },
+  },
+  {
+    id: 'shut-4',
+    kind: 'shuttle',
+    unitPrice: 7500,
+    title: 'Navette Express Owendo → Kango',
+    maxQty: 14,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-4-stop-0': 7500,
+      'shut-4-stop-1': 6000,
+      'shut-4-stop-2': 4500,
+      'shut-4-stop-3': 3000,
+    },
+  },
+  {
+    id: 'shut-5',
+    kind: 'shuttle',
+    unitPrice: 8500,
+    title: 'Minibus Gare PK8 → Cocobeach',
+    maxQty: 15,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-5-stop-0': 8500,
+      'shut-5-stop-1': 7000,
+      'shut-5-stop-2': 5500,
+      'shut-5-stop-3': 3500,
+      'shut-5-stop-4': 2500,
+    },
+  },
+  {
+    id: 'shut-6',
+    kind: 'shuttle',
+    unitPrice: 12000,
+    title: '4x4 Léon Mba → Cocobeach',
+    maxQty: 5,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-6-stop-0': 12000,
+      'shut-6-stop-1': 10500,
+      'shut-6-stop-2': 7000,
+      'shut-6-stop-3': 3500,
+    },
+  },
+  {
+    id: 'shut-7',
+    kind: 'shuttle',
+    unitPrice: 5500,
+    title: 'Minibus Ntoum → Cocobeach',
+    maxQty: 15,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-7-stop-0': 5500,
+      'shut-7-stop-1': 3500,
+      'shut-7-stop-2': 2000,
+    },
+  },
+  {
+    id: 'shut-8',
+    kind: 'shuttle',
+    unitPrice: 6500,
+    title: 'Minibus PK8 → Kango Centre',
+    maxQty: 15,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-8-stop-0': 6500,
+      'shut-8-stop-1': 5500,
+      'shut-8-stop-2': 4000,
+      'shut-8-stop-3': 2500,
+      'shut-8-stop-4': 2000,
+    },
+  },
+  {
+    id: 'shut-9',
+    kind: 'shuttle',
+    unitPrice: 11000,
+    title: '4x4 Kango → Kinguélé',
+    maxQty: 6,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-9-stop-0': 11000,
+      'shut-9-stop-1': 7500,
+      'shut-9-stop-2': 4500,
+    },
+  },
+  {
+    id: 'shut-10',
+    kind: 'shuttle',
+    unitPrice: 22000,
+    title: 'Pirogue Port Owendo → Nyonié',
+    maxQty: 12,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-10-stop-0': 22000,
+      'shut-10-stop-1': 14000,
+      'shut-10-stop-2': 8000,
+    },
+  },
+  {
+    id: 'shut-11',
+    kind: 'shuttle',
+    unitPrice: 28000,
+    title: '4x4 Owendo → Parc National de la Lopé',
+    maxQty: 8,
+    ownerUserId: 'mangorema_official',
+    ownerName: 'MANGOREMA Transports',
+    stopPrices: {
+      'shut-11-stop-0': 28000,
+      'shut-11-stop-1': 25000,
+      'shut-11-stop-2': 21000,
+      'shut-11-stop-3': 14000,
+      'shut-11-stop-4': 6000,
+    },
+  },
   // Rentals (per day + deposit)
   { id: 'rent-1', kind: 'rental', unitPrice: 6500, depositUnitAmount: 30000, title: 'Tente Dôme Bivouac Équatorial 3P', maxQty: 10, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Location' },
   { id: 'rent-2', kind: 'rental', unitPrice: 4500, depositUnitAmount: 20000, title: 'Sac à Dos Trekking Forêt Profonde 65L+10L', maxQty: 10, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Location' },
@@ -118,6 +288,21 @@ export const SEEDED_ENTRIES: ServerCatalogEntry[] = [
   { id: 'prod-7', kind: 'product', unitPrice: 12500, title: 'Gourde Isotherme Gravée MANGOREMA 1L', maxQty: 30, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Officiel' },
   { id: 'prod-8', kind: 'product', unitPrice: 15000, title: 'T-Shirt Technique Éco-Fibre MANGOREMA', maxQty: 30, ownerUserId: 'mangorema_official', ownerName: 'MANGOREMA Officiel' },
   { id: 'prod-9', kind: 'product', unitPrice: 38500, title: 'Bâtons de Randonnée Carbone Télescopiques', maxQty: 20, ownerUserId: 'mangorema_official', ownerName: 'Boutique MANGOREMA' },
+  // Tourist-zone accommodations (per night)
+  { id: 'site-hotel-pongara-lodge', kind: 'accommodation', unitPrice: 75000, title: 'Pongara Oceanfront Eco-Hôtel', maxQty: 18, ownerUserId: 'mangorema_official', ownerName: 'Pongara Eco-Hôtel' },
+  { id: 'site-hotel-nyonie-safari', kind: 'accommodation', unitPrice: 92000, title: 'Hôtel-Lodge Savane de Nyonié', maxQty: 12, ownerUserId: 'mangorema_official', ownerName: 'Nyonié Lodge' },
+  { id: 'site-hotel-lope-rail', kind: 'accommodation', unitPrice: 68000, title: 'Hôtel de la Lopé & Mont Brazza', maxQty: 24, ownerUserId: 'mangorema_official', ownerName: 'Hôtel de la Lopé' },
+  { id: 'site-hotel-loango-iguiela', kind: 'accommodation', unitPrice: 110000, title: 'Loango Laguna Sanctuary Hôtel', maxQty: 10, ownerUserId: 'mangorema_official', ownerName: 'Loango Sanctuary' },
+  { id: 'site-guesthouse-cap-canopee', kind: 'accommodation', unitPrice: 38000, title: 'Maison d’Hôtes Villa Canopée Cap Estérias', maxQty: 6, ownerUserId: 'mangorema_official', ownerName: 'Villa Canopée' },
+  { id: 'site-guesthouse-makokou-ivindo', kind: 'accommodation', unitPrice: 32000, title: 'Maison d’Hôtes des Chutes · Makokou', maxQty: 5, ownerUserId: 'mangorema_official', ownerName: 'Écoguides Makokou' },
+  { id: 'site-guesthouse-lambarene-lacs', kind: 'accommodation', unitPrice: 35000, title: 'Maison d’Hôtes Ogooué & Lacs', maxQty: 7, ownerUserId: 'mangorema_official', ownerName: 'Ogooué & Lacs' },
+  { id: 'site-guesthouse-akanda-mangrove', kind: 'accommodation', unitPrice: 40000, title: 'Maison d’Hôtes Les Palétuviers d’Akanda', maxQty: 4, ownerUserId: 'mangorema_official', ownerName: 'Palétuviers Akanda' },
+  { id: 'site-camp-mondah-clairiere', kind: 'accommodation', unitPrice: 12000, title: 'Aire de Camping Clairière Okoumé (Mondah)', maxQty: 12, ownerUserId: 'mangorema_official', ownerName: 'Camping ANPN Mondah' },
+  { id: 'site-camp-pongara-plage', kind: 'accommodation', unitPrice: 15000, title: 'Campement Côtier Tortues Luth (Pongara)', maxQty: 10, ownerUserId: 'mangorema_official', ownerName: 'Campement Pongara' },
+  { id: 'site-camp-kango-komo', kind: 'accommodation', unitPrice: 10000, title: 'Camping Rive du Komo · Kango', maxQty: 14, ownerUserId: 'mangorema_official', ownerName: 'Campement Komo' },
+  { id: 'site-bivouac-djidji', kind: 'accommodation', unitPrice: 18000, title: 'Bivouac Hamacs des Chutes de Djidji', maxQty: 8, ownerUserId: 'mangorema_official', ownerName: 'Bivouac Ivindo' },
+  { id: 'site-bivouac-kinguele', kind: 'accommodation', unitPrice: 14000, title: 'Bivouac Crête des Orchidées (Kinguélé)', maxQty: 6, ownerUserId: 'mangorema_official', ownerName: 'Bivouac Cristal' },
+  { id: 'site-bivouac-nyonie', kind: 'accommodation', unitPrice: 16000, title: 'Bivouac Éléphants & Plage · Nyonié', maxQty: 8, ownerUserId: 'mangorema_official', ownerName: 'Bivouac Nyonié' },
 ];
 
 export const SEEDED_CATALOG_IDS = new Set(SEEDED_ENTRIES.map((e) => e.id));
@@ -203,6 +388,14 @@ export function calculateAuthoritativeTotals(params: {
     }
 
     let effectiveUnitPrice = catalogEntry.unitPrice;
+    if (
+      catalogEntry.kind === 'shuttle' &&
+      item.meta?.boardingStopId &&
+      catalogEntry.stopPrices &&
+      typeof catalogEntry.stopPrices[item.meta.boardingStopId] === 'number'
+    ) {
+      effectiveUnitPrice = Math.max(0, Math.round(catalogEntry.stopPrices[item.meta.boardingStopId]));
+    }
     const requestedOfferId =
       typeof item.meta?.offerId === 'string' && VALID_ID_RE.test(item.meta.offerId.trim())
         ? item.meta.offerId.trim()
@@ -234,6 +427,12 @@ export function calculateAuthoritativeTotals(params: {
       const days = Math.min(30, Math.max(1, Math.floor(Number(item.rentalDays || 1))));
       lineSubtotal = effectiveUnitPrice * days * qty;
       lineDeposit = (catalogEntry.depositUnitAmount || 0) * qty;
+    } else if (catalogEntry.kind === 'accommodation') {
+      const nights = Math.min(
+        30,
+        Math.max(1, Math.floor(Number(item.rentalDays || item.meta?.nights || 1))),
+      );
+      lineSubtotal = effectiveUnitPrice * nights * qty;
     } else if (catalogEntry.kind === 'activity') {
       let addons = 0;
       if (item.meta?.shuttleIncluded) addons += 5000;
@@ -438,6 +637,15 @@ export async function executeExternalPaymentBridge(params: {
   cardExpiry?: string;
   cardCvv?: string;
 }): Promise<GatewayAdapterResult> {
+  if (params.amountXaf === 0) {
+    return {
+      ok: true,
+      payerLabel: 'Points Activité 100%',
+      outcome: 'CONFIRMED',
+      gatewayMode: 'SANDBOX_ADAPTER',
+    };
+  }
+
   const localValidation = initiatePaymentGatewayAdapter(params);
   if (localValidation.ok === false) {
     return localValidation;

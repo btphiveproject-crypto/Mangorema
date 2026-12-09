@@ -32,6 +32,10 @@ import { useCart } from '../contexts/CartContext';
 import { getCurrentIdToken } from '../firebase';
 import { getGuestOrderControlToken, setGuestOrderControlToken } from '../utils/guestOrderTokens';
 import { GABON_DELIVERY_ZONES } from '../data/gabonZones';
+import {
+  POINTS_DISCOUNT_TIERS,
+  computeDiscountForPointsTier,
+} from '../data/activityPoints';
 import { MarketplaceOrder, PaymentMethodType, UnifiedCartItem } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 import { localizeDeliveryZone } from '../i18n/catalogTranslations';
@@ -39,6 +43,7 @@ import { localizeDeliveryZone } from '../i18n/catalogTranslations';
 interface UnifiedCartModalProps {
   userId?: string | null;
   userPhone?: string;
+  userEcoPoints?: number;
   onOrderCompleted: (order: MarketplaceOrder) => Promise<void> | void;
   onOrderStatusUpdated?: (order: MarketplaceOrder) => Promise<void> | void;
   onStockUpdated?: (stockMap: Record<string, number>) => void;
@@ -55,6 +60,7 @@ function generateIdempotencyKey(): string {
 export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
   userId,
   userPhone = '074 12 34 56',
+  userEcoPoints = 0,
   onOrderCompleted,
   onOrderStatusUpdated,
   onStockUpdated,
@@ -70,8 +76,6 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
     setDeliveryZoneId,
     selectedDeliveryZone,
     depositTotal,
-    platformCommission,
-    grandTotal,
     hasDeliveryItem,
     isCartOpen,
     setIsCartOpen,
@@ -79,7 +83,22 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
     toggleItemFulfillment,
     removeItem,
     clearCart,
+    selectedPointsTierId,
+    setSelectedPointsTierId,
   } = useCart();
+
+  const {
+    tier: activePointsTier,
+    pointsToSpend: pointsToRedeem,
+    discountXaf: pointsDiscountXaf,
+  } = computeDiscountForPointsTier({
+    tierId: selectedPointsTierId,
+    availablePoints: userEcoPoints,
+    eligibleSubtotalXaf: itemsSubtotal,
+  });
+  const netItemsSubtotal = Math.max(0, itemsSubtotal - pointsDiscountXaf);
+  const netCommission = Math.round(netItemsSubtotal * 0.1);
+  const netGrandTotal = netItemsSubtotal + deliveryFee;
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>('AIRTEL');
   const [payerPhone, setPayerPhone] = useState(userPhone);
@@ -222,6 +241,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
           cardCvv: cardCvv.trim(),
           deliveryZoneId: hasDeliveryItem ? deliveryZoneId : undefined,
           deliveryAddress: formattedAddress,
+          redeemPointsTierId: activePointsTier ? activePointsTier.id : undefined,
+          availableEcoPoints: activePointsTier ? userEcoPoints : undefined,
           items: items.map((item) => ({
             refId: item.refId,
             kind: item.kind,
@@ -271,6 +292,13 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
         vendorSplits: rec.vendorSplits,
         timestamp: rec.timestamp,
         receiptHash: rec.receiptHash,
+        ...(typeof rec.pointsDiscountXaf === 'number' && rec.pointsDiscountXaf > 0
+          ? {
+              pointsDiscountXaf: rec.pointsDiscountXaf,
+              pointsRedeemed: rec.pointsRedeemed,
+              pointsTierId: rec.pointsTierId,
+            }
+          : {}),
       };
 
       setSnapshotItems(itemsCopy);
@@ -356,6 +384,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
         return tr('Boutique', 'Shop', 'المتجر');
       case 'shuttle':
         return tr('Navette', 'Shuttle', 'حافلة');
+      case 'accommodation':
+        return tr('Hébergement', 'Lodging', 'إقامة');
     }
   };
 
@@ -447,6 +477,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                     const lineTotal =
                       item.kind === 'rental'
                         ? item.unitPrice * (item.rentalDays || 1) * item.quantity
+                        : item.kind === 'accommodation'
+                        ? item.unitPrice * (item.rentalDays || item.meta?.nights || 1) * item.quantity
                         : (item.unitPrice + addons) * item.quantity;
 
                     return (
@@ -581,12 +613,68 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                   </div>
                 )}
 
+                {/* Points Activity Discount Redemption */}
+                <div className="bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-500/35 rounded-2xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{tr('Convertir vos Points d’Activité', 'Redeem Activity Points', 'استبدال نقاط النشاط')}</span>
+                    </span>
+                    <span className="font-mono font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      {userEcoPoints.toLocaleString(locale)} pts
+                    </span>
+                  </div>
+
+                  {!userId ? (
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400">
+                      {tr(
+                        'Connectez votre compte Google pour convertir vos points en réduction FCFA.',
+                        'Sign in with Google to redeem your points for FCFA discounts.',
+                        'سجل الدخول بحساب Google لاستبدال نقاطك بخصم FCFA.'
+                      )}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {POINTS_DISCOUNT_TIERS.map((tier) => {
+                        const eligible = userEcoPoints >= tier.pointsCost && itemsSubtotal > 0;
+                        const active = selectedPointsTierId === tier.id && activePointsTier?.id === tier.id;
+                        const label = lang === 'en' ? tier.labelEn : lang === 'ar' ? tier.labelAr : tier.labelFr;
+                        return (
+                          <button
+                            key={tier.id}
+                            type="button"
+                            disabled={!eligible}
+                            onClick={() => setSelectedPointsTierId(active ? null : tier.id)}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[10px] font-bold border transition ${
+                              active
+                                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                                : eligible
+                                ? 'bg-white dark:bg-slate-900 border-emerald-500/35 text-emerald-800 dark:text-emerald-200 hover:border-emerald-500'
+                                : 'bg-stone-100 dark:bg-slate-900/50 border-stone-200 dark:border-white/5 text-slate-400 opacity-60 cursor-not-allowed'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
                 {/* Transparent Financial Summary */}
                 <div className="bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-1.5 text-xs tabular-nums">
                   <div className="flex justify-between text-slate-700 dark:text-slate-300">
                     <span>{tr('Sous-total articles & services', 'Items & services subtotal', 'المجموع الفرعي للسلع والخدمات')}</span>
                     <span className="font-mono font-semibold">{itemsSubtotal.toLocaleString(locale)} FCFA</span>
                   </div>
+                  {pointsDiscountXaf > 0 && (
+                    <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                      <span>
+                        {tr('Réduction Points', 'Points discount', 'خصم النقاط')} (-{pointsToRedeem} pts)
+                      </span>
+                      <span className="font-mono">-{pointsDiscountXaf.toLocaleString(locale)} FCFA</span>
+                    </div>
+                  )}
                   {deliveryFee > 0 && (
                     <div className="flex justify-between text-slate-700 dark:text-slate-300">
                       <span>{tr('Livraison', 'Delivery', 'التوصيل')} ({localizedSelectedZone.shortLabel})</span>
@@ -595,7 +683,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                   )}
                   <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
                     <span>{tr('Frais plateforme MANGOREMA (10% inclus)', 'MANGOREMA platform fee (10% incl.)', 'رسوم منصة MANGOREMA (تشمل 10%)')}</span>
-                    <span className="font-mono">{platformCommission.toLocaleString(locale)} FCFA</span>
+                    <span className="font-mono">{netCommission.toLocaleString(locale)} FCFA</span>
                   </div>
                   {depositTotal > 0 && (
                     <div className="flex justify-between text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
@@ -608,7 +696,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                       {tr('Total à régler maintenant', 'Total due now', 'الإجمالي المستحق الآن')}
                     </span>
                     <span className="text-lg font-black text-amber-700 dark:text-amber-400 font-mono">
-                      {grandTotal.toLocaleString(locale)} FCFA
+                      {netGrandTotal.toLocaleString(locale)} FCFA
                     </span>
                   </div>
                 </div>
@@ -831,7 +919,7 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      <span>{tr('Payer', 'Pay', 'ادفع')} {grandTotal.toLocaleString(locale)} FCFA</span>
+                      <span>{tr('Payer', 'Pay', 'ادفع')} {netGrandTotal.toLocaleString(locale)} FCFA</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
@@ -955,6 +1043,14 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                     <span>{activeOrder.depositTotal.toLocaleString(locale)} F</span>
                   </div>
                 )}
+                {activeOrder.pointsDiscountXaf && activeOrder.pointsDiscountXaf > 0 ? (
+                  <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                    <span>
+                      {tr('Réduction Points', 'Points Discount', 'خصم النقاط')} (-{activeOrder.pointsRedeemed || 0} pts):
+                    </span>
+                    <span>-{activeOrder.pointsDiscountXaf.toLocaleString(locale)} FCFA</span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between font-black text-amber-700 dark:text-amber-400 text-xs">
                   <span>{tr('Montant Débité :', 'Amount Charged:', 'المبلغ المخصوم:')}</span>
                   <span>{activeOrder.grandTotalCharged.toLocaleString(locale)} FCFA</span>

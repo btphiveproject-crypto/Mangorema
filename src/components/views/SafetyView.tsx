@@ -1,26 +1,84 @@
 import React from 'react';
-import { SafetyIncident } from '../../types';
+import {
+  CommunityTrail,
+  MapFieldMarker,
+  SafetyCheckinSession,
+  SafetyIncident,
+  TabType,
+  TrustedContact,
+  UserProfile,
+} from '../../types';
 import { SafetyMap } from '../SafetyMap';
+import { RangerChatSection } from '../RangerChatSection';
+import { TrailSafetyCheckinCard, StartSafetyCheckinInput } from '../TrailSafetyCheckinCard';
 import { SearchGroundingPanel } from '../GroundingPanels';
 import { WildlifeAlertsPanel } from '../WildlifeAlertsPanel';
-import { ShieldAlert, AlertTriangle, PhoneCall, Radio, CheckCircle, Info } from 'lucide-react';
+import { SponsoredAdCard } from '../SponsoredAdCard';
+import { ShieldAlert, AlertTriangle, PhoneCall, CheckCircle } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeIncident } from '../../i18n/catalogTranslations';
 
+interface AuthUserSummary {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
+
 interface SafetyViewProps {
   incidents: SafetyIncident[];
+  authUser?: AuthUserSummary | null;
+  userProfile?: UserProfile;
+  communityTrails?: CommunityTrail[];
+  mapFieldMarkers?: MapFieldMarker[];
+  onSignInGoogle?: () => void;
+  onNotifyToast?: (title: string, desc: string) => void;
   onOpenSOS: () => void;
   onAddIncident: (incident: Omit<SafetyIncident, 'id' | 'reportedAt'>) => void;
   onNotifyBanner?: (title: string, body: string) => void;
   onSyncNotificationsCount?: () => void;
+  isFreeTier?: boolean;
+  dismissedAdIds?: string[];
+  onDismissAd?: (adId: string) => void;
+  onUpgradeAdFree?: () => void;
+  onNavigateTab?: (tab: TabType) => void;
+  userEcoPoints?: number;
+  onRedeemAdFreePass?: () => Promise<void> | void;
+  activeSafetyCheckin?: SafetyCheckinSession | null;
+  recentSafetyCheckins?: SafetyCheckinSession[];
+  trustedContacts?: TrustedContact[];
+  userLastCoords?: [number, number];
+  onStartSafetyCheckin?: (input: StartSafetyCheckinInput) => Promise<void>;
+  onConfirmSafeReturn?: (session: SafetyCheckinSession) => Promise<void>;
+  onCancelSafetyCheckin?: (session: SafetyCheckinSession) => Promise<void>;
 }
 
 export const SafetyView: React.FC<SafetyViewProps> = ({
   incidents,
+  authUser = null,
+  userProfile,
+  communityTrails = [],
+  mapFieldMarkers = [],
+  onSignInGoogle,
+  onNotifyToast,
   onOpenSOS,
   onAddIncident,
   onNotifyBanner,
   onSyncNotificationsCount,
+  isFreeTier = false,
+  dismissedAdIds = [],
+  onDismissAd,
+  onUpgradeAdFree,
+  onNavigateTab,
+  userEcoPoints,
+  onRedeemAdFreePass,
+  activeSafetyCheckin = null,
+  recentSafetyCheckins = [],
+  trustedContacts = [],
+  userLastCoords = [0.4162, 9.4673],
+  onStartSafetyCheckin,
+  onConfirmSafeReturn,
+  onCancelSafetyCheckin,
 }) => {
   const { lang, t, tr } = useLanguage();
   return (
@@ -38,10 +96,21 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
 
       {/* Main 12-Column Responsive Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Safety Map + Incidents Feed */}
+        {/* Left Column: Safety Map + Real-Time Park Ranger Chat + Incidents Feed */}
         <div className="lg:col-span-7 space-y-5">
           {/* Safety Map with real-time hazard markers */}
           <SafetyMap incidents={incidents} onAddIncident={onAddIncident} />
+
+          {/* Real-Time Messaging with ANPN Park Rangers & Support Agent */}
+          <RangerChatSection
+            authUser={authUser}
+            userProfile={userProfile}
+            incidents={incidents}
+            communityTrails={communityTrails}
+            mapFieldMarkers={mapFieldMarkers}
+            onSignInGoogle={onSignInGoogle}
+            onNotifyToast={onNotifyToast}
+          />
 
           {/* Current Active Incidents Feed */}
           <div className="space-y-3 pt-1">
@@ -109,8 +178,22 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: SOS Trigger + Emergency Numbers + Veille ANPN + Wildlife Alerts */}
+        {/* Right Column: Safety Check-In + SOS Trigger + Emergency Numbers + Veille ANPN + Wildlife Alerts */}
         <div className="lg:col-span-5 space-y-5">
+          {onStartSafetyCheckin && onConfirmSafeReturn && onCancelSafetyCheckin && (
+            <TrailSafetyCheckinCard
+              activeSession={activeSafetyCheckin}
+              recentSessions={recentSafetyCheckins}
+              trustedContacts={trustedContacts}
+              currentCoords={userLastCoords}
+              explorerName={userProfile?.name || authUser?.displayName || 'Explorateur MANGOREMA'}
+              defaultParkName={userProfile?.favoritePark || 'Parc National de Pongara'}
+              onStartSession={onStartSafetyCheckin}
+              onConfirmSafeReturn={onConfirmSafeReturn}
+              onCancelSession={onCancelSafetyCheckin}
+            />
+          )}
+
           {/* SOS Big Emergency Trigger Banner */}
           <button
             type="button"
@@ -181,6 +264,19 @@ export const SafetyView: React.FC<SafetyViewProps> = ({
           <WildlifeAlertsPanel
             onNotifyBanner={onNotifyBanner}
             onSyncNotificationsCount={onSyncNotificationsCount}
+          />
+
+          {/* Native Free-Tier Partner Ad */}
+          <SponsoredAdCard
+            placement="safety"
+            compact
+            isFreeTier={isFreeTier}
+            dismissedAdIds={dismissedAdIds}
+            onDismiss={onDismissAd}
+            onNavigateTab={onNavigateTab}
+            onUpgradeAdFree={onUpgradeAdFree}
+            userEcoPoints={userEcoPoints ?? userProfile?.ecoPoints ?? 0}
+            onRedeemAdFreePass={onRedeemAdFreePass}
           />
         </div>
       </div>
