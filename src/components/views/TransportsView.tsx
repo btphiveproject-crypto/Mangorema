@@ -23,6 +23,7 @@ import {
 import { scheduleShuttleNotification } from '../../utils/notificationService';
 import { CategoryIcon } from '../CategoryIcon';
 import { SponsoredAdCard } from '../SponsoredAdCard';
+import { ShuttleDriverVehiclePanel, VehiclePlateBadge } from '../ShuttleDriverBadge';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeShuttle } from '../../i18n/catalogTranslations';
 import { useCart } from '../../contexts/CartContext';
@@ -475,9 +476,12 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1 leading-snug">
-                      {shuttle.model}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                      <h3 className="font-bold text-base text-slate-900 dark:text-white leading-snug">
+                        {shuttle.model}
+                      </h3>
+                      <VehiclePlateBadge plate={rawShuttle.vehiclePlate} compact />
+                    </div>
                   </div>
 
                   <div className="text-end shrink-0">
@@ -647,25 +651,25 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Driver Meta & Thumb-Friendly Actions */}
+                {/* Driver Photo, Vehicle Plate & Thumb-Friendly Actions */}
                 <div className="border-t border-slate-900/10 dark:border-white/10 pt-3 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-                    <span className="flex items-center gap-1.5 min-w-0 truncate">
-                      <Users className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="truncate">
-                        {t.transports.driverLabel} :{' '}
-                        <strong className="text-slate-900 dark:text-slate-200">{shuttle.driverName}</strong>
+                  <ShuttleDriverVehiclePanel
+                    driverName={shuttle.driverName}
+                    driverPhoto={rawShuttle.driverPhoto}
+                    vehicleType={shuttle.vehicleType || shuttle.type}
+                    vehicleModel={shuttle.model}
+                    vehiclePlate={rawShuttle.vehiclePlate}
+                  />
+
+                  <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 px-0.5">
+                    <span className="flex items-center gap-1.5 font-mono tabular-nums text-[11px]">
+                      <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>
+                        {t.transports.departureLabel} {shuttle.departureTime} · {t.transports.returnLabel} {shuttle.returnTime}
                       </span>
                     </span>
-                    <span className="flex items-center gap-2 font-mono tabular-nums text-[11px] shrink-0">
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                        {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING, lang)}
-                      </span>
-                      <span aria-hidden="true" className="text-slate-400">·</span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                        <span>{shuttle.departureTime}</span>
-                      </span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums text-[11px] shrink-0">
+                      {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING, lang)}
                     </span>
                   </div>
 

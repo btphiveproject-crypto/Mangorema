@@ -131,35 +131,38 @@ export const AccommodationBookingModal: React.FC<AccommodationBookingModalProps>
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto glass-card rounded-t-3xl sm:rounded-3xl p-4 sm:p-6 space-y-4 border border-white/60 dark:border-white/15"
+        className="w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto no-scrollbar glass-modal rounded-t-3xl sm:rounded-3xl border border-stone-200/85 dark:border-white/12 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-              {localized.categoryEmoji} {localized.categoryLabel} · {localized.touristZoneTypeLabel}
-            </span>
-            <h3 className="font-serif-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white mt-0.5 truncate">
-              {localized.localizedName}
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-              <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate">
-                {localized.localizedTouristZoneName} · {site.province}
+        <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#101613]/95 backdrop-blur-md border-b border-stone-200/85 dark:border-white/10 px-4 sm:px-6 pt-2.5 pb-3.5 sm:pt-4">
+          <div className="bottom-sheet-handle sm:hidden mb-2.5" aria-hidden="true" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                {localized.categoryEmoji} {localized.categoryLabel} · {localized.touristZoneTypeLabel}
               </span>
-            </p>
+              <h3 className="font-serif-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white mt-0.5 truncate">
+                {localized.localizedName}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="truncate">
+                  {localized.localizedTouristZoneName} · {site.province}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr('Fermer', 'Close', 'إغلاق')}
+              className="min-h-[44px] min-w-[44px] rounded-full bg-stone-100 dark:bg-white/10 border border-stone-200 dark:border-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tr('Fermer', 'Close', 'إغلاق')}
-            className="w-10 h-10 rounded-xl bg-stone-100 dark:bg-white/10 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
-        <form onSubmit={handleConfirm} className="space-y-4 text-xs">
+        <form onSubmit={handleConfirm} className="px-4 sm:px-6 pt-4 pb-0 space-y-4 text-xs">
           {/* Date Selector */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
@@ -372,17 +375,19 @@ export const AccommodationBookingModal: React.FC<AccommodationBookingModalProps>
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={!isDateRangeValid}
-            className="w-full min-h-[44px] px-4 py-3 rounded-2xl copper-gradient text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            <span>
-              {tr('Ajouter au panier & Finaliser', 'Add to Cart & Checkout', 'أضف إلى السلة وأكمل')}
-            </span>
-            <CheckCircle2 className="w-4 h-4" />
-          </button>
+          <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 pt-3 pb-4 pb-safe bg-white/95 dark:bg-[#101613]/95 backdrop-blur-md border-t border-stone-200/85 dark:border-white/10">
+            <button
+              type="submit"
+              disabled={!isDateRangeValid}
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl copper-gradient text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg active:scale-95 transition disabled:opacity-50"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>
+                {tr('Ajouter au panier & Finaliser', 'Add to Cart & Checkout', 'أضف إلى السلة وأكمل')}
+              </span>
+              <CheckCircle2 className="w-4 h-4" />
+            </button>
+          </div>
         </form>
       </div>
     </div>

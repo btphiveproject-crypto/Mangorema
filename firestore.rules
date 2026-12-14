@@ -1130,6 +1130,7 @@ service cloud.firestore {
           'routeCoordsJson', 'departureCoords', 'destinationCoords',
           'departureTime', 'returnTime', 'departureDateIso', 'price',
           'totalSeats', 'bookedSeats', 'driverName', 'driverPhone',
+          'driverPhoto', 'vehiclePlate', 'vehicleType',
           'vehicleStatus', 'partnerOwnerId', 'partnerName',
           'isProvincialRoute', 'gpsTrackingEnabled', 'visibility',
           'createdAt', 'updatedAt'
@@ -1156,6 +1157,9 @@ service cloud.firestore {
         && data.bookedSeats is int && data.bookedSeats >= 0 && data.bookedSeats <= data.totalSeats
         && data.driverName is string && data.driverName.size() <= 80
         && data.driverPhone is string && data.driverPhone.size() <= 32
+        && (!('driverPhoto' in data) || (data.driverPhoto is string && data.driverPhoto.size() <= 512))
+        && (!('vehiclePlate' in data) || (data.vehiclePlate is string && data.vehiclePlate.size() <= 24))
+        && (!('vehicleType' in data) || (data.vehicleType is string && data.vehicleType.size() <= 60))
         && data.vehicleStatus in ['Confirmé', 'Dernières places', 'Complet']
         && (!('partnerOwnerId' in data) || isValidId(data.partnerOwnerId))
         && (!('partnerName' in data) || (data.partnerName is string && data.partnerName.size() <= 80))
@@ -2321,6 +2325,7 @@ service cloud.firestore {
               'routeCoordsJson', 'departureCoords', 'destinationCoords',
               'departureTime', 'returnTime', 'departureDateIso', 'price',
               'totalSeats', 'bookedSeats', 'driverName', 'driverPhone',
+              'driverPhoto', 'vehiclePlate', 'vehicleType',
               'vehicleStatus', 'partnerName', 'isProvincialRoute',
               'gpsTrackingEnabled', 'visibility', 'updatedAt'
             ])

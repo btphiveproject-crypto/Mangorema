@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { WeatherWidget } from '../WeatherWidget';
 import { CategoryIcon } from '../CategoryIcon';
+import { ShuttleDriverAvatar, VehiclePlateBadge } from '../ShuttleDriverBadge';
 import { ECO_CHALLENGES_CATALOG } from '../../data/ecoChallenges';
 import { GABON_LANDSCAPES } from '../../data/gabonLandscapes';
 import { WeeklyEcoChallengesSection } from '../WeeklyEcoChallengesSection';
@@ -122,27 +123,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const totalChallenges = ECO_CHALLENGES_CATALOG.length;
 
   return (
-    <div className="space-y-6 sm:space-y-8 px-3.5 py-4 sm:p-6 pb-24 lg:pb-12">
+    <div className="space-y-7 sm:space-y-9 px-3.5 py-4 sm:p-6 pb-24 lg:pb-12">
       {/* Top Architectural Row: Photographic Hero + Live Park Weather */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* Cinematic Photographic Hero (7 cols on desktop) */}
         <div className="lg:col-span-7 flex flex-col justify-between gap-3.5 sm:gap-4">
-          <div className="relative rounded-3xl overflow-hidden border border-stone-200 dark:border-white/10 shadow-sm min-h-[245px] sm:min-h-[320px] flex flex-col justify-end flex-1 bg-[#080B09]">
+          <div className="relative rounded-3xl overflow-hidden border border-stone-200/80 dark:border-white/10 shadow-sm min-h-[260px] sm:min-h-[340px] flex flex-col justify-end flex-1 bg-[#080B09]">
             <img
               src={imgHeroMondah}
               alt={tr('Canopée du Parc National de la Mondah, Gabon', 'Mondah National Park Canopy, Gabon', 'ظلة محمية موندا الوطنية، الغابون')}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#080B09] via-[#080B09]/65 to-[#080B09]/20" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#080B09] via-[#080B09]/60 to-[#080B09]/20" />
 
-            <div className="relative z-10 p-4 sm:p-7 space-y-3 sm:space-y-4">
+            <div className="relative z-10 p-5 sm:p-7 space-y-3.5 sm:space-y-4">
               {/* Quiet unboxed kicker + Brand emblem */}
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] sm:text-xs font-semibold text-amber-300 tracking-wide truncate">
+                <p className="text-xs font-semibold text-amber-300 tracking-wide truncate">
                   {t.home.heroBadge} <span aria-hidden="true">·</span> {t.header.tagline}
                 </p>
-                <div className="w-11 h-11 rounded-2xl overflow-hidden border border-amber-400/50 bg-[#080B09] shrink-0 hidden sm:flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl overflow-hidden border border-amber-400/45 bg-[#080B09] shrink-0 hidden sm:flex items-center justify-center">
                   <img
                     src="/assets/aistudio/Gemini_Generated_Image_vn51dfvn51dfvn51__1__8a19ee16.jpeg"
                     referrerPolicy="no-referrer"
@@ -165,11 +166,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               {/* Primary Hero Actions */}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                 <button
                   type="button"
                   onClick={() => onNavigateTab('sorties')}
-                  className="min-h-[42px] sm:min-h-[44px] px-4 sm:px-5 py-2 copper-gradient text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-1.5 sm:gap-2 shadow-sm hover:brightness-105 active:scale-95 transition whitespace-nowrap"
+                  className="min-h-[44px] px-5 py-2.5 copper-gradient text-slate-950 font-extrabold text-xs rounded-xl flex items-center gap-2 shadow-sm hover:brightness-105 active:scale-95 transition whitespace-nowrap"
                 >
                   <Compass className="w-4 h-4 shrink-0" />
                   <span>{t.home.poleExpeditions}</span>
@@ -178,46 +179,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('explorer')}
-                  className="min-h-[42px] sm:min-h-[44px] px-3.5 sm:px-4 py-2 bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 sm:gap-2 active:scale-95 transition whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white font-bold text-xs rounded-xl flex items-center gap-2 active:scale-95 transition whitespace-nowrap"
                 >
                   <MapPin className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>{t.nav.explorer}</span>
                 </button>
               </div>
 
-              {/* Tabular Telemetry Strip (hidden on narrow mobile for calmer visual breathing room) */}
-              <div className="hidden sm:grid grid-cols-3 gap-4 pt-3 border-t border-white/15 text-white">
+              {/* Tabular Live Metrics Strip */}
+              <div className="hidden sm:grid grid-cols-3 gap-4 pt-3.5 border-t border-white/15 text-white">
                 <div>
                   <span className="font-mono font-bold text-base sm:text-lg text-amber-300 block tabular-nums">
-                    1 420+
+                    {events.length}
                   </span>
-                  <span className="text-[11px] text-stone-300">{t.home.statHikers}</span>
+                  <span className="text-xs text-stone-300">
+                    {tr('Expéditions actives', 'Active trips', 'رحلات نشطة')}
+                  </span>
                 </div>
                 <div>
                   <span className="font-mono font-bold text-base sm:text-lg text-white block tabular-nums">
-                    {t.home.statParksCount}
+                    {shuttles.length}
                   </span>
-                  <span className="text-[11px] text-stone-300">{t.home.statParks}</span>
+                  <span className="text-xs text-stone-300">
+                    {tr('Lignes navettes', 'Shuttle lines', 'خطوط نقل')}
+                  </span>
                 </div>
                 <div>
                   <span className="font-mono font-bold text-base sm:text-lg text-emerald-300 block tabular-nums">
                     100%
                   </span>
-                  <span className="text-[11px] text-stone-300">{t.home.statMobileMoney}</span>
+                  <span className="text-xs text-stone-300">{t.home.statMobileMoney}</span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* 4-Action Quick Strip (horizontal scrollable rail on mobile, 4-col grid on sm+) */}
-          <div className="flex sm:grid sm:grid-cols-4 gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+          {/* 4-Action Field Quick Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={onOpenGPSTracker}
-              className="min-h-[44px] sm:min-h-[54px] glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl px-3.5 py-2 sm:p-2.5 flex items-center justify-center gap-2 text-center transition active:scale-95 shrink-0"
+              className="min-h-[46px] glass-card border border-stone-200/80 dark:border-white/12 hover:border-amber-500/60 rounded-2xl px-3 py-2 flex items-center justify-center gap-2 text-center transition active:scale-95"
             >
               <Navigation className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
                 {t.home.quickGps}
               </span>
             </button>
@@ -225,10 +230,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onOpenShuttles}
-              className="min-h-[44px] sm:min-h-[54px] glass-card border border-white/60 dark:border-white/12 hover:border-emerald-500/55 rounded-2xl px-3.5 py-2 sm:p-2.5 flex items-center justify-center gap-2 text-center transition active:scale-95 shrink-0"
+              className="min-h-[46px] glass-card border border-stone-200/80 dark:border-white/12 hover:border-emerald-500/60 rounded-2xl px-3 py-2 flex items-center justify-center gap-2 text-center transition active:scale-95"
             >
               <Bus className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
                 {t.home.quickShuttles}
               </span>
             </button>
@@ -236,10 +241,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onOpenChecklist}
-              className="min-h-[44px] sm:min-h-[54px] glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl px-3.5 py-2 sm:p-2.5 flex items-center justify-center gap-2 text-center transition active:scale-95 shrink-0"
+              className="min-h-[46px] glass-card border border-stone-200/80 dark:border-white/12 hover:border-amber-500/60 rounded-2xl px-3 py-2 flex items-center justify-center gap-2 text-center transition active:scale-95"
             >
               <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
                 {t.home.quickChecklist}
               </span>
             </button>
@@ -247,10 +252,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={onOpenSOS}
-              className="min-h-[44px] sm:min-h-[54px] bg-red-50 dark:bg-red-950/35 border border-red-200 dark:border-red-500/40 hover:border-red-500 rounded-2xl px-3.5 py-2 sm:p-2.5 flex items-center justify-center gap-2 text-center transition active:scale-95 shrink-0"
+              className="min-h-[46px] bg-red-50/95 dark:bg-red-950/40 border border-red-200 dark:border-red-500/40 hover:border-red-500 rounded-2xl px-3 py-2 flex items-center justify-center gap-2 text-center transition active:scale-95"
             >
               <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
-              <span className="text-xs font-bold text-red-700 dark:text-red-300 whitespace-nowrap">
+              <span className="text-xs font-bold text-red-700 dark:text-red-300 whitespace-nowrap truncate">
                 {t.home.quickSos}
               </span>
             </button>
@@ -263,120 +268,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </div>
 
-      {/* Pôles d'Activités Section (clean horizontal strip on mobile, 4 cols on sm+) */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="font-serif-display text-base sm:text-xl font-bold text-slate-900 dark:text-white truncate">
-              {t.home.universeTitle}
-            </h2>
-            <p className="text-[11px] sm:text-xs text-amber-700 dark:text-amber-400 font-semibold truncate">
-              {t.home.universeSubtitle}
-            </p>
-          </div>
-          {onOpenPresentation && (
-            <button
-              type="button"
-              onClick={onOpenPresentation}
-              className="min-h-[40px] px-3 rounded-xl glass-surface border border-white/60 dark:border-white/12 hover:border-amber-500/60 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 transition shrink-0 whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span>{tr('Présentation', 'Overview', 'العرض التقديمي')}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex sm:grid sm:grid-cols-4 gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => onNavigateTab('sorties')}
-            className="group min-w-[155px] sm:min-w-0 glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 text-start transition active:scale-[0.98] shrink-0"
-          >
-            <CategoryIcon
-              category="expeditions"
-              size="md"
-              className="group-hover:scale-105 transition-transform"
-            />
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                {t.home.poleExpeditions}
-              </span>
-              <span className="hidden sm:block text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {t.home.hubSubExpeditions}
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenShuttles}
-            className="group min-w-[155px] sm:min-w-0 glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 text-start transition active:scale-[0.98] shrink-0"
-          >
-            <CategoryIcon
-              category="navettes"
-              size="md"
-              className="group-hover:scale-105 transition-transform"
-            />
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                {t.home.poleShuttles}
-              </span>
-              <span className="hidden sm:block text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {t.home.hubSubShuttles}
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('equipement')}
-            className="group min-w-[155px] sm:min-w-0 glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 text-start transition active:scale-[0.98] shrink-0"
-          >
-            <CategoryIcon
-              category="location"
-              size="md"
-              className="group-hover:scale-105 transition-transform"
-            />
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                {t.nav.equipement}
-              </span>
-              <span className="hidden sm:block text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {t.home.hubSubGear}
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigateTab('explorer')}
-            className="group min-w-[155px] sm:min-w-0 glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/55 rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 sm:gap-3 text-start transition active:scale-[0.98] shrink-0"
-          >
-            <CategoryIcon
-              category="guides"
-              size="md"
-              className="group-hover:scale-105 transition-transform"
-            />
-            <div className="min-w-0">
-              <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                {t.home.poleGuides}
-              </span>
-              <span className="hidden sm:block text-[11px] text-slate-600 dark:text-slate-400 truncate">
-                {t.home.hubSubGuides}
-              </span>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* Ecosystem 3-Profile Architecture Showcase */}
-      <section className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-4 sm:p-6 space-y-4">
+      {/* Ecosystem 3-Profile Architecture Showcase (Single-elevation cards directly on canvas — no cards-within-cards) */}
+      <section className="space-y-3.5">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="space-y-0.5 min-w-0">
             <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-              {tr('Architecture de la plateforme', 'Platform architecture', 'هيكلة المنصة')}
+              {t.home.universeTitle} <span aria-hidden="true">·</span> {t.home.universeSubtitle}
             </p>
-            <h2 className="font-serif-display text-base sm:text-xl font-bold text-slate-900 dark:text-white">
+            <h2 className="font-serif-display text-lg sm:text-2xl font-bold text-slate-900 dark:text-white">
               {tr(
                 'Trois espaces complémentaires pour le terrain gabonais',
                 'Three dedicated spaces built for Gabon’s outdoors',
@@ -390,30 +289,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onClick={onOpenPresentation}
               className="min-h-[40px] px-3 text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
             >
-              <span>{tr('Explorer la visite guidée', 'Launch guided tour', 'بدء الجولة التعريفية')}</span>
+              <span>{tr('Visite guidée', 'Guided tour', 'جولة تعريفية')}</span>
               <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
           <button
             type="button"
             onClick={() => onNavigateTab('social')}
-            className="text-start p-4 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-1.5"
+            className="text-start p-4 sm:p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs font-extrabold text-amber-700 dark:text-amber-400 tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono font-extrabold text-amber-700 dark:text-amber-400 tabular-nums">
                 01
               </span>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span className="font-semibold text-slate-600 dark:text-slate-400">
                 {tr('Particuliers & Social', 'Explorers & Social', 'الأفراد والشبكة')}
               </span>
             </div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
               {tr('Sorties, cartes GPS & fil communautaire', 'Expeditions, GPS tracks & social feed', 'الرحلات والخرائط والمنشورات')}
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
               {tr(
                 'Partagez vos photos de terrain, échangez dans les salons par parc et réservez vos billets QR Mobile Money.',
                 'Share field stories, chat in park rooms, and book QR Mobile Money passes.',
@@ -425,20 +324,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('equipement')}
-            className="text-start p-4 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-1.5"
+            className="text-start p-4 sm:p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
                 02
               </span>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span className="font-semibold text-slate-600 dark:text-slate-400">
                 {tr('Commerces vérifiés', 'Verified Stores', 'المتاجر الموثقة')}
               </span>
             </div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
               {tr('Boutiques outdoor & location contrôlée', 'Outdoor gear & moderated storefronts', 'معدات خارجية ومتاجر خاضعة للرقابة')}
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
               {tr(
                 'Fiches produits avec photos réelles validées par modérateurs, stocks en direct et offres personnalisées.',
                 'Moderator-reviewed product photos, real-time stock quantities, and custom offers.',
@@ -450,20 +349,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('explorer')}
-            className="text-start p-4 rounded-2xl bg-white/70 dark:bg-slate-900/70 border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-1.5"
+            className="text-start p-4 sm:p-5 rounded-2xl glass-card border border-stone-200/80 dark:border-white/10 hover:border-amber-500/60 transition space-y-2"
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-xs font-extrabold text-amber-700 dark:text-amber-400 tabular-nums">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono font-extrabold text-amber-700 dark:text-amber-400 tabular-nums">
                 03
               </span>
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              <span className="font-semibold text-slate-600 dark:text-slate-400">
                 {tr('Guides ANPN & Pro', 'ANPN Guides & Pro', 'مرشدو ANPN والمحترفون')}
               </span>
             </div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
               {tr('Encadrement certifié & sécurité 24/7', 'Certified guiding & 24/7 park safety', 'إرشاد معتمد وسلامة ميدانية')}
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
               {tr(
                 'Pisteurs, écoguides ANPN, navettes groupées et alertes faune ou crues directement reliés à la carte.',
                 'ANPN trackers, shared shuttles, and live wildlife or flood alerts connected to maps.',
@@ -741,13 +640,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={onOpenShuttles}
                   className="w-full py-2.5 flex items-center justify-between gap-3 text-start hover:opacity-85 transition"
                 >
-                  <div className="min-w-0">
-                    <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 block truncate">
-                      {s.departurePoint} → {s.destination}
-                    </span>
-                    <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-                      {s.departureTime} · {s.model} · {s.bookedSeats}/{s.totalSeats} {t.home.seatsUnit}
-                    </span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ShuttleDriverAvatar
+                      driverName={s.driverName}
+                      driverPhoto={rawShuttle.driverPhoto}
+                      vehicleType={s.vehicleType || s.type}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <span className="font-semibold text-xs text-slate-900 dark:text-slate-100 block truncate">
+                        {s.departurePoint} → {s.destination}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                        <span className="font-mono tabular-nums">
+                          {s.departureTime} · {s.vehicleType || s.type} · {s.bookedSeats}/{s.totalSeats} {t.home.seatsUnit}
+                        </span>
+                        <VehiclePlateBadge plate={rawShuttle.vehiclePlate} compact />
+                      </div>
+                    </div>
                   </div>
                   <strong className="font-mono font-bold text-amber-700 dark:text-amber-400 text-xs shrink-0 tabular-nums">
                     {s.price.toLocaleString(locale)} F

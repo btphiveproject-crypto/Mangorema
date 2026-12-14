@@ -693,6 +693,7 @@ const SHUTTLE_TRANSLATIONS: Record<
   string,
   LocalizedTriplet<{
     type: string;
+    vehicleType?: string;
     departurePoint: string;
     destination: string;
     departureHub?: string;
@@ -704,6 +705,7 @@ const SHUTTLE_TRANSLATIONS: Record<
   'shut-1': {
     en: {
       type: '15-Seat Minibus',
+      vehicleType: 'Air-Conditioned 15-Seat Minibus',
       departurePoint: 'Charbonnages Roundabout (opp. gas station)',
       destination: 'Mondah National Park (ANPN Post)',
       departureHub: 'Libreville · Charbonnages',
@@ -713,6 +715,7 @@ const SHUTTLE_TRANSLATIONS: Record<
     },
     ar: {
       type: 'حافلة صغيرة 15 مقعدًا',
+      vehicleType: 'حافلة صغيرة مكيفة 15 مقعدًا',
       departurePoint: 'دوار شاربوناج (مقابل المحطة)',
       destination: 'محمية موندا الوطنية (مركز ANPN)',
       departureHub: 'ليبرفيل · شاربوناج',
@@ -724,6 +727,7 @@ const SHUTTLE_TRANSLATIONS: Record<
   'shut-2': {
     en: {
       type: '4x4 Off-Road',
+      vehicleType: '4x4 Safari Off-Road SUV',
       departurePoint: 'Okala Junction (bakery)',
       destination: 'Cap Estérias / Mondah Lighthouse',
       departureHub: 'Akanda · Okala',
@@ -733,6 +737,7 @@ const SHUTTLE_TRANSLATIONS: Record<
     },
     ar: {
       type: 'دفع رباعي 4x4',
+      vehicleType: 'سيارة سفاري دفع رباعي 4x4',
       departurePoint: 'مفترق أوكالا (المخبز)',
       destination: 'كاب إستيرياس / منارة موندا',
       departureHub: 'أكاندا · أوكالا',
@@ -744,6 +749,7 @@ const SHUTTLE_TRANSLATIONS: Record<
   'shut-3': {
     en: {
       type: 'Fast Certified Pirogue',
+      vehicleType: 'SOLAS-Certified Fast Pirogue',
       departurePoint: 'Libreville Port-Môle (South Pier)',
       destination: 'Pointe Denis / Pongara Park Wharf',
       departureHub: 'Libreville · Port-Môle',
@@ -753,6 +759,7 @@ const SHUTTLE_TRANSLATIONS: Record<
     },
     ar: {
       type: 'قارب سريع معتمد',
+      vehicleType: 'قارب سريع معتمد SOLAS',
       departurePoint: 'ميناء Port-Môle ليبرفيل (الرصيف الجنوبي)',
       destination: 'بوانت دينيس / رصيف محمية بونغارا',
       departureHub: 'ليبرفيل · Port-Môle',
@@ -764,6 +771,7 @@ const SHUTTLE_TRANSLATIONS: Record<
   'shut-4': {
     en: {
       type: 'Owendo Express Shuttle',
+      vehicleType: 'Air-Conditioned Express Van',
       departurePoint: 'Owendo Railway Station',
       destination: 'Kango / Komo Ecotourism Base',
       departureHub: 'Owendo · Station',

@@ -48,6 +48,7 @@ import { BadgesGalleryModal } from '../BadgesGalleryModal';
 import { EcoLogSection } from '../EcoLogSection';
 import { ContactsSyncSection } from '../ContactsSyncSection';
 import { GmailExpeditionSection } from '../GmailExpeditionSection';
+import { GoogleCalendarSyncSection } from '../GoogleCalendarSyncSection';
 import { BookingDetailModal } from '../BookingDetailModal';
 import { ExpeditionCountdownRow, useCountdownNowMs } from '../ExpeditionCountdownRow';
 import { ExpeditionShareModal } from '../ExpeditionShareModal';
@@ -2023,6 +2024,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               events={events}
             />
           </div>
+
+          <GoogleCalendarSyncSection
+            authUser={authUser ?? null}
+            isAuthLoading={isAuthLoading}
+            onSignInGoogle={onSignInGoogle}
+            trustedContacts={trustedContacts}
+            bookings={allPassBookings}
+            events={events}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2 glass-card rounded-2xl px-4 py-3">
             <div className="min-w-0">
               <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white block truncate">

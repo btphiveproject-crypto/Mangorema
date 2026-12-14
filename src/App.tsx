@@ -79,6 +79,7 @@ import { useLanguage } from './contexts/LanguageContext';
 import { useCart } from './contexts/CartContext';
 import { TRANSLATIONS } from './i18n/translations';
 import { INITIAL_EVENTS, INITIAL_SHUTTLES, INITIAL_INCIDENTS, INITIAL_USER, INITIAL_EXPEDITION_PHOTOS, INITIAL_EXPERTS, INITIAL_RENTALS, INITIAL_EXPEDITION_REVIEWS } from './data/mockData';
+import { SEEDED_PARTNER_STORES } from './data/partnerShops';
 import { ECO_CHALLENGES_CATALOG, computeEcoProgress, getEcoChallengeByEventId } from './data/ecoChallenges';
 import {
   ACTIVITY_POINT_REWARDS,
@@ -682,6 +683,7 @@ export default function App() {
   });
 
   // Local Notifications (API Web Notification + Service Worker) & Global Search State
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [activeAlertBanner, setActiveAlertBanner] = useState<{ title: string; body: string } | null>(null);
@@ -692,6 +694,11 @@ export default function App() {
   // Hydrate offline park maps from IndexedDB & register Ctrl/Cmd + K global search shortcut
   useEffect(() => {
     void hydrateOfflineMapsFromIndexedDB();
+
+    const handleGmpQuotaExceeded = () => {
+      setMapsQuotaExceeded(true);
+    };
+    window.addEventListener('gmp-quota-exceeded', handleGmpQuotaExceeded);
 
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -705,7 +712,10 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', handleGmpQuotaExceeded);
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
   }, []);
 
   // Background check for due notifications (every 20s & on focus)
@@ -5371,10 +5381,15 @@ export default function App() {
     return [...published, ...experts];
   }, [proProfiles, experts]);
 
-  const activePartnerStores: StoreProfile[] = useMemo(
-    () => storeProfiles.filter((s) => s.status === 'ACTIVE'),
-    [storeProfiles]
-  );
+  const activePartnerStores: StoreProfile[] = useMemo(() => {
+    const activeDynamic = storeProfiles.filter((s) => s.status === 'ACTIVE');
+    const seenIds = new Set(activeDynamic.map((s) => s.id));
+    const seenNames = new Set(activeDynamic.map((s) => s.storeName.trim().toLowerCase()));
+    const mergedSeeded = SEEDED_PARTNER_STORES.filter(
+      (seed) => !seenIds.has(seed.id) && !seenNames.has(seed.storeName.trim().toLowerCase())
+    );
+    return [...activeDynamic, ...mergedSeeded];
+  }, [storeProfiles]);
 
   const handleToggleActivityLocations = () => {
     const next = !showActivityLocations;
@@ -5787,7 +5802,15 @@ export default function App() {
     itemTitle?: string
   ) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
-    if (!store.id || !store.ownerUserId || store.ownerUserId === firebaseUser.uid) return;
+    if (
+      !store.id ||
+      !store.ownerUserId ||
+      store.ownerUserId === firebaseUser.uid ||
+      store.id.startsWith('seed-store-') ||
+      store.ownerUserId.startsWith('seed_store_')
+    ) {
+      return;
+    }
 
     const throttleKey = `${store.id}:${source}:${itemTitle || ''}`;
     const lastTs = storeVisitThrottleRef.current.get(throttleKey) || 0;
@@ -6167,6 +6190,22 @@ export default function App() {
 
   return (
     <div className="relative w-full max-w-full min-h-[100dvh] overflow-x-clip text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-200">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
       {/* Fixed Full-Bleed Gabonese Landscape Backdrop */}
       <div
         aria-hidden="true"

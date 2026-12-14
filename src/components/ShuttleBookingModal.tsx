@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { ShuttleLiveLocation, ShuttleService, ShuttleStopOption } from '../types';
-import { X, Clock, MapPin, User, Phone, CheckCircle2, BellRing, Search, Navigation, Radio } from 'lucide-react';
+import { X, Clock, MapPin, Phone, CheckCircle2, BellRing, Search, Navigation, Radio } from 'lucide-react';
 import { scheduleShuttleNotification } from '../utils/notificationService';
 import { CategoryIcon } from './CategoryIcon';
+import { ShuttleDriverVehiclePanel } from './ShuttleDriverBadge';
 import { useLanguage } from '../contexts/LanguageContext';
 import { localizeShuttle } from '../i18n/catalogTranslations';
 import {
@@ -67,37 +68,46 @@ export const ShuttleBookingModal: React.FC<ShuttleBookingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4">
-      <div className="bg-white dark:bg-[#121614] border border-stone-200 dark:border-white/10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[88vh] overflow-y-auto no-scrollbar shadow-2xl animate-in slide-in-from-bottom duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="glass-modal border border-stone-200/85 dark:border-white/12 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[90dvh] overflow-y-auto no-scrollbar shadow-2xl animate-in slide-in-from-bottom duration-200"
+      >
         {/* Header */}
-        <div className="sticky top-0 bg-white/95 dark:bg-[#121614]/95 backdrop-blur-md border-b border-stone-200 dark:border-white/10 p-4 flex items-center justify-between z-10">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CategoryIcon category="navettes" size="sm" />
-            <div className="min-w-0">
-              <div className="text-[11px] text-amber-700 dark:text-amber-500 font-bold tracking-wide truncate">
-                {tr('MANGOREMA Logistique Gabon', 'MANGOREMA Logistics Gabon', 'مانغوريما للوجستيات الغابون')}
+        <div className="sticky top-0 bg-white/95 dark:bg-[#101613]/95 backdrop-blur-md border-b border-stone-200/85 dark:border-white/10 px-4 pt-2.5 pb-3.5 sm:pt-4 z-10">
+          <div className="bottom-sheet-handle sm:hidden mb-2.5" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CategoryIcon category="navettes" size="sm" />
+              <div className="min-w-0">
+                <div className="text-[11px] text-amber-700 dark:text-amber-500 font-bold tracking-wide truncate">
+                  {tr('MANGOREMA Logistique Gabon', 'MANGOREMA Logistics Gabon', 'مانغوريما للوجستيات الغابون')}
+                </div>
+                <h3 className="font-bold text-base text-slate-900 dark:text-white truncate">
+                  {tr(
+                    'Navettes Multi-Hubs Gabon',
+                    'Gabon Multi-Hub Shuttles',
+                    'حافلات الغابون متعددة المحاور'
+                  )}
+                </h3>
               </div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white truncate">
-                {tr(
-                  'Navettes Multi-Hubs Gabon',
-                  'Gabon Multi-Hub Shuttles',
-                  'حافلات الغابون متعددة المحاور'
-                )}
-              </h3>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={tr('Fermer', 'Close', 'إغلاق')}
+              className="min-h-[44px] min-w-[44px] rounded-full bg-stone-100 dark:bg-white/8 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tr('Fermer', 'Close', 'إغلاق')}
-            className="min-h-[44px] min-w-[44px] rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-3">
+        <div className="p-4 pb-6 pb-safe space-y-3">
           <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-500/40 dark:border-amber-600/30 rounded-xl p-3 text-xs text-amber-900 dark:text-amber-200/90 leading-relaxed">
             <strong>{tr('Départs multiples :', 'Multiple departures:', 'انطلاقات متعددة:')}</strong>{' '}
             {tr(
@@ -256,6 +266,15 @@ export const ShuttleBookingModal: React.FC<ShuttleBookingModalProps> = ({
                       </div>
                     </div>
 
+                    <ShuttleDriverVehiclePanel
+                      driverName={s.driverName}
+                      driverPhoto={rawShuttle.driverPhoto}
+                      vehicleType={s.vehicleType || s.type}
+                      vehicleModel={s.model}
+                      vehiclePlate={rawShuttle.vehiclePlate}
+                      compact
+                    />
+
                     <div className="space-y-1 text-xs text-slate-700 dark:text-slate-300">
                       <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-400">
                         <MapPin className="w-3.5 h-3.5 text-amber-600 dark:text-amber-500 flex-shrink-0" />
@@ -323,14 +342,11 @@ export const ShuttleBookingModal: React.FC<ShuttleBookingModalProps> = ({
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400 pt-0.5">
                       <span className="flex items-center gap-1 font-mono tabular-nums">
                         <Clock className="w-3 h-3 text-amber-600 dark:text-amber-500" />{' '}
                         {activeStop ? `${activeStop.pickupTime} (${activeStop.name})` : s.departureTime} ·{' '}
                         {tr('Retour', 'Return', 'العودة')} {s.returnTime}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <User className="w-3 h-3 text-amber-600 dark:text-amber-500" /> {s.driverName}
                       </span>
                       <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {formatActivityPointsLabel(ACTIVITY_POINT_REWARDS.SHUTTLE_RENTAL_BOOKING, lang)}

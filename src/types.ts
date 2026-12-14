@@ -74,6 +74,9 @@ export interface ShuttleService {
   bookedSeats: number;
   driverName: string;
   driverPhone: string;
+  driverPhoto?: string;
+  vehiclePlate?: string;
+  vehicleType?: string;
   vehicleStatus: 'Confirmé' | 'Dernières places' | 'Complet';
   partnerOwnerId?: string;
   partnerName?: string;

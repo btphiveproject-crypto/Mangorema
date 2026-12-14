@@ -97,11 +97,12 @@ async function startServer() {
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com",
+        "script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com https://www.gstatic.com https://www.google.com https://maps.googleapis.com https://maps.gstatic.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
-        "connect-src 'self' wss: ws: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://firebasestorage.googleapis.com https://api.open-meteo.com",
+        "connect-src 'self' wss: ws: https://*.googleapis.com https://*.gstatic.com https://*.firebaseio.com https://*.firebaseapp.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://firebasestorage.googleapis.com https://api.open-meteo.com",
+        "worker-src 'self' blob:",
         "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://www.google.com",
         "frame-ancestors 'self' https://aistudio.google.com https://*.google.com",
         "object-src 'none'",
@@ -113,6 +114,9 @@ async function startServer() {
   });
 
   app.use(express.json({ limit: '256kb' }));
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.status(200).json({ ok: true, status: 'healthy' });
+  });
   app.use('/api', createIpRateLimiter(90, 60_000));
   app.use('/api/grounding', createIpRateLimiter(18, 60_000));
 

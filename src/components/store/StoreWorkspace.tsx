@@ -48,6 +48,7 @@ import {
   VendorOrderFulfillment,
 } from '../../types';
 import { STORE_CATEGORIES_META } from '../../data/partnerSpecialties';
+import { PRESET_SHOP_LOGOS, normalizeShopLogoUrl } from '../../data/partnerShops';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 import { MediaCaptureBox } from '../MediaCaptureBox';
 import {
@@ -496,7 +497,7 @@ export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
     };
   }, [routedStoreOrders, nonDuplicateStoreOrders]);
 
-  const safeLogoUrl = logoUrl ? sanitizeImageUrl(logoUrl) : '';
+  const safeLogoUrl = normalizeShopLogoUrl(logoUrl) || (logoUrl ? sanitizeImageUrl(logoUrl) : '');
   const activeStoreTypeMeta = getLocalizedStoreCategoryMeta(
     STORE_CATEGORIES_META.find((c) => c.id === storeType) || STORE_CATEGORIES_META[0],
     lang
@@ -2980,21 +2981,85 @@ export const StoreWorkspace: React.FC<StoreWorkspaceProps> = ({
               />
             </div>
 
-            <div>
-              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                {tr('URL Logo / Enseigne (HTTPS optionnel)', 'Logo / Sign URL (optional HTTPS)', 'رابط الشعار (HTTPS اختياري)')}
-              </label>
-              <input
-                type="url"
-                maxLength={500}
-                value={logoUrl}
-                onChange={(e) => {
-                  setLogoUrl(e.target.value);
-                  setLogoBroken(false);
-                }}
-                placeholder="https://..."
-                className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
-              />
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  {tr('Choisir un logo boutique MANGOREMA', 'Choose a MANGOREMA store logo', 'اختر شعار المتجر')}
+                </label>
+                {logoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogoUrl('');
+                      setLogoBroken(false);
+                    }}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    {tr('Retirer', 'Clear', 'مسح')}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {PRESET_SHOP_LOGOS.map((preset) => {
+                  const isSelected =
+                    logoUrl === preset.imageUrl ||
+                    logoUrl.includes(preset.keyFragment) ||
+                    logoUrl === preset.id;
+                  const label =
+                    lang === 'en' ? preset.labelEn : lang === 'ar' ? preset.labelAr : preset.labelFr;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setLogoUrl(preset.imageUrl);
+                        setLogoBroken(false);
+                      }}
+                      title={label}
+                      aria-pressed={isSelected}
+                      className={`group rounded-2xl p-1.5 border text-center transition flex flex-col items-center gap-1.5 ${
+                        isSelected
+                          ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40'
+                          : 'bg-stone-50 dark:bg-slate-950 border-stone-200 dark:border-white/10 hover:border-amber-500/50'
+                      }`}
+                    >
+                      <div className="w-full aspect-square rounded-xl overflow-hidden bg-slate-900 border border-stone-200/70 dark:border-white/10">
+                        <img
+                          src={preset.imageUrl}
+                          alt={label}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 line-clamp-1 w-full">
+                        {label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                  {tr(
+                    'Ou URL personnalisée (HTTPS optionnel)',
+                    'Or custom logo URL (optional HTTPS)',
+                    'أو رابط شعار مخصص (اختياري)'
+                  )}
+                </label>
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={logoUrl}
+                  onChange={(e) => {
+                    setLogoUrl(e.target.value);
+                    setLogoBroken(false);
+                  }}
+                  placeholder="https://..."
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
             </div>
           </div>
 

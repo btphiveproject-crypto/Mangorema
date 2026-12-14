@@ -1,5 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldAlert, Download, WifiOff, Bell, MessageCircle, MessageSquare, Globe, Check, ShoppingBag, Image as ImageIcon, Search, Radio } from 'lucide-react';
+import {
+  ShieldAlert,
+  Download,
+  WifiOff,
+  Bell,
+  MessageCircle,
+  MessageSquare,
+  Globe,
+  Check,
+  ShoppingBag,
+  Image as ImageIcon,
+  Search,
+  Radio,
+  SlidersHorizontal,
+  Users,
+  Bus,
+} from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
@@ -14,7 +30,6 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { useCart } from '../contexts/CartContext';
 import { LANGUAGE_OPTIONS } from '../i18n/translations';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   user: UserProfile;
@@ -75,25 +90,27 @@ export const Header: React.FC<HeaderProps> = ({
   const isOnline = useOnlineStatus();
   const { lang, setLang, t, tr } = useLanguage();
   const { totalCount, setIsCartOpen } = useCart();
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
-  const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!langMenuOpen) return;
+    if (!toolsMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
-        setLangMenuOpen(false);
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [langMenuOpen]);
+  }, [toolsMenuOpen]);
 
   const currentLangOption = LANGUAGE_OPTIONS.find((opt) => opt.code === lang) || LANGUAGE_OPTIONS[0];
+  const combinedMenuBadge =
+    (activeAlertsCount > 0 ? activeAlertsCount : 0) +
+    (directChatsCount > 0 ? directChatsCount : 0);
 
   const handleSelectLanguage = (next: AppLanguage) => {
     setLang(next);
-    setLangMenuOpen(false);
     if (onLanguageChanged) {
       onLanguageChanged(next);
     }
@@ -191,29 +208,11 @@ export const Header: React.FC<HeaderProps> = ({
             isActive: activeTab === 'transports',
             onClick: () => onChangeTab?.('transports'),
           },
-          {
-            id: 'social',
-            label: t.nav.social,
-            isActive: activeTab === 'social',
-            onClick: () => onChangeTab?.('social'),
-          },
-          {
-            id: 'safety',
-            label: t.nav.safety,
-            isActive: activeTab === 'safety',
-            onClick: () => onChangeTab?.('safety'),
-          },
-          {
-            id: 'galerie',
-            label: t.nav.galerie,
-            isActive: activeTab === 'galerie',
-            onClick: () => onChangeTab?.('galerie'),
-          },
         ];
 
   return (
-    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip glass-chrome pt-safe px-safe border-b border-white/60 dark:border-white/10 transition-colors duration-200">
-      <div className="w-full max-w-6xl mx-auto px-2.5 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-1.5 sm:gap-4 lg:gap-8 min-w-0">
+    <header className="sticky top-0 z-40 w-full max-w-full overflow-x-clip glass-chrome pt-safe px-safe border-b border-stone-200/75 dark:border-white/10 transition-colors duration-200">
+      <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 sm:gap-6 lg:gap-8 min-w-0">
         {/* Zone 1: Brand wordmark (clean single-line anchor) */}
         <button
           type="button"
@@ -270,10 +269,10 @@ export const Header: React.FC<HeaderProps> = ({
           ))}
         </nav>
 
-        {/* Zone 3: Utility & Primary Actions */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Zone 3: Focused Utility & Primary Safety Actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {!isOnline && (
-            <div className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-semibold shrink-0 whitespace-nowrap">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-semibold shrink-0 whitespace-nowrap">
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{t.header.offline}</span>
             </div>
@@ -286,115 +285,10 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={onOpenGlobalSearch}
               title={tr('Recherche globale (Ctrl+K)', 'Global search (Ctrl+K)', 'بحث شامل (Ctrl+K)')}
               aria-label={tr('Recherche globale', 'Global search', 'بحث شامل')}
-              className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shrink-0"
+              className="h-9 px-2.5 rounded-xl bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shrink-0"
             >
               <Search className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="hidden xl:inline text-[11px] font-mono opacity-75">⌘K</span>
-            </button>
-          )}
-
-          {/* Language Selector */}
-          <div className="relative" ref={langMenuRef}>
-            <button
-              type="button"
-              onClick={() => setLangMenuOpen((v) => !v)}
-              title={t.language.switchTooltip}
-              aria-expanded={langMenuOpen}
-              aria-haspopup="listbox"
-              className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-slate-800 dark:text-slate-100 text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition active:scale-95 whitespace-nowrap shrink-0"
-            >
-              <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-              <span className="font-mono">{currentLangOption.shortCode}</span>
-            </button>
-
-            {langMenuOpen && (
-              <div
-                role="listbox"
-                aria-label={t.language.sectionTitle}
-                className="absolute top-full mt-1.5 end-0 w-44 glass-modal border border-white/70 dark:border-white/15 rounded-2xl p-1.5 z-50 space-y-1"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => {
-                  const isSelected = lang === opt.code;
-                  return (
-                    <button
-                      key={opt.code}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => handleSelectLanguage(opt.code)}
-                      className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition whitespace-nowrap ${
-                        isSelected
-                          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 font-bold'
-                          : 'text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] w-5 text-center opacity-75">
-                          {opt.shortCode}
-                        </span>
-                        <span>{opt.nativeName}</span>
-                      </span>
-                      {isSelected && (
-                        <Check className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Photo Gallery Quick Access */}
-          {onOpenGallery && (
-            <button
-              type="button"
-              onClick={onOpenGallery}
-              title={t.header.galleryTooltip}
-              className={`hidden sm:flex w-9 h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border items-center justify-center transition relative active:scale-95 shrink-0 ${
-                workspaceMode === 'explorer' && activeTab === 'galerie'
-                  ? 'border-amber-500 text-amber-700 dark:text-amber-300'
-                  : 'border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <ImageIcon className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Private Direct Chat */}
-          {onOpenPrivateChat && (
-            <button
-              type="button"
-              onClick={onOpenPrivateChat}
-              title={t.header.privateChatTooltip}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-amber-700 dark:text-amber-300 flex items-center justify-center transition relative active:scale-95 shrink-0"
-            >
-              <MessageSquare className="w-4 h-4" />
-              {directChatsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-amber-500 text-slate-950 font-black text-[9px] rounded-full flex items-center justify-center shadow tabular-nums">
-                  {directChatsCount > 9 ? '9+' : directChatsCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Community & Chat */}
-          {onOpenCommunity && (
-            <button
-              type="button"
-              onClick={onOpenCommunity}
-              title={t.header.communityTooltip}
-              className={`hidden sm:flex w-9 h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border items-center justify-center transition relative active:scale-95 shrink-0 ${
-                workspaceMode === 'explorer' && activeTab === 'social'
-                  ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300'
-                  : 'border-white/60 dark:border-white/12 text-emerald-700 dark:text-emerald-400'
-              }`}
-            >
-              <MessageCircle className="w-4 h-4" />
-              {communityCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-emerald-600 text-white font-bold text-[9px] rounded-full flex items-center justify-center shadow tabular-nums">
-                  {communityCount > 9 ? '9+' : communityCount}
-                </span>
-              )}
             </button>
           )}
 
@@ -403,7 +297,8 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setIsCartOpen(true)}
             title={t.header.cartTooltip}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-amber-700 dark:text-amber-400 flex items-center justify-center transition relative active:scale-95 shrink-0"
+            aria-label={t.header.cartTooltip}
+            className="w-9 h-9 rounded-xl bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-amber-700 dark:text-amber-400 flex items-center justify-center transition relative active:scale-95 shrink-0"
           >
             <ShoppingBag className="w-4 h-4" />
             {totalCount > 0 && (
@@ -413,46 +308,217 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </button>
 
-          {/* Notification Bell */}
-          {onOpenNotifications && (
+          {/* Consolidated Tools, Spaces, Notifications & Language Menu */}
+          <div className="relative" ref={toolsMenuRef}>
             <button
               type="button"
-              onClick={onOpenNotifications}
-              title={t.header.notificationsTooltip}
-              className="hidden sm:flex w-9 h-9 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200 items-center justify-center transition relative active:scale-95 shrink-0"
+              onClick={() => setToolsMenuOpen((v) => !v)}
+              aria-expanded={toolsMenuOpen}
+              aria-haspopup="menu"
+              title={tr('Espaces, alertes & langue', 'Spaces, alerts & language', 'المساحات والتنبيهات واللغة')}
+              aria-label={tr('Espaces, alertes & langue', 'Spaces, alerts & language', 'المساحات والتنبيهات واللغة')}
+              className="h-9 px-2.5 rounded-xl bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center gap-1.5 transition relative active:scale-95 shrink-0"
             >
-              <Bell className="w-4 h-4" />
-              {activeAlertsCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-amber-500 text-slate-950 font-black text-[9px] rounded-full flex items-center justify-center shadow tabular-nums">
-                  {activeAlertsCount}
+              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="hidden sm:inline font-mono text-[11px]">{currentLangOption.shortCode}</span>
+              {combinedMenuBadge > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 bg-amber-500 text-slate-950 font-black text-[9px] rounded-full flex items-center justify-center shadow tabular-nums">
+                  {combinedMenuBadge > 9 ? '9+' : combinedMenuBadge}
                 </span>
               )}
             </button>
-          )}
 
-          {/* PWA Install Button & Mobile App Guide */}
-          <div className="hidden sm:flex items-center">
-            <PWAInstallButton compact />
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (isInstallable) {
-                void install();
-              } else {
-                onOpenCapacitorGuide();
-              }
-            }}
-            title={t.header.app}
-            aria-label={t.header.app}
-            className="h-8 sm:h-9 px-2 md:px-2.5 rounded-xl glass-surface hover:bg-white/80 dark:hover:bg-white/12 border border-white/60 dark:border-white/12 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center gap-1.5 transition relative whitespace-nowrap shrink-0"
-          >
-            <Download className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="hidden md:inline">{t.header.app}</span>
-            {isInstallable && (
-              <span className="sm:hidden w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
+            {toolsMenuOpen && (
+              <div
+                role="menu"
+                aria-label={tr('Outils et espaces', 'Tools and spaces', 'الأدوات والمساحات')}
+                className="absolute top-full mt-2 end-0 w-64 glass-modal border border-stone-200/90 dark:border-white/15 rounded-2xl p-2 z-50 space-y-1.5"
+              >
+                {workspaceMode === 'explorer' && onChangeTab && (
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onChangeTab('transports');
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Bus className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t.home.poleShuttles}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onChangeTab('social');
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>{t.nav.social}</span>
+                      </span>
+                      {communityCount > 0 && (
+                        <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {communityCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onChangeTab('safety');
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <ShieldAlert className="w-4 h-4 text-red-600 dark:text-red-400" />
+                        <span>{t.nav.safety}</span>
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="h-px bg-stone-200 dark:bg-white/10" />
+
+                <div className="space-y-0.5">
+                  {onOpenNotifications && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onOpenNotifications();
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t.header.notificationsTooltip}</span>
+                      </span>
+                      {activeAlertsCount > 0 && (
+                        <span className="font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                          {activeAlertsCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {onOpenPrivateChat && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onOpenPrivateChat();
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <MessageSquare className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t.header.privateChatTooltip}</span>
+                      </span>
+                      {directChatsCount > 0 && (
+                        <span className="font-mono text-[11px] font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                          {directChatsCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  {onOpenCommunity && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onOpenCommunity();
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>{t.header.communityTooltip}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  {onOpenGallery && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onOpenGallery();
+                        setToolsMenuOpen(false);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                    >
+                      <span className="flex items-center gap-2">
+                        <ImageIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                        <span>{t.nav.galerie}</span>
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (isInstallable) {
+                        void install();
+                      } else {
+                        onOpenCapacitorGuide();
+                      }
+                      setToolsMenuOpen(false);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-stone-100 dark:hover:bg-white/10 flex items-center justify-between gap-2 transition"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Download className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <span>{t.header.app}</span>
+                    </span>
+                  </button>
+                </div>
+
+                <div className="h-px bg-stone-200 dark:bg-white/10" />
+
+                {/* Compact Language Segmented Switch */}
+                <div className="px-1 pt-0.5 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-1.5">
+                    <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>{t.language.sectionTitle}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {LANGUAGE_OPTIONS.map((opt) => {
+                      const isSelected = lang === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => handleSelectLanguage(opt.code)}
+                          className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 transition ${
+                            isSelected
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-stone-100 dark:bg-white/8 text-slate-700 dark:text-slate-200 hover:bg-stone-200 dark:hover:bg-white/15'
+                          }`}
+                        >
+                          <span>{opt.shortCode}</span>
+                          {isSelected && <Check className="w-3 h-3" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             )}
-          </button>
+          </div>
 
           {/* Superadmin Live Participants GPS Radar */}
           {isAdmin && onOpenSuperadminLiveTracking && (
@@ -460,12 +526,12 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenSuperadminLiveTracking}
               title={tr('Suivi GPS Live Participants (Superadmin)', 'Live Participant GPS Tracking (Superadmin)', 'تتبع GPS للمشاركين (المشرف الأعلى)')}
-              className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl font-bold text-[11px] sm:text-xs flex items-center gap-1 transition active:scale-95 whitespace-nowrap shrink-0 border ${
+              className={`h-9 px-2.5 rounded-xl font-bold text-xs flex items-center gap-1 transition active:scale-95 whitespace-nowrap shrink-0 border ${
                 liveSosCount > 0
-                  ? 'bg-rose-600 text-white border-rose-400 animate-pulse shadow-sm'
+                  ? 'bg-rose-600 text-white border-rose-400 shadow-sm'
                   : liveTrackingCount > 0
-                  ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400/50 shadow-sm'
-                  : 'glass-surface hover:bg-white/80 dark:hover:bg-white/12 border-white/60 dark:border-white/12 text-emerald-700 dark:text-emerald-300'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/50 shadow-sm'
+                  : 'bg-stone-100/90 dark:bg-white/8 border-stone-200/80 dark:border-white/12 text-emerald-700 dark:text-emerald-300'
               }`}
             >
               <Radio className="w-3.5 h-3.5 shrink-0" />
@@ -475,7 +541,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : tr('Live GPS', 'Live GPS', 'مباشر GPS')}
               </span>
               {(liveTrackingCount > 0 || liveSosCount > 0) && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/25 text-white tabular-nums">
+                <span className="font-mono text-[10px] tabular-nums">
                   {liveTrackingCount}
                 </span>
               )}
@@ -486,7 +552,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenSOS}
-            className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-[11px] sm:text-xs flex items-center gap-1 sm:gap-1.5 transition active:scale-95 shadow-sm whitespace-nowrap shrink-0"
+            className="h-9 px-2.5 sm:px-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1.5 transition active:scale-95 shadow-sm whitespace-nowrap shrink-0"
           >
             <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
             <span>{t.header.sos}</span>
@@ -497,7 +563,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenProfile}
             title={isAuthenticated ? t.profile.cloudActive : t.profile.cloudInactive}
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 overflow-hidden active:scale-95 transition relative shrink-0 ${
+            className={`w-9 h-9 rounded-full border-2 overflow-hidden active:scale-95 transition relative shrink-0 ${
               isAuthenticated
                 ? 'border-emerald-500'
                 : 'border-amber-600/70'

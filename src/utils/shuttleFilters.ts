@@ -34,6 +34,8 @@ export interface ProvincialRouteTemplate {
   defaultDuration: string;
   defaultDepartureTime: string;
   defaultTotalSeats: number;
+  defaultVehiclePlate: string;
+  defaultVehicleType: string;
 }
 
 export const PROVINCIAL_ROUTE_TEMPLATES: ProvincialRouteTemplate[] = [
@@ -91,6 +93,8 @@ export const PROVINCIAL_ROUTE_TEMPLATES: ProvincialRouteTemplate[] = [
     defaultDuration: '4h00',
     defaultDepartureTime: '06h00',
     defaultTotalSeats: 15,
+    defaultVehiclePlate: 'GA-512-LBV',
+    defaultVehicleType: 'Minibus Coaster 15 Places',
   },
   {
     id: 'tpl-mouila',
@@ -146,6 +150,8 @@ export const PROVINCIAL_ROUTE_TEMPLATES: ProvincialRouteTemplate[] = [
     defaultDuration: '7h30',
     defaultDepartureTime: '05h30',
     defaultTotalSeats: 7,
+    defaultVehiclePlate: 'GA-628-NGO',
+    defaultVehicleType: '4x4 Tout-Terrain Expédition',
   },
   {
     id: 'tpl-port-gentil',
@@ -186,6 +192,8 @@ export const PROVINCIAL_ROUTE_TEMPLATES: ProvincialRouteTemplate[] = [
     defaultDuration: '3h30',
     defaultDepartureTime: '07h00',
     defaultTotalSeats: 24,
+    defaultVehiclePlate: 'LBV-MAR-310',
+    defaultVehicleType: 'Catamaran Rapide Certifié',
   },
   {
     id: 'tpl-franceville',
@@ -241,6 +249,8 @@ export const PROVINCIAL_ROUTE_TEMPLATES: ProvincialRouteTemplate[] = [
     defaultDuration: '10h30',
     defaultDepartureTime: '05h00',
     defaultTotalSeats: 6,
+    defaultVehiclePlate: 'GA-840-FCV',
+    defaultVehicleType: '4x4 Longue Distance Grand Sud',
   },
 ];
 
@@ -456,6 +466,8 @@ export function filterShuttles(
           localized.destinationHub || '',
           ...(localized.pickupStops || []),
           raw.driverName,
+          raw.vehiclePlate || '',
+          raw.vehicleType || '',
         ].join(' ')
       );
       if (!haystack.includes(normalizedQuery)) {

@@ -203,9 +203,30 @@ export const WORKSPACE_GMAIL_SCOPES = [
   'https://www.googleapis.com/auth/gmail.settings.sharing',
 ] as const;
 
+export const WORKSPACE_CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar',
+  'https://www.googleapis.com/auth/calendar.acls',
+  'https://www.googleapis.com/auth/calendar.acls.readonly',
+  'https://www.googleapis.com/auth/calendar.app.created',
+  'https://www.googleapis.com/auth/calendar.calendarlist',
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
+  'https://www.googleapis.com/auth/calendar.calendars',
+  'https://www.googleapis.com/auth/calendar.calendars.readonly',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar.events.freebusy',
+  'https://www.googleapis.com/auth/calendar.events.owned',
+  'https://www.googleapis.com/auth/calendar.events.owned.readonly',
+  'https://www.googleapis.com/auth/calendar.events.public.readonly',
+  'https://www.googleapis.com/auth/calendar.events.readonly',
+  'https://www.googleapis.com/auth/calendar.freebusy',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/calendar.settings.readonly',
+] as const;
+
 export const WORKSPACE_SCOPES = [
   ...WORKSPACE_CONTACTS_SCOPES,
   ...WORKSPACE_GMAIL_SCOPES,
+  ...WORKSPACE_CALENDAR_SCOPES,
 ] as const;
 
 export const GOOGLE_FIT_SCOPES = [
@@ -6444,6 +6465,10 @@ export async function upsertShuttleScheduleInFirestore(
     ? shuttle.routeCoords.filter((pt) => isValidCoords(pt)).slice(0, 30)
     : [];
 
+  const safeDriverPhoto = sanitizeStoredMediaUrl(shuttle.driverPhoto)?.slice(0, 512);
+  const safeVehiclePlate = sanitizeStr(shuttle.vehiclePlate, 24).toUpperCase();
+  const safeVehicleType = sanitizeStr(shuttle.vehicleType || shuttle.type, 60);
+
   try {
     const existingSnap = await getDoc(ref);
     if (existingSnap.exists()) {
@@ -6470,6 +6495,9 @@ export async function upsertShuttleScheduleInFirestore(
         bookedSeats,
         driverName: sanitizeStr(shuttle.driverName, 80, 'Chauffeur Partenaire'),
         driverPhone: sanitizeStr(shuttle.driverPhone, 32, '+241 74 00 00 00'),
+        ...(safeDriverPhoto ? { driverPhoto: safeDriverPhoto } : {}),
+        ...(safeVehiclePlate ? { vehiclePlate: safeVehiclePlate } : {}),
+        ...(safeVehicleType ? { vehicleType: safeVehicleType } : {}),
         vehicleStatus: computedStatus,
         partnerName: sanitizeStr(shuttle.partnerName || shuttle.driverName, 80),
         isProvincialRoute: Boolean(shuttle.isProvincialRoute),
@@ -6505,6 +6533,9 @@ export async function upsertShuttleScheduleInFirestore(
       bookedSeats,
       driverName: sanitizeStr(shuttle.driverName, 80, 'Chauffeur Partenaire'),
       driverPhone: sanitizeStr(shuttle.driverPhone, 32, '+241 74 00 00 00'),
+      ...(safeDriverPhoto ? { driverPhoto: safeDriverPhoto } : {}),
+      ...(safeVehiclePlate ? { vehiclePlate: safeVehiclePlate } : {}),
+      ...(safeVehicleType ? { vehicleType: safeVehicleType } : {}),
       vehicleStatus: computedStatus,
       partnerOwnerId: safeUid,
       partnerName: sanitizeStr(shuttle.partnerName || shuttle.driverName, 80),
@@ -6630,6 +6661,9 @@ export function subscribeShuttleSchedules(
           bookedSeats,
           driverName: typeof data.driverName === 'string' ? data.driverName : 'Chauffeur Partenaire',
           driverPhone: typeof data.driverPhone === 'string' ? data.driverPhone : '',
+          driverPhoto: typeof data.driverPhoto === 'string' ? sanitizeStoredMediaUrl(data.driverPhoto) : undefined,
+          vehiclePlate: typeof data.vehiclePlate === 'string' && data.vehiclePlate.trim() ? data.vehiclePlate.trim() : undefined,
+          vehicleType: typeof data.vehicleType === 'string' && data.vehicleType.trim() ? data.vehicleType.trim() : undefined,
           vehicleStatus,
           partnerOwnerId:
             typeof data.partnerOwnerId === 'string'

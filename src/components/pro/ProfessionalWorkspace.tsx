@@ -60,6 +60,8 @@ import {
 } from '../../utils/shuttleFilters';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { getLocalizedSpecialtyLabel } from '../../i18n/catalogTranslations';
+import { DRIVER_AVATAR_PRESETS } from '../../data/shuttleDriverAvatars';
+import { ShuttleDriverAvatar, VehiclePlateBadge } from '../ShuttleDriverBadge';
 
 interface ProfessionalWorkspaceProps {
   activeTab: ProTabType;
@@ -258,6 +260,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     proProfile?.displayName || authUser?.displayName || 'Transporteur Partenaire'
   );
   const [shuttleDriverPhone, setShuttleDriverPhone] = useState<string>('+241 74 00 00 00');
+  const [shuttleDriverPhoto, setShuttleDriverPhoto] = useState<string>(DRIVER_AVATAR_PRESETS[0].url);
+  const [shuttleVehiclePlate, setShuttleVehiclePlate] = useState<string>(initialTpl.defaultVehiclePlate);
+  const [shuttleVehicleType, setShuttleVehicleType] = useState<string>(initialTpl.defaultVehicleType);
   const [shuttleStopsDetail, setShuttleStopsDetail] = useState<ShuttleStopOption[]>(
     initialTpl.pickupStopsDetail
   );
@@ -551,6 +556,8 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     setShuttleRouteCoords(tpl.routeCoords);
     setShuttleDepCoords(tpl.departureCoords);
     setShuttleDestCoords(tpl.destinationCoords);
+    setShuttleVehiclePlate(tpl.defaultVehiclePlate);
+    setShuttleVehicleType(tpl.defaultVehicleType);
   };
 
   const handlePublishShuttleSchedule = async (e: React.FormEvent) => {
@@ -605,6 +612,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         bookedSeats: 0,
         driverName: shuttleDriverName.trim() || authUser.displayName || 'Chauffeur',
         driverPhone: shuttleDriverPhone.trim() || '+241 74 00 00 00',
+        driverPhoto: sanitizeImageUrl(shuttleDriverPhoto, { allowDataImage: false, fallback: '' }) || undefined,
+        vehiclePlate: shuttleVehiclePlate.trim().toUpperCase() || undefined,
+        vehicleType: shuttleVehicleType.trim() || shuttleType.trim() || 'Minibus 15 places',
         vehicleStatus: seats <= 3 ? 'Dernières places' : 'Confirmé',
         partnerOwnerId: authUser.uid,
         partnerName: proProfile?.displayName || authUser.displayName || 'Transporteur MANGOREMA',
@@ -1696,6 +1706,81 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                   </div>
                 </div>
 
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Plaque d’immatriculation', 'Vehicle plate', 'لوحة المركبة')}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={shuttleVehiclePlate}
+                      onChange={(e) => setShuttleVehiclePlate(e.target.value.toUpperCase())}
+                      placeholder="GA-512-LBV"
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs font-mono uppercase tracking-wider text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                      {tr('Type de véhicule détaillé', 'Detailed vehicle type', 'نوع المركبة بالتفصيل')}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={shuttleVehicleType}
+                      onChange={(e) => setShuttleVehicleType(e.target.value)}
+                      placeholder="Minibus Coaster 15 Places"
+                      className="w-full px-3 py-2 rounded-xl glass-surface text-xs text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Driver Photo Selection */}
+                <div className="rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">
+                      {tr('Photo du chauffeur', 'Driver photo', 'صورة السائق')}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <ShuttleDriverAvatar
+                        driverName={shuttleDriverName}
+                        driverPhoto={shuttleDriverPhoto}
+                        vehicleType={shuttleVehicleType}
+                        size="sm"
+                      />
+                      <VehiclePlateBadge plate={shuttleVehiclePlate} compact />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                    {DRIVER_AVATAR_PRESETS.map((preset) => {
+                      const active = shuttleDriverPhoto === preset.url;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setShuttleDriverPhoto(preset.url)}
+                          title={preset.label}
+                          className={`shrink-0 rounded-xl p-1 border transition flex items-center gap-1.5 ${
+                            active
+                              ? 'border-amber-500 bg-amber-500/15 ring-1 ring-amber-500/40'
+                              : 'border-stone-200 dark:border-white/10 bg-white dark:bg-slate-900 opacity-85 hover:opacity-100'
+                          }`}
+                        >
+                          <img
+                            src={preset.url}
+                            alt={preset.label}
+                            referrerPolicy="no-referrer"
+                            className="w-8 h-8 rounded-lg object-cover"
+                          />
+                          <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 pe-1 whitespace-nowrap">
+                            {preset.role}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {shuttleStopsDetail.length > 0 && (
                   <div className="rounded-xl bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 p-2.5 space-y-1">
                     <span className="text-[10px] font-bold uppercase text-slate-500 block">
@@ -1754,18 +1839,29 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                         key={s.id}
                         className="glass-card border border-stone-200 dark:border-white/10 rounded-2xl p-3.5 space-y-2 text-xs"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
-                              {s.type} · {s.departureTime}
-                              {s.departureDateIso ? ` · ${s.departureDateIso}` : ''}
-                            </span>
-                            <h5 className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                              {s.departurePoint} → {s.destination}
-                            </h5>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {s.driverName} · {s.driverPhone}
-                            </p>
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <ShuttleDriverAvatar
+                              driverName={s.driverName}
+                              driverPhoto={s.driverPhoto}
+                              vehicleType={s.vehicleType || s.type}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
+                                  {s.vehicleType || s.type} · {s.departureTime}
+                                  {s.departureDateIso ? ` · ${s.departureDateIso}` : ''}
+                                </span>
+                                <VehiclePlateBadge plate={s.vehiclePlate} compact />
+                              </div>
+                              <h5 className="font-bold text-sm text-slate-900 dark:text-white truncate mt-0.5">
+                                {s.departurePoint} → {s.destination}
+                              </h5>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                {s.driverName} · {s.driverPhone} · {s.model}
+                              </p>
+                            </div>
                           </div>
                           <div className="text-end shrink-0 tabular-nums">
                             <strong className="font-mono text-sm font-black text-amber-700 dark:text-amber-400 block">

@@ -22,6 +22,7 @@ import {
 } from '../../types';
 import { SponsoredAdCard } from '../SponsoredAdCard';
 import { ExplorerMap } from '../ExplorerMap';
+import { GoogleExplorerMap } from '../GoogleExplorerMap';
 import {
   MAP_MARKER_META,
   MapMarkerDraftInput,
@@ -46,7 +47,10 @@ import {
   Route,
   Sparkles,
   Trash2,
+  Globe,
+  Layers,
 } from 'lucide-react';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { CategoryIcon } from '../CategoryIcon';
 import { ExpeditionCalendar } from '../ExpeditionCalendar';
 import { ExpeditionReviewsSection } from '../ExpeditionReviewsSection';
@@ -222,7 +226,14 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
     return catOk && parkOk;
   });
 
+  const isOnline = useOnlineStatus();
+  const hasGoogleMapsKey = Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim());
   const [offlineMode, setOfflineMode] = useState<boolean>(() => getExplorerOfflineMode());
+  const [mapEngine, setMapEngine] = useState<'google' | 'field'>(() =>
+    !getExplorerOfflineMode() && Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim())
+      ? 'google'
+      : 'field'
+  );
   const [offlineMaps, setOfflineMaps] = useState<Record<string, OfflineParkMapData>>(() =>
     getStoredOfflineMaps()
   );
@@ -242,10 +253,21 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
     refreshOfflineState();
   }, [refreshOfflineState]);
 
+  useEffect(() => {
+    if ((offlineMode || !isOnline || !hasGoogleMapsKey) && mapEngine === 'google') {
+      setMapEngine('field');
+    }
+  }, [offlineMode, isOnline, hasGoogleMapsKey, mapEngine]);
+
   const handleToggleOfflineMode = () => {
     const next = !offlineMode;
     setOfflineMode(next);
     setExplorerOfflineMode(next);
+    if (next) {
+      setMapEngine('field');
+    } else if (hasGoogleMapsKey && isOnline) {
+      setMapEngine('google');
+    }
     refreshOfflineState();
   };
 
@@ -372,7 +394,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
               className={`min-h-[40px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 sm:py-2 font-bold text-xs rounded-xl flex items-center gap-1.5 sm:gap-2 border active:scale-95 transition whitespace-nowrap shrink-0 ${
                 showActivityLocations
                   ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/50 shadow-sm'
-                  : 'glass-card text-slate-800 dark:text-slate-200 border-white/60 dark:border-white/12 hover:border-amber-500/45'
+                  : 'glass-card text-slate-800 dark:text-slate-200 border-stone-200/85 dark:border-white/12 hover:border-amber-500/45'
               }`}
             >
               <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -391,7 +413,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
             className={`min-h-[40px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 sm:py-2 font-bold text-xs rounded-xl flex items-center gap-1.5 sm:gap-2 border active:scale-95 transition whitespace-nowrap shrink-0 ${
               offlineMode
                 ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                : 'glass-card text-slate-800 dark:text-slate-100 border-white/60 dark:border-white/12 hover:border-emerald-500/50'
+                : 'glass-card text-slate-800 dark:text-slate-100 border-stone-200/85 dark:border-white/12 hover:border-emerald-500/50'
             }`}
           >
             <WifiOff className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -416,67 +438,56 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         </div>
       </div>
 
-      {/* Offline Park Maps Quick Control & LocalStorage Consultation Bar */}
+      {/* Compact Collapsible Offline Park Maps Strip (expands on demand or when offline) */}
       <div
-        className={`rounded-2xl p-3 sm:p-4 border transition space-y-2.5 sm:space-y-3 glass-card ${
+        className={`rounded-2xl px-3 py-2 sm:px-4 sm:py-2.5 border transition space-y-2 glass-card ${
           offlineMode
             ? 'border-emerald-500/50'
-            : 'border-white/60 dark:border-white/12'
+            : 'border-stone-200/85 dark:border-white/12'
         }`}
       >
         <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => setShowMobileOfflineDetails((v) => !v)}
+            aria-expanded={showMobileOfflineDetails || offlineMode}
+            className="flex items-center gap-2.5 min-w-0 text-start flex-1 group"
+          >
             <div
-              className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 ${
                 offlineMode
                   ? 'bg-emerald-600 text-white'
                   : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
               }`}
             >
-              <HardDrive className="w-4 h-4" />
+              <HardDrive className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                  {t.explorer.offlineBarTitle}
-                </h3>
-                <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
-                  · {downloadedCount}/{OFFLINE_MAP_PACKAGES.length}
-                  <span className="hidden sm:inline"> {t.explorer.offlineSavedCount} · {localStorageKB} {tr('Ko', 'KB', 'ك.ب')}</span>
-                </span>
-              </div>
-              <p className="hidden sm:block text-xs text-slate-600 dark:text-slate-400">
-                {t.explorer.offlineBarHint}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {downloadedList.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowMobileOfflineDetails((v) => !v)}
-                aria-expanded={showMobileOfflineDetails}
-                aria-label={tr('Afficher les cartes hors-ligne', 'Show offline maps', 'عرض الخرائط دون اتصال')}
-                className="sm:hidden min-h-[38px] w-9 rounded-xl glass-surface border border-white/50 dark:border-white/12 flex items-center justify-center text-slate-700 dark:text-slate-200"
-              >
+            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+              <h3 className="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white truncate">
+                {t.explorer.offlineBarTitle}
+              </h3>
+              <span className="text-[11px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
+                · {downloadedCount}/{OFFLINE_MAP_PACKAGES.length}
+                <span className="hidden sm:inline"> · {localStorageKB} {tr('Ko', 'KB', 'ك.ب')}</span>
+              </span>
+              {downloadedList.length > 0 && (
                 <ChevronDown
-                  className={`w-4 h-4 transition-transform ${
-                    showMobileOfflineDetails ? 'rotate-180' : ''
+                  className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 transition-transform ${
+                    showMobileOfflineDetails || offlineMode ? 'rotate-180' : ''
                   }`}
                 />
-              </button>
-            )}
+              )}
+            </div>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              className="min-h-[38px] sm:min-h-[44px] px-3 sm:px-3.5 py-1.5 sm:py-2 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>{t.explorer.offlineManageBtn}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsOfflineModalOpen(true)}
+            className="min-h-[36px] px-3 py-1.5 copper-gradient text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{t.explorer.offlineManageBtn}</span>
+          </button>
         </div>
 
         {offlineFeedback && (
@@ -486,12 +497,8 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         )}
 
         {/* Quick Offline Consult Chips for Cached Parks */}
-        {downloadedList.length > 0 && (
-          <div
-            className={`${
-              showMobileOfflineDetails ? 'flex' : 'hidden sm:flex'
-            } gap-2 overflow-x-auto no-scrollbar pt-0.5`}
-          >
+        {downloadedList.length > 0 && (showMobileOfflineDetails || offlineMode) && (
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-stone-200/70 dark:border-white/10">
             {downloadedList.map((parkMap) => {
               const siteLabel = localizeGabonSite(
                 resolveGabonSiteByParkNameOrId(parkMap.parkId || parkMap.name),
@@ -509,10 +516,10 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                       setExplorerOfflineMode(true);
                     }
                   }}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap flex items-center gap-1.5 transition shrink-0 ${
+                  className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap flex items-center gap-1.5 transition shrink-0 ${
                     selectedPark === parkMap.parkId && offlineMode
                       ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
-                      : 'glass-surface border-white/55 dark:border-white/12 text-slate-800 dark:text-slate-200 hover:border-emerald-500/40'
+                      : 'glass-surface border-stone-200/85 dark:border-white/12 text-slate-800 dark:text-slate-200 hover:border-emerald-500/40'
                   }`}
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -531,7 +538,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
 
       {/* Main Responsive Map & Planning Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-8 space-y-4">
+        <div className="lg:col-span-8 space-y-3">
           {/* Park Filter Tabs */}
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {parksFilter.map((f) => (
@@ -545,7 +552,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
                   selectedPark === f.id
                     ? 'bg-amber-600 text-slate-950 font-bold shadow-sm'
-                    : 'glass-card border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                    : 'glass-card border border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
                 {f.label}
@@ -562,7 +569,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
                   selectedActivityCategory === 'ALL'
                     ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                    : 'glass-card border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                    : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
                 }`}
               >
                 {tr('Tous les sites', 'All sites', 'كل المواقع')} ({GABON_ACTIVITY_SITES.length})
@@ -578,7 +585,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                     className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border flex items-center gap-1 transition ${
                       active
                         ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                        : 'glass-card border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                        : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     <span>{cat.emoji}</span>
@@ -589,45 +596,114 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
             </div>
           )}
 
-          {/* Interactive Leaflet Map (supports Live OSM & LocalStorage Offline Topo Mode) */}
+          {/* Map Engine Switcher: Google Maps Platform vs Offline/Field Map */}
+          <div className="flex flex-wrap items-center justify-between gap-2 glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl p-1.5">
+            <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-stone-200/75 dark:bg-white/8 flex-wrap">
+              <button
+                type="button"
+                disabled={!isOnline || offlineMode || !hasGoogleMapsKey}
+                onClick={() => setMapEngine('google')}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                  mapEngine === 'google' && isOnline && !offlineMode && hasGoogleMapsKey
+                    ? 'bg-white dark:bg-amber-500 text-slate-950 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white disabled:opacity-45 disabled:cursor-not-allowed'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{tr('Google Maps', 'Google Maps', 'خرائط Google')}</span>
+                <span className="text-[10px] opacity-75 hidden sm:inline">
+                  · {tr('Places & Itinéraires', 'Places & Routes', 'أماكن ومسارات')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMapEngine('field')}
+                className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                  mapEngine === 'field' || offlineMode || !isOnline || !hasGoogleMapsKey
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>{tr('Carte Terrain / Hors-ligne', 'Field / Offline Map', 'خريطة الميدان')}</span>
+                <span className="text-[10px] opacity-85 hidden sm:inline">
+                  · {tr('Topo & Dessin', 'Topo & Draw', 'طوبوغرافيا ورسم')}
+                </span>
+              </button>
+            </div>
+
+            {(!isOnline || offlineMode) && (
+              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 px-2">
+                <WifiOff className="w-3.5 h-3.5" />
+                {tr(
+                  'Mode terrain hors-ligne actif',
+                  'Offline field map active',
+                  'الخريطة الميدانية نشطة'
+                )}
+              </span>
+            )}
+          </div>
+
+          {/* Interactive Map (Google Maps Platform or Offline Field Topo Map) */}
           <div ref={mapSectionRef}>
-            <ExplorerMap
-              events={events}
-              selectedPark={selectedPark}
-              onSelectEvent={onSelectEvent}
-              showActivityLocations={showActivityLocations}
-              onToggleActivityLocations={onToggleActivityLocations}
-              userGpsCoords={userGpsCoords}
-              focusedEventId={focusedEventId}
-              onClearFocusedEvent={onClearFocusedEvent}
-              offlineMode={offlineMode}
-              onToggleOfflineMode={handleToggleOfflineMode}
-              offlineMaps={offlineMaps}
-              onDownloadParkOffline={handleQuickDownloadPark}
-              isDownloadingPark={isDownloadingPark}
-              friendLocations={friendLocations}
-              locationPrivacy={locationPrivacy}
-              onOpenPrivacySettings={onOpenPrivacySettings}
-              activitySites={GABON_ACTIVITY_SITES}
-              showPaidActivitySites={sitesUnlocked}
-              selectedActivitySiteCategory={selectedActivityCategory}
-              focusedActivitySiteCoords={focusedActivitySiteCoords}
-              communityTrails={communityTrails}
-              mapFieldMarkers={mapFieldMarkers}
-              currentUserId={authUser?.uid || null}
-              isAdmin={isAdmin}
-              authUser={authUser}
-              onSignInGoogle={onSignInGoogle}
-              onSaveCommunityTrail={onSaveCommunityTrail}
-              onDeleteCommunityTrail={onDeleteCommunityTrail}
-              onSaveMapFieldMarker={onSaveMapFieldMarker}
-              onDeleteMapFieldMarker={onDeleteMapFieldMarker}
-              focusedMapCoords={focusedMapCoords}
-              externalMapToolRequest={externalMapToolRequest}
-              shuttles={shuttles}
-              shuttleLiveLocations={shuttleLiveLocations}
-              onBookAccommodation={(site) => setBookingAccommodationSite(site)}
-            />
+            {mapEngine === 'google' && isOnline && !offlineMode && hasGoogleMapsKey ? (
+              <GoogleExplorerMap
+                events={events}
+                selectedPark={selectedPark}
+                onSelectEvent={onSelectEvent}
+                showActivityLocations={showActivityLocations}
+                userGpsCoords={userGpsCoords}
+                focusedEventId={focusedEventId}
+                focusedMapCoords={focusedMapCoords}
+                activitySites={GABON_ACTIVITY_SITES}
+                showPaidActivitySites={sitesUnlocked}
+                selectedActivitySiteCategory={selectedActivityCategory}
+                mapFieldMarkers={mapFieldMarkers}
+                shuttles={shuttles}
+                shuttleLiveLocations={shuttleLiveLocations}
+                onBookAccommodation={(site) => setBookingAccommodationSite(site)}
+                onSwitchToOfflineMap={() => setMapEngine('field')}
+              />
+            ) : (
+              <ExplorerMap
+                events={events}
+                selectedPark={selectedPark}
+                onSelectEvent={onSelectEvent}
+                showActivityLocations={showActivityLocations}
+                onToggleActivityLocations={onToggleActivityLocations}
+                userGpsCoords={userGpsCoords}
+                focusedEventId={focusedEventId}
+                onClearFocusedEvent={onClearFocusedEvent}
+                offlineMode={offlineMode}
+                onToggleOfflineMode={handleToggleOfflineMode}
+                offlineMaps={offlineMaps}
+                onDownloadParkOffline={handleQuickDownloadPark}
+                isDownloadingPark={isDownloadingPark}
+                friendLocations={friendLocations}
+                locationPrivacy={locationPrivacy}
+                onOpenPrivacySettings={onOpenPrivacySettings}
+                activitySites={GABON_ACTIVITY_SITES}
+                showPaidActivitySites={sitesUnlocked}
+                selectedActivitySiteCategory={selectedActivityCategory}
+                focusedActivitySiteCoords={focusedActivitySiteCoords}
+                communityTrails={communityTrails}
+                mapFieldMarkers={mapFieldMarkers}
+                currentUserId={authUser?.uid || null}
+                isAdmin={isAdmin}
+                authUser={authUser}
+                onSignInGoogle={onSignInGoogle}
+                onSaveCommunityTrail={onSaveCommunityTrail}
+                onDeleteCommunityTrail={onDeleteCommunityTrail}
+                onSaveMapFieldMarker={onSaveMapFieldMarker}
+                onDeleteMapFieldMarker={onDeleteMapFieldMarker}
+                focusedMapCoords={focusedMapCoords}
+                externalMapToolRequest={externalMapToolRequest}
+                shuttles={shuttles}
+                shuttleLiveLocations={shuttleLiveLocations}
+                onBookAccommodation={(site) => setBookingAccommodationSite(site)}
+              />
+            )}
           </div>
 
           {/* Community Trails & Field Sightings Directory (Rivers, Wildlife, Notable Trees) */}
@@ -657,6 +733,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setMapEngine('field');
                     setExternalMapToolRequest({ tool: 'draw_trail', key: Date.now() });
                     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }}
@@ -668,6 +745,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setMapEngine('field');
                     setExternalMapToolRequest({ tool: 'WILDLIFE', key: Date.now() });
                     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                   }}

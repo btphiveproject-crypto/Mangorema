@@ -74,13 +74,9 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
   ];
 
   return (
-    <div className="relative z-30 glass-chrome border-b border-white/50 dark:border-white/10 px-3 sm:px-6 px-safe py-1.5 transition-colors duration-200">
+    <div className="relative z-30 glass-chrome border-b border-stone-200/75 dark:border-white/10 px-3 sm:px-6 px-safe py-1 transition-colors duration-200">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-2 min-w-0 shrink-0">
-          <span className="hidden md:inline text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
-            {t.workspace.switchTitle}
-          </span>
-
           {onChangeLandscape && localizedActiveLandscape && (
             <div className="relative" ref={menuRef}>
               <button
@@ -89,14 +85,13 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
                 aria-expanded={menuOpen}
                 aria-haspopup="listbox"
                 title={t.workspace.landscapeTooltip}
-                className="h-9 sm:h-8 px-2.5 rounded-xl glass-surface hover:bg-white/75 dark:hover:bg-white/12 border border-white/55 dark:border-white/12 text-[11px] font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap"
+                className="h-8 px-2.5 rounded-lg bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-[11px] font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap"
               >
                 <Mountain className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                <span className="hidden md:inline text-slate-500 dark:text-slate-400">{t.workspace.landscapeLabel}</span>
-                <span className="hidden sm:inline font-bold truncate max-w-[140px]">
-                  {landscapePref === 'auto' ? `${t.profile.modeAuto} · ${localizedActiveLandscape.shortName}` : localizedActiveLandscape.shortName}
+                <span className="hidden sm:inline font-semibold truncate max-w-[145px]">
+                  {landscapePref === 'auto' ? localizedActiveLandscape.shortName : localizedActiveLandscape.shortName}
                 </span>
-                <span className="sm:hidden font-bold truncate max-w-[74px]">
+                <span className="sm:hidden font-semibold truncate max-w-[74px]">
                   {localizedActiveLandscape.shortName}
                 </span>
               </button>
@@ -105,7 +100,7 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
                 <div
                   role="listbox"
                   aria-label={t.workspace.landscapeTooltip}
-                  className="absolute top-full mt-1.5 start-0 w-64 glass-modal border border-white/75 dark:border-white/15 rounded-2xl p-1.5 z-50 space-y-1"
+                  className="absolute top-full mt-1.5 start-0 w-64 glass-modal border border-stone-200/90 dark:border-white/15 rounded-2xl p-1.5 z-50 space-y-1"
                 >
                   <button
                     type="button"
@@ -160,7 +155,8 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
                           <img
                             src={item.image}
                             alt={item.shortName}
-                            className="w-8 h-6 rounded-md object-cover border border-white/50 dark:border-white/15 shrink-0"
+                            referrerPolicy="no-referrer"
+                            className="w-8 h-6 rounded-md object-cover border border-stone-200 dark:border-white/15 shrink-0"
                           />
                           <div className="min-w-0">
                             <span className="block truncate">{item.name}</span>
@@ -184,7 +180,7 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
         <div
           role="tablist"
           aria-label={t.workspace.switchTitle}
-          className="flex-1 sm:flex-none sm:w-auto grid grid-cols-3 sm:inline-flex gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl glass-surface border border-white/55 dark:border-white/12 min-w-0"
+          className="flex-1 sm:flex-none sm:w-auto grid grid-cols-3 sm:inline-flex gap-0.5 p-0.5 rounded-xl bg-stone-200/70 dark:bg-white/8 border border-stone-200/80 dark:border-white/10 min-w-0"
         >
           {items.map((item) => {
             const isSelected = mode === item.id;
@@ -195,10 +191,10 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onChangeMode(item.id)}
-                className={`min-h-[34px] min-w-0 px-1.5 sm:px-3 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap active:scale-[0.98] ${
+                className={`min-h-[30px] min-w-0 px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 transition whitespace-nowrap active:scale-[0.98] ${
                   isSelected
-                    ? 'copper-gradient text-slate-950 font-bold shadow-xs'
-                    : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+                    ? 'bg-white dark:bg-amber-500 text-slate-950 font-bold shadow-xs'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
                 <span className="hidden min-[380px]:inline-flex">{item.icon}</span>
@@ -227,10 +223,10 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
               'Identification page and profile switcher',
               'صفحة التعريف وتبديل نوع الحساب'
             )}
-            className="inline-flex h-9 sm:h-8 px-2 sm:px-2.5 rounded-xl glass-surface hover:bg-white/75 dark:hover:bg-white/12 border border-white/55 dark:border-white/12 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
+            className="inline-flex h-8 px-2 sm:px-2.5 rounded-lg bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
           >
             <UserCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="hidden md:inline">{tr('Identification', 'Sign-In', 'التعريف')}</span>
+            <span className="hidden md:inline">{tr('Compte', 'Account', 'الحساب')}</span>
           </button>
         )}
       </div>

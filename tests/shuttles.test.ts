@@ -74,4 +74,25 @@ describe('Multi-Hub Gabon Shuttle Network (Cocobeach, Kango & Corridors)', () =>
       expect(ar.pickupStops?.length).toBe(shuttle.pickupStops?.length);
     }
   });
+
+  it('includes vehicle plates, explicit vehicle types, and unique primary driver photos', () => {
+    const plates = INITIAL_SHUTTLES.map((s) => s.vehiclePlate).filter(Boolean);
+    expect(plates.length).toBe(INITIAL_SHUTTLES.length);
+    expect(new Set(plates).size).toBe(INITIAL_SHUTTLES.length);
+
+    for (const shuttle of INITIAL_SHUTTLES) {
+      expect(shuttle.vehicleType?.trim().length).toBeGreaterThan(2);
+    }
+
+    const driverPhotos = INITIAL_SHUTTLES.slice(0, 6).map((s) => s.driverPhoto).filter(Boolean);
+    expect(driverPhotos.length).toBe(6);
+    expect(new Set(driverPhotos).size).toBe(6);
+
+    const byPlate = filterShuttles(INITIAL_SHUTTLES, { searchQuery: 'GA-482-LBV' });
+    expect(byPlate.map((s) => s.id)).toEqual(['shut-1']);
+
+    const localized = localizeShuttle(INITIAL_SHUTTLES[0], 'en');
+    expect(localized.driverPhoto).toBe(INITIAL_SHUTTLES[0].driverPhoto);
+    expect(localized.vehiclePlate).toBe('GA-482-LBV');
+  });
 });

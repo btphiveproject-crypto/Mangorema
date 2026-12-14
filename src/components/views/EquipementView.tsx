@@ -45,6 +45,13 @@ import {
   TabType,
 } from '../../types';
 import { ADDITIONAL_RENTALS, INITIAL_STORE_PRODUCTS } from '../../data/marketplaceData';
+import {
+  doesProductBelongToStore,
+  doesRentalBelongToStore,
+  getStoreMonogram,
+  normalizeShopLogoUrl,
+  resolveBrandOrPartnerLogo,
+} from '../../data/partnerShops';
 import { useCart } from '../../contexts/CartContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeProduct, localizeRental } from '../../i18n/catalogTranslations';
@@ -118,6 +125,49 @@ function renderStudioIcon(iconName: string) {
   }
 }
 
+const ShopLogoAvatar: React.FC<{
+  logoUrl?: string;
+  name: string;
+  sizeClass?: string;
+  roundedClass?: string;
+  textClass?: string;
+}> = ({
+  logoUrl,
+  name,
+  sizeClass = 'w-11 h-11',
+  roundedClass = 'rounded-xl',
+  textClass = 'text-xs',
+}) => {
+  const [broken, setBroken] = useState(false);
+  const safeSrc = normalizeShopLogoUrl(logoUrl);
+  const monogram = getStoreMonogram(name);
+
+  if (!safeSrc || broken) {
+    return (
+      <div
+        className={`${sizeClass} ${roundedClass} bg-gradient-to-br from-emerald-900 via-slate-900 to-amber-900 border border-amber-500/40 text-amber-300 font-serif-display font-bold ${textClass} flex items-center justify-center shrink-0 select-none`}
+        aria-hidden="true"
+      >
+        {monogram}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} ${roundedClass} overflow-hidden border border-stone-200/80 dark:border-white/15 bg-stone-900 shrink-0 shadow-xs`}
+    >
+      <img
+        src={safeSrc}
+        alt={name}
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="w-full h-full object-cover"
+      />
+    </div>
+  );
+};
+
 export const EquipementView: React.FC<EquipementViewProps> = ({
   rentals,
   extraProducts = [],
@@ -168,9 +218,15 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
     [extraRentals, rentals, lang]
   );
 
+  const activeSelectedStore = useMemo(
+    () => partnerStores.find((st) => st.id === selectedStoreId) || null,
+    [partnerStores, selectedStoreId]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allProducts.filter((p) => {
+      if (activeSelectedStore && !doesProductBelongToStore(p, activeSelectedStore)) return false;
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
       if (!q) return true;
       return (
@@ -179,11 +235,12 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
         p.description.toLowerCase().includes(q)
       );
     });
-  }, [allProducts, selectedCategory, searchQuery]);
+  }, [allProducts, activeSelectedStore, selectedCategory, searchQuery]);
 
   const filteredRentals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allRentals.filter((r) => {
+      if (activeSelectedStore && !doesRentalBelongToStore(r, activeSelectedStore)) return false;
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -191,12 +248,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
         r.partnerName.toLowerCase().includes(q)
       );
     });
-  }, [allRentals, searchQuery]);
-
-  const activeSelectedStore = useMemo(
-    () => partnerStores.find((st) => st.id === selectedStoreId) || null,
-    [partnerStores, selectedStoreId]
-  );
+  }, [allRentals, activeSelectedStore, searchQuery]);
 
   const activePersonalizedOffers = useMemo(() => {
     const now = Date.now();
@@ -263,7 +315,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
 
       {/* Mode Switcher + Search Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-        <div className="lg:col-span-5 grid grid-cols-2 gap-1.5 p-1 glass-card border border-white/60 dark:border-white/12 rounded-2xl">
+        <div className="lg:col-span-5 grid grid-cols-2 gap-1.5 p-1 glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl">
           <button
             type="button"
             onClick={() => setMode('shop')}
@@ -274,7 +326,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
             }`}
           >
             <ShoppingBag className="w-4 h-4 shrink-0" />
-            <span>{t.equipement.shopTab} ({allProducts.length})</span>
+            <span>{t.equipement.shopTab} ({filteredProducts.length})</span>
           </button>
 
           <button
@@ -287,7 +339,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
             }`}
           >
             <Tent className="w-4 h-4 shrink-0" />
-            <span>{t.equipement.rentalTab} ({allRentals.length})</span>
+            <span>{t.equipement.rentalTab} ({filteredRentals.length})</span>
           </button>
         </div>
 
@@ -302,7 +354,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                 ? t.equipement.shopSearchPlaceholder
                 : t.equipement.rentalSearchPlaceholder
             }
-            className="w-full min-h-[44px] glass-card border border-white/60 dark:border-white/12 rounded-2xl py-2.5 ps-10 pe-4 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
+            className="w-full min-h-[44px] glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl py-2.5 ps-10 pe-4 text-xs sm:text-sm text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
           />
         </div>
       </div>
@@ -360,8 +412,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
           </div>
           <div className="flex gap-2.5 overflow-x-auto no-scrollbar py-0.5">
             {partnerStores.map((st) => {
-              const isSelected =
-                selectedStoreId === st.id || searchQuery.toLowerCase() === st.storeName.toLowerCase();
+              const isSelected = selectedStoreId === st.id;
               return (
                 <button
                   key={st.id}
@@ -369,55 +420,81 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                   onClick={() => {
                     if (isSelected) {
                       setSelectedStoreId(null);
-                      setSearchQuery('');
                     } else {
                       setSelectedStoreId(st.id);
-                      setSearchQuery(st.storeName);
                       if (onVisitStore) {
                         onVisitStore(st, 'STOREFRONT');
                       }
                     }
                   }}
-                  className={`min-w-[165px] max-w-[215px] p-2.5 sm:p-3 rounded-2xl border text-start transition shrink-0 ${
+                  aria-pressed={isSelected}
+                  className={`min-w-[215px] max-w-[255px] p-2.5 sm:p-3 rounded-2xl border text-start transition shrink-0 flex items-center gap-2.5 ${
                     isSelected
                       ? 'copper-gradient text-slate-950 border-amber-400 shadow-sm'
-                      : 'glass-card border-white/60 dark:border-white/12 text-slate-800 dark:text-slate-100 hover:border-amber-500/45'
+                      : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-800 dark:text-slate-100 hover:border-amber-500/45'
                   }`}
                 >
-                  <strong className="text-xs block truncate">{st.storeName}</strong>
-                  <span
-                    className={`text-[11px] block truncate mt-0.5 ${
-                      isSelected ? 'text-slate-900/80' : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    {st.cityZone} · {st.openingHours}
-                  </span>
+                  <ShopLogoAvatar
+                    logoUrl={st.logoUrl}
+                    name={st.storeName}
+                    sizeClass="w-11 h-11"
+                    roundedClass="rounded-xl"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <strong className="text-xs block truncate leading-snug">{st.storeName}</strong>
+                    <span
+                      className={`text-[11px] block truncate mt-0.5 ${
+                        isSelected ? 'text-slate-900/80 font-medium' : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {st.cityZone}
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums block truncate ${
+                        isSelected ? 'text-slate-900/75' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {st.openingHours}
+                    </span>
+                  </div>
                 </button>
               );
             })}
           </div>
 
           {activeSelectedStore && (
-            <div className="glass-card border border-amber-500/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2">
-                  <Store className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <h3 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white truncate">
-                    {tr('Vitrine', 'Storefront', 'واجهة المتجر')} · {activeSelectedStore.storeName}
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                  {activeSelectedStore.description}
-                </p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
-                    <span>{activeSelectedStore.pickupAddress}</span>
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
-                    <span>{activeSelectedStore.openingHours}</span>
-                  </span>
+            <div className="glass-card border border-amber-500/45 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3.5">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <ShopLogoAvatar
+                  logoUrl={activeSelectedStore.logoUrl}
+                  name={activeSelectedStore.storeName}
+                  sizeClass="w-14 h-14"
+                  roundedClass="rounded-2xl"
+                  textClass="text-sm"
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                      {activeSelectedStore.storeName}
+                    </h3>
+                    <span className="text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
+                      · {filteredProducts.length} {tr('article(s)', 'item(s)', 'منتج')} · {filteredRentals.length}{' '}
+                      {tr('location(s)', 'rental(s)', 'تأجير')}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                    {activeSelectedStore.description}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                      <span>{activeSelectedStore.pickupAddress}</span>
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span>{activeSelectedStore.openingHours}</span>
+                    </span>
+                  </div>
                 </div>
               </div>
               <button
@@ -426,10 +503,10 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                   setSelectedStoreId(null);
                   setSearchQuery('');
                 }}
-                className="min-h-[38px] px-3 py-1.5 glass-surface rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1 shrink-0"
+                className="min-h-[40px] px-3 py-1.5 glass-surface border border-stone-200/80 dark:border-white/10 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>{tr('Fermer vitrine', 'Close storefront', 'إغلاق الواجهة')}</span>
+                <span>{tr('Toutes les boutiques', 'All shops', 'كل المتاجر')}</span>
               </button>
             </div>
           )}
@@ -556,7 +633,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition ${
                   selectedCategory === catId
                     ? 'copper-gradient text-slate-950 font-bold shadow-sm'
-                    : 'glass-card border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
+                    : 'glass-card border border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
                 }`}
               >
                 {t.equipement.categories[catId]}
@@ -565,7 +642,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
           </div>
 
           {filteredProducts.length === 0 ? (
-            <div className="glass-card border border-white/60 dark:border-white/12 rounded-3xl p-8 text-center text-sm text-slate-700 dark:text-slate-300">
+            <div className="glass-card border border-stone-200/85 dark:border-white/12 rounded-3xl p-8 text-center text-sm text-slate-700 dark:text-slate-300">
               {t.equipement.emptyProducts}
             </div>
           ) : (
@@ -584,15 +661,21 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                   : Boolean(localLikesById[product.id]);
                 const productLikesCount =
                   (product.likesCount || 0) + (!isFirestoreProduct && localLikesById[product.id] ? 1 : 0);
+                const brandLogo = resolveBrandOrPartnerLogo({
+                  storeId: product.storeId,
+                  storeOwnerId: product.storeOwnerId,
+                  brandOrPartnerName: product.brand,
+                  partnerStores,
+                });
 
                 return (
                   <article
                     key={product.id}
-                    className="glass-card border border-white/60 dark:border-white/12 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-amber-500/45 transition"
+                    className="group glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-amber-500/45 hover:-translate-y-0.5 transition duration-200"
                   >
-                    <div className="flex gap-3 sm:gap-3.5 p-3.5 sm:p-4">
-                      {!productImgBroken && safeProductImg ? (
-                        <div className="w-20 h-24 sm:w-24 sm:h-28 rounded-2xl overflow-hidden border border-amber-500/30 bg-slate-900 shrink-0 relative">
+                    <div>
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100 dark:bg-slate-900 border-b border-stone-200/75 dark:border-white/10">
+                        {!productImgBroken && safeProductImg ? (
                           <img
                             src={safeProductImg}
                             alt={product.name}
@@ -600,62 +683,81 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                             onError={() =>
                               setBrokenProductImgs((prev) => ({ ...prev, [product.id]: true }))
                             }
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
-                        </div>
-                      ) : (
-                        <div
-                          className={`w-20 h-24 sm:w-24 sm:h-28 rounded-2xl bg-gradient-to-br ${product.gradientTheme} border border-amber-500/25 flex flex-col items-center justify-center shrink-0 p-2`}
-                        >
-                          {renderStudioIcon(product.iconName)}
-                          {product.isOfficialMerch && (
-                            <span className="mt-1.5 text-[9px] font-bold tracking-wide text-amber-200">
-                              {t.equipement.officialBadge}
-                            </span>
-                          )}
-                        </div>
-                      )}
+                        ) : (
+                          <div
+                            className={`w-full h-full bg-gradient-to-br ${product.gradientTheme} flex flex-col items-center justify-center p-4`}
+                          >
+                            {renderStudioIcon(product.iconName)}
+                            {product.isOfficialMerch && (
+                              <span className="mt-2 text-[10px] font-bold tracking-wide text-amber-200">
+                                {t.equipement.officialBadge}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
 
-                      <div className="flex-1 min-w-0 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between gap-1 text-[11px]">
-                            <span className="font-bold text-amber-700 dark:text-amber-400 truncate">
+                      <div className="p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (brandLogo.matchedStore) {
+                                setSelectedStoreId(brandLogo.matchedStore.id);
+                              }
+                            }}
+                            className="flex items-center gap-1.5 min-w-0 text-start group/brand"
+                            title={brandLogo.matchedStore?.storeName || product.brand}
+                          >
+                            <ShopLogoAvatar
+                              logoUrl={brandLogo.logoUrl}
+                              name={brandLogo.matchedStore?.storeName || product.brand}
+                              sizeClass="w-5 h-5"
+                              roundedClass="rounded-md"
+                              textClass="text-[9px]"
+                            />
+                            <span className="font-bold text-amber-700 dark:text-amber-400 truncate group-hover/brand:underline">
                               {product.brand}
                             </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                disabled={likingBusyId === product.id}
-                                onClick={() =>
-                                  void handleToggleLikeItem({
-                                    id: product.id,
-                                    title: product.name,
-                                    kind: 'product',
-                                    price: product.price,
-                                    image: product.image,
-                                    storeId: product.storeId,
-                                    storeName: product.brand,
-                                    storeOwnerId: product.storeOwnerId,
-                                  })
-                                }
-                                aria-label={tr('Aimer ce produit', 'Like this product', 'الإعجاب بهذا المنتج')}
-                                className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums transition active:scale-95 ${
-                                  isProductLiked
-                                    ? 'bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-400'
-                                    : 'glass-surface border-white/40 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
-                                }`}
-                              >
-                                <Heart className={`w-3 h-3 ${isProductLiked ? 'fill-current' : ''}`} />
-                                <span>{productLikesCount}</span>
-                              </button>
-                              <span className="flex items-center gap-0.5 font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                                <Star className="w-3 h-3 text-amber-500 fill-current" />
-                                {product.rating.toFixed(1)}
-                              </span>
-                            </div>
-                          </div>
+                          </button>
 
-                          <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-snug mt-0.5">
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={likingBusyId === product.id}
+                              onClick={() =>
+                                void handleToggleLikeItem({
+                                  id: product.id,
+                                  title: product.name,
+                                  kind: 'product',
+                                  price: product.price,
+                                  image: product.image,
+                                  storeId: product.storeId,
+                                  storeName: product.brand,
+                                  storeOwnerId: product.storeOwnerId,
+                                })
+                              }
+                              aria-label={tr('Aimer ce produit', 'Like this product', 'الإعجاب بهذا المنتج')}
+                              className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums transition active:scale-95 ${
+                                isProductLiked
+                                  ? 'bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-400'
+                                  : 'glass-surface border-stone-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
+                              }`}
+                            >
+                              <Heart className={`w-3 h-3 ${isProductLiked ? 'fill-current' : ''}`} />
+                              <span>{productLikesCount}</span>
+                            </button>
+                            <span className="flex items-center gap-0.5 font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                              <Star className="w-3 h-3 text-amber-500 fill-current" />
+                              {product.rating.toFixed(1)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="font-bold text-[15px] text-slate-900 dark:text-white leading-snug">
                             {product.name}
                           </h3>
                           <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mt-1">
@@ -663,7 +765,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-baseline justify-between gap-2 pt-2">
+                        <div className="flex items-baseline justify-between gap-2 pt-1">
                           <div className="tabular-nums">
                             <span className="text-base font-black text-amber-700 dark:text-amber-400 font-mono">
                               {product.price.toLocaleString(locale)} F
@@ -797,14 +899,20 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                 : Boolean(localLikesById[item.id]);
               const rentalLikesCount =
                 (item.likesCount || 0) + (!isFirestoreRental && localLikesById[item.id] ? 1 : 0);
+              const partnerLogo = resolveBrandOrPartnerLogo({
+                storeId: item.storeId,
+                storeOwnerId: item.storeOwnerId,
+                brandOrPartnerName: item.partnerName,
+                partnerStores,
+              });
 
               return (
                 <article
                   key={item.id}
-                  className="glass-card border border-white/60 dark:border-white/12 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-amber-500/45 transition"
+                  className="group glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-amber-500/45 hover:-translate-y-0.5 transition duration-200"
                 >
-                  <div className="flex gap-3.5 p-4">
-                    <div className="w-24 h-24 rounded-2xl overflow-hidden border border-stone-200 dark:border-white/10 bg-slate-900 shrink-0 flex items-center justify-center">
+                  <div>
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100 dark:bg-slate-900 border-b border-stone-200/75 dark:border-white/10 flex items-center justify-center">
                       {!imgBroken && safeImg ? (
                         <img
                           src={safeImg}
@@ -813,18 +921,36 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           onError={() =>
                             setBrokenRentalImgs((prev) => ({ ...prev, [item.id]: true }))
                           }
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       ) : (
-                        <Tent className="w-9 h-9 text-amber-400" />
+                        <Tent className="w-10 h-10 text-amber-400" />
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0">
+                    <div className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 truncate">
-                          {item.partnerName}
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (partnerLogo.matchedStore) {
+                              setSelectedStoreId(partnerLogo.matchedStore.id);
+                            }
+                          }}
+                          className="flex items-center gap-1.5 min-w-0 text-start group/partner"
+                          title={partnerLogo.matchedStore?.storeName || item.partnerName}
+                        >
+                          <ShopLogoAvatar
+                            logoUrl={partnerLogo.logoUrl}
+                            name={partnerLogo.matchedStore?.storeName || item.partnerName}
+                            sizeClass="w-5 h-5"
+                            roundedClass="rounded-md"
+                            textClass="text-[9px]"
+                          />
+                          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400 truncate group-hover/partner:underline">
+                            {item.partnerName}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           disabled={likingBusyId === item.id}
@@ -844,21 +970,24 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           className={`min-h-[28px] px-2 py-0.5 rounded-lg border flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums shrink-0 transition active:scale-95 ${
                             isRentalLiked
                               ? 'bg-rose-500/15 border-rose-500/45 text-rose-600 dark:text-rose-400'
-                              : 'glass-surface border-white/40 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
+                              : 'glass-surface border-stone-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-rose-400/50'
                           }`}
                         >
                           <Heart className={`w-3 h-3 ${isRentalLiked ? 'fill-current' : ''}`} />
                           <span>{rentalLikesCount}</span>
                         </button>
                       </div>
-                      <h3 className="font-bold text-sm text-slate-900 dark:text-white leading-snug mt-0.5">
-                        {item.name}
-                      </h3>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
-                        {item.model}
-                      </p>
 
-                      <div className="flex items-baseline justify-between mt-2 tabular-nums">
+                      <div>
+                        <h3 className="font-bold text-[15px] text-slate-900 dark:text-white leading-snug">
+                          {item.name}
+                        </h3>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                          {item.model}
+                        </p>
+                      </div>
+
+                      <div className="flex items-baseline justify-between pt-1 tabular-nums">
                         <div>
                           <strong className="text-sm font-black text-amber-700 dark:text-amber-400 font-mono">
                             {item.pricePerDay.toLocaleString(locale)} F

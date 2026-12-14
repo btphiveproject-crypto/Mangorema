@@ -391,46 +391,49 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in"
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in"
       onClick={handleClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white dark:bg-[#121614] border border-stone-200 dark:border-white/10 rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto no-scrollbar shadow-2xl"
+        className="w-full max-w-md glass-modal border border-stone-200/85 dark:border-white/12 rounded-t-3xl sm:rounded-3xl max-h-[92dvh] overflow-y-auto no-scrollbar shadow-2xl"
       >
         {/* Header */}
-        <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#121614]/95 backdrop-blur-md border-b border-stone-200 dark:border-white/10 p-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl copper-gradient text-slate-950 flex items-center justify-center shrink-0 shadow">
-              <ShoppingBag className="w-4.5 h-4.5" />
+        <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#101613]/95 backdrop-blur-md border-b border-stone-200/85 dark:border-white/10 px-4 pt-2.5 pb-3.5 sm:pt-4">
+          <div className="bottom-sheet-handle sm:hidden mb-2.5" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl copper-gradient text-slate-950 flex items-center justify-center shrink-0 shadow">
+                <ShoppingBag className="w-4.5 h-4.5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                  {step === 'cart' && `${tr('Panier Unifié', 'Unified Cart', 'السلة الموحدة')} · ${totalCount} ${tr('article(s)', totalCount > 1 ? 'items' : 'item', 'عنصر')}`}
+                  {step === 'pending' && tr('Validation Mobile Money en attente', 'Mobile Money validation pending', 'في انتظار تأكيد Mobile Money')}
+                  {step === 'receipt' && tr('Récépissé Officiel Vérifié', 'Official Verified Receipt', 'إيصال رسمي موثق')}
+                </span>
+                <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
+                  {step === 'cart' && tr('Guichet Unique MANGOREMA', 'MANGOREMA One-Stop Checkout', 'شباك MANGOREMA الموحد')}
+                  {step === 'pending' && tr('Confirmation USSD Requise', 'USSD Confirmation Required', 'مطلوب تأكيد USSD')}
+                  {step === 'receipt' && (activeOrder?.refNumber || tr('Commande Validée', 'Order Confirmed', 'تم تأكيد الطلب'))}
+                </h3>
+              </div>
             </div>
-            <div className="min-w-0">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
-                {step === 'cart' && `${tr('Panier Unifié', 'Unified Cart', 'السلة الموحدة')} · ${totalCount} ${tr('article(s)', totalCount > 1 ? 'items' : 'item', 'عنصر')}`}
-                {step === 'pending' && tr('Validation Mobile Money en attente', 'Mobile Money validation pending', 'في انتظار تأكيد Mobile Money')}
-                {step === 'receipt' && tr('Récépissé Officiel Vérifié', 'Official Verified Receipt', 'إيصال رسمي موثق')}
-              </span>
-              <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white truncate">
-                {step === 'cart' && tr('Guichet Unique MANGOREMA', 'MANGOREMA One-Stop Checkout', 'شباك MANGOREMA الموحد')}
-                {step === 'pending' && tr('Confirmation USSD Requise', 'USSD Confirmation Required', 'مطلوب تأكيد USSD')}
-                {step === 'receipt' && (activeOrder?.refNumber || tr('Commande Validée', 'Order Confirmed', 'تم تأكيد الطلب'))}
-              </h3>
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label={tr('Fermer', 'Close', 'إغلاق')}
-            className="w-9 h-9 rounded-full bg-stone-100 dark:bg-white/5 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label={tr('Fermer', 'Close', 'إغلاق')}
+              className="min-h-[44px] min-w-[44px] rounded-full bg-stone-100 dark:bg-white/8 border border-stone-200 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center transition shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* STEP 1: UNIFIED CART & CHECKOUT */}
         {step === 'cart' && (
-          <div className="p-4 space-y-4">
+          <div className="px-4 pt-4 pb-0 space-y-4">
             {items.length === 0 ? (
               <div className="py-10 px-4 text-center space-y-3">
                 <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center justify-center mx-auto">
@@ -538,12 +541,13 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between pt-1 border-t border-stone-200 dark:border-white/5">
+                        <div className="flex items-center justify-between pt-1.5 border-t border-stone-200 dark:border-white/5">
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => updateItemQuantity(item.cartItemId, item.quantity - 1)}
-                              className="w-7 h-7 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200"
+                              aria-label={tr('Diminuer la quantité', 'Decrease quantity', 'إنقاص الكمية')}
+                              className="w-8 h-8 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
@@ -553,7 +557,8 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                             <button
                               type="button"
                               onClick={() => updateItemQuantity(item.cartItemId, item.quantity + 1)}
-                              className="w-7 h-7 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200"
+                              aria-label={tr('Augmenter la quantité', 'Increase quantity', 'زيادة الكمية')}
+                              className="w-8 h-8 rounded-lg bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 flex items-center justify-center text-slate-700 dark:text-slate-200"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -909,21 +914,23 @@ export const UnifiedCartModal: React.FC<UnifiedCartModalProps> = ({
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="w-full min-h-[46px] py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition disabled:opacity-60"
-                >
-                  {isSubmitting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>{tr('Payer', 'Pay', 'ادفع')} {netGrandTotal.toLocaleString(locale)} FCFA</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
+                <div className="sticky bottom-0 z-10 -mx-4 px-4 pt-3 pb-4 pb-safe bg-white/95 dark:bg-[#101613]/95 backdrop-blur-md border-t border-stone-200/85 dark:border-white/10">
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full min-h-[48px] py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95 transition disabled:opacity-60"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>{tr('Payer', 'Pay', 'ادفع')} {netGrandTotal.toLocaleString(locale)} FCFA</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
               </form>
             )}
           </div>
