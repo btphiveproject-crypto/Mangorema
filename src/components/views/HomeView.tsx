@@ -5,6 +5,9 @@ import {
   ShuttleService,
   EcoChallengeCompletion,
   EcoChallengeDefinition,
+  EcoOrgParticipation,
+  EcoOrganization,
+  SubmittedEcoOrgInput,
   TabType,
   UserProfile,
 } from '../../types';
@@ -83,6 +86,18 @@ interface HomeViewProps {
   onOpenTotem?: () => void;
   userEcoPoints?: number;
   onRedeemAdFreePass?: () => Promise<void> | void;
+  ecoOrganizations?: EcoOrganization[];
+  ecoOrgParticipations?: EcoOrgParticipation[];
+  authUser?: { uid: string; displayName: string | null; photoURL: string | null } | null;
+  isAdmin?: boolean;
+  onSignInGoogle?: () => void;
+  onJoinEcoOrgActivity?: (payload: {
+    org: EcoOrganization;
+    activity: { id: string; title: string };
+  }) => Promise<void>;
+  onLeaveEcoOrgActivity?: (participationId: string) => Promise<void>;
+  onSubmitEcoOrganization?: (input: SubmittedEcoOrgInput) => Promise<void>;
+  onDeleteEcoOrganization?: (orgId: string) => Promise<void>;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -116,6 +131,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenTotem,
   userEcoPoints,
   onRedeemAdFreePass,
+  ecoOrganizations,
+  ecoOrgParticipations,
+  authUser,
+  isAdmin,
+  onSignInGoogle,
+  onJoinEcoOrgActivity,
+  onLeaveEcoOrgActivity,
+  onSubmitEcoOrganization,
+  onDeleteEcoOrganization,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
   const [brokenEventImages, setBrokenEventImages] = useState<Record<string, boolean>>({});
@@ -838,9 +862,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* Ecology, Wildlife Protection & Sustainable Tourism Organizations */}
+      {/* NGOs & Associations: Species Protection, Preservation, Cleanup & Tourism */}
       <EcoOrganizationsSection
         compact
+        organizations={ecoOrganizations}
+        participations={ecoOrgParticipations}
+        authUser={authUser}
+        isAdmin={isAdmin}
+        onSignInGoogle={onSignInGoogle}
+        onJoinActivity={onJoinEcoOrgActivity}
+        onLeaveActivity={onLeaveEcoOrgActivity}
+        onSubmitOrganization={onSubmitEcoOrganization}
+        onDeleteOrganization={onDeleteEcoOrganization}
         onNavigateTab={(tab) => onNavigateTab(tab)}
         onOpenNextEcoChallenge={onOpenNextEcoChallenge}
       />

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type {
   CommunityActivity,
+  EcoOrganization,
   ExpeditionEvent,
   ExpertGuide,
   ProfessionalProfile,
@@ -28,6 +29,11 @@ import type {
   TabType,
   VendorListing,
 } from '../types';
+import {
+  GABON_ECO_ORGANIZATIONS,
+  formatEcoOrgKindLabel,
+  formatEcoPillarLabel,
+} from '../data/ecoOrganizations';
 import { OFFLINE_MAP_PACKAGES } from '../utils/offlineMapStorage';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -38,6 +44,7 @@ export type SearchCategoryFilter =
   | 'EVENTS'
   | 'GEAR'
   | 'GUIDES'
+  | 'NGOS'
   | 'SOCIAL';
 
 interface SearchResultItem {
@@ -62,6 +69,7 @@ interface GlobalSearchModalProps {
   storeProfiles: StoreProfile[];
   communityActivities: CommunityActivity[];
   publicProfiles: PublicExplorerProfile[];
+  ecoOrganizations?: EcoOrganization[];
   onNavigateTab: (tab: TabType) => void;
   onSelectEvent: (event: ExpeditionEvent) => void;
   onFocusEventOnMap: (eventId: string) => void;
@@ -81,6 +89,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   storeProfiles,
   communityActivities,
   publicProfiles,
+  ecoOrganizations = GABON_ECO_ORGANIZATIONS,
   onNavigateTab,
   onSelectEvent,
   onFocusEventOnMap,
@@ -88,7 +97,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onOpenRentalModal,
   onOpenSocialSubTab,
 }) => {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SearchCategoryFilter>('ALL');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -268,8 +277,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           id: `exp-${exp.id}`,
           category: 'GUIDES',
           title: exp.name,
-          subtitle: `${exp.title} · ${exp.dayRate.toLocaleString('fr-FR')} F/${tr('jour', 'day', 'يوم')}`,
-          badge: exp.verified ? 'ANPN ✓' : tr('Guide', 'Guide', 'مرشد'),
+          subtitle: `${exp.title} · ${exp.outingsCount} ${tr('sorties', 'outings', 'رحلات')} · ${exp.dayRate.toLocaleString('fr-FR')} F/${tr('jour', 'day', 'يوم')}`,
+          badge: exp.anpnCertified ? 'ANPN ✓' : tr('Indépendant', 'Independent', 'مستقل'),
           imageUrl: exp.photo,
           score: score + 2,
           onSelect: () => {
@@ -290,7 +299,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           category: 'GUIDES',
           title: pro.displayName,
           subtitle: `${pro.title} · ${(pro.parks || ['Gabon']).slice(0, 2).join(', ')}`,
-          badge: pro.anpnLicense ? 'ANPN' : tr('Pro', 'Pro', 'محترف'),
+          badge: (pro.anpnCertified ?? Boolean(pro.anpnLicense)) ? 'ANPN ✓' : tr('Indépendant', 'Independent', 'مستقل'),
           imageUrl: pro.photoUrl,
           score,
           onSelect: () => {
@@ -351,6 +360,35 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       }
     }
 
+    // 4b. NGOs & Environmental / Ecotourism Associations
+    for (const org of ecoOrganizations) {
+      const pillarLabels = org.pillars.map((p) => formatEcoPillarLabel(p, lang)).join(' · ');
+      const score = scoreMatch([
+        org.acronym,
+        org.name,
+        org.nameEn,
+        org.missionSummary,
+        org.headquarters,
+        pillarLabels,
+        org.activeZoneLabels.join(' '),
+        org.activities.map((a) => a.title).join(' '),
+      ]);
+      if (score > 0) {
+        collected.push({
+          id: `ngo-${org.id}`,
+          category: 'NGOS',
+          title: `${org.acronym} · ${lang === 'en' ? org.nameEn : lang === 'ar' ? org.nameAr : org.name}`,
+          subtitle: `${pillarLabels} · ${org.headquarters}`,
+          badge: formatEcoOrgKindLabel(org.orgKind, lang),
+          score: score + 1,
+          onSelect: () => {
+            onNavigateTab('explorer');
+            onClose();
+          },
+        });
+      }
+    }
+
     const filtered =
       category === 'ALL'
         ? collected
@@ -370,6 +408,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     storeProfiles,
     communityActivities,
     publicProfiles,
+    ecoOrganizations,
+    lang,
     tr,
     onNavigateTab,
     onClose,
@@ -417,6 +457,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     { id: 'EVENTS', label: tr('Sorties', 'Outings', 'الرحلات'), icon: Compass },
     { id: 'GEAR', label: tr('Équipement', 'Gear & Shops', 'المعدات'), icon: Package },
     { id: 'GUIDES', label: tr('Guides ANPN', 'ANPN Guides', 'المرشدون'), icon: Award },
+    { id: 'NGOS', label: tr('ONG & Assoc.', 'NGOs & Assoc.', 'الجمعيات'), icon: Trees },
     { id: 'SOCIAL', label: tr('Social', 'Social', 'المجتمع'), icon: Users },
   ];
 

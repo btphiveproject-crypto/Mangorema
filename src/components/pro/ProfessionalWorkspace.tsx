@@ -61,6 +61,7 @@ import {
 import { useLanguage } from '../../contexts/LanguageContext';
 import { getLocalizedSpecialtyLabel } from '../../i18n/catalogTranslations';
 import { DRIVER_AVATAR_PRESETS } from '../../data/shuttleDriverAvatars';
+import { PRO_AVATAR_PRESETS } from '../../data/proAvatars';
 import { ShuttleDriverAvatar, VehiclePlateBadge } from '../ShuttleDriverBadge';
 
 interface ProfessionalWorkspaceProps {
@@ -178,7 +179,13 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   const [title, setTitle] = useState(
     proProfile?.title || PRO_SPECIALTIES[0].defaultTitle
   );
+  const [anpnCertified, setAnpnCertified] = useState<boolean>(
+    proProfile?.anpnCertified ?? Boolean(proProfile?.anpnLicense)
+  );
   const [anpnLicense, setAnpnLicense] = useState(proProfile?.anpnLicense || '');
+  const [outingsCount, setOutingsCount] = useState<string>(
+    String(proProfile?.outingsCount ?? 0)
+  );
   const [certificationsText, setCertificationsText] = useState(
     (proProfile?.certifications || ['Secourisme Forêt PSC1', 'Charte Écoguide ANPN']).join(', ')
   );
@@ -302,7 +309,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     setSpecialty(proProfile.specialty);
     setCustomSpecialty(proProfile.customSpecialty || '');
     setTitle(proProfile.title);
+    setAnpnCertified(proProfile.anpnCertified ?? Boolean(proProfile.anpnLicense));
     setAnpnLicense(proProfile.anpnLicense || '');
+    setOutingsCount(String(proProfile.outingsCount ?? 0));
     setCertificationsText(proProfile.certifications.join(', '));
     setSelectedParks(proProfile.parks);
     setSelectedLanguages(proProfile.languages);
@@ -733,7 +742,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
         specialty,
         customSpecialty: specialty === 'autre' ? customSpecialty.trim() : undefined,
         title: title.trim() || activeSpecialtyLabel,
-        anpnLicense: anpnLicense.trim() || undefined,
+        anpnCertified,
+        anpnLicense: anpnCertified ? anpnLicense.trim() || undefined : undefined,
+        outingsCount: Math.max(0, Math.min(5000, Math.round(Number(outingsCount) || 0))),
         certifications: certificationsText
           .split(',')
           .map((s) => s.trim())
@@ -2354,15 +2365,66 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                  {tr('Certification ANPN ?', 'ANPN Certified?', 'هل أنت معتمد لدى ANPN؟')}
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAnpnCertified(true)}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+                      anpnCertified
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-stone-50 dark:bg-slate-950 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {tr('Certifié ANPN', 'ANPN Certified', 'معتمد ANPN')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAnpnCertified(false)}
+                    className={`min-h-[40px] px-2.5 py-2 rounded-xl text-xs font-bold border transition ${
+                      !anpnCertified
+                        ? 'bg-amber-500 text-slate-950 border-amber-400'
+                        : 'bg-stone-50 dark:bg-slate-950 border-stone-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {tr('Non certifié', 'Not certified', 'غير معتمد')}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                  {tr('Nombre de sorties à votre actif', 'Completed outings count', 'عدد الرحلات المنجزة')}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={outingsCount}
+                  onChange={(e) => setOutingsCount(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white font-mono tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
                   {tr('N° Agrément ANPN / Carte Guide', 'ANPN License / Guide Card No.', 'رقم اعتماد ANPN / بطاقة المرشد')}
                 </label>
                 <input
                   type="text"
                   maxLength={60}
-                  value={anpnLicense}
+                  disabled={!anpnCertified}
+                  value={anpnCertified ? anpnLicense : ''}
                   onChange={(e) => setAnpnLicense(e.target.value)}
-                  placeholder="Ex: AGR-ANPN-2026-042"
-                  className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white font-mono"
+                  placeholder={
+                    anpnCertified
+                      ? 'Ex: AGR-ANPN-2026-042'
+                      : tr('Non requis (profil indépendant)', 'Not required (independent)', 'غير مطلوب للمستقل')
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white font-mono disabled:opacity-50"
                 />
               </div>
 
@@ -2495,10 +2557,37 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
               />
             </div>
 
-            <div>
-              <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
-                {tr('URL Photo de profil (HTTPS optionnel)', 'Profile Photo URL (optional HTTPS)', 'رابط صورة الملف الشخصي (HTTPS اختياري)')}
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold uppercase text-slate-500 block">
+                {tr('Photo de profil (Portraits vérifiés ou URL HTTPS)', 'Profile photo (Verified portraits or HTTPS URL)', 'صورة الملف الشخصي (صور جاهزة أو رابط HTTPS)')}
               </label>
+              <div className="flex flex-wrap gap-2">
+                {PRO_AVATAR_PRESETS.map((preset) => {
+                  const selected = photoUrl === preset.url;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setPhotoUrl(preset.url);
+                        setAvatarBroken(false);
+                      }}
+                      className={`p-1 rounded-xl border flex items-center gap-1.5 text-[10px] font-semibold transition ${
+                        selected
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'border-stone-200 dark:border-white/10 bg-stone-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <img
+                        src={preset.url}
+                        alt={preset.label}
+                        className="w-7 h-7 rounded-lg object-cover"
+                      />
+                      <span className="pe-1.5">{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
               <input
                 type="url"
                 maxLength={500}

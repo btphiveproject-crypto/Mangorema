@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ExpertGuide, Booking } from '../types';
-import { X, Star, Check, AlertCircle } from 'lucide-react';
+import { X, Star, Check, AlertCircle, ShieldCheck, ShieldAlert, Footprints } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { useLanguage } from '../contexts/LanguageContext';
+import { sanitizeImageUrl } from '../utils/urlSecurity';
 
 interface ExpertBookingModalProps {
   expert: ExpertGuide | null;
@@ -32,14 +33,24 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
   const [phone, setPhone] = useState('+241 74 12 34 56');
   const [isSuccess, setIsSuccess] = useState(false);
   const [confirmedRef, setConfirmedRef] = useState('');
+  const [brokenPhoto, setBrokenPhoto] = useState(false);
+
+  useEffect(() => {
+    if (expert?.parks?.length) {
+      setSelectedPark(expert.parks[0]);
+    }
+    setBrokenPhoto(false);
+  }, [expert]);
 
   if (!isOpen || !expert) return null;
 
   const totalAmount = expert.dayRate * durationDays;
+  const safePhoto = expert.photo ? sanitizeImageUrl(expert.photo) : '';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const ref = `EXP-${expert.anpnLicense.split('-').pop() || 'GUIDE'}-${Math.floor(100000 + Math.random() * 900000)}`;
+    const licenseSuffix = expert.anpnLicense ? expert.anpnLicense.split('-').pop() : 'PRO';
+    const ref = `EXP-${licenseSuffix || 'GUIDE'}-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const newBooking: Booking = {
       id: `bk-guide-${Date.now()}`,
@@ -78,10 +89,10 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             <CategoryIcon category="guides" size="sm" />
             <div>
               <span className="text-[10px] text-amber-700 dark:text-amber-500 font-bold uppercase tracking-wider block">
-                {tr('ANNUAIRE DES EXPERTS CERTIFIÉS ANPN', 'ANPN CERTIFIED EXPERTS DIRECTORY', 'دليل الخبراء المعتمدين من ANPN')}
+                {tr('ANNUAIRE DES PROFESSIONNELS', 'PROFESSIONALS DIRECTORY', 'دليل المحترفين')}
               </span>
               <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                {tr('Réserver un Guide Professionnel', 'Book a Professional Guide', 'حجز مرشد محترف')}
+                {tr('Réserver un Professionnel Terrain', 'Book a Field Professional', 'حجز محترف ميداني')}
               </h3>
             </div>
           </div>
@@ -107,11 +118,17 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                 {tr('Réservation Transmise avec Succès !', 'Booking Submitted Successfully!', 'تم إرسال الحجز بنجاح!')}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 max-w-sm mx-auto leading-relaxed">
-                {tr(
-                  <>Votre demande avec <strong>{expert.name}</strong> a été enregistrée. Le guide et le PC Sécurité ANPN ont reçu votre fiche d'expédition.</>,
-                  <>Your request with <strong>{expert.name}</strong> has been registered. The guide and ANPN Safety Control have received your expedition sheet.</>,
-                  <>تم تسجيل طلبك مع <strong>{expert.name}</strong>. تلقى المرشد ومركز السلامة ANPN بطاقة رحلتك.</>
-                )}
+                {expert.anpnCertified
+                  ? tr(
+                      <>Votre demande avec <strong>{expert.name}</strong> a été enregistrée. Le guide certifié ANPN et le poste de suivi ont reçu votre fiche.</>,
+                      <>Your request with <strong>{expert.name}</strong> has been registered. The ANPN certified guide received your expedition sheet.</>,
+                      <>تم تسجيل طلبك مع <strong>{expert.name}</strong> واستلم المرشد المعتمد بطاقة رحلتك.</>
+                    )
+                  : tr(
+                      <>Votre demande avec <strong>{expert.name}</strong> a été enregistrée. Ce professionnel indépendant confirmera votre créneau prochainement.</>,
+                      <>Your request with <strong>{expert.name}</strong> has been registered. This independent professional will confirm your slot shortly.</>,
+                      <>تم تسجيل طلبك مع <strong>{expert.name}</strong> وسيؤكد المحترف المستقل موعدك قريبًا.</>
+                    )}
               </p>
             </div>
 
@@ -131,8 +148,12 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                 <strong className="text-amber-700 dark:text-amber-400 font-mono">{totalAmount.toLocaleString(locale)} FCFA</strong>
               </div>
               <div className="flex justify-between text-slate-600 dark:text-slate-300 pt-1 border-t border-stone-200 dark:border-white/5">
-                <span>{tr('Agrément officiel :', 'Official license:', 'الاعتماد الرسمي:')}</span>
-                <strong className="text-emerald-700 dark:text-emerald-400">{expert.anpnLicense}</strong>
+                <span>{tr('Statut ANPN :', 'ANPN status:', 'حالة ANPN:')}</span>
+                <strong className={expert.anpnCertified ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300'}>
+                  {expert.anpnCertified
+                    ? expert.anpnLicense || tr('Certifié ANPN', 'ANPN Certified', 'معتمد ANPN')
+                    : tr('Non certifié ANPN · Indépendant', 'Not ANPN certified · Independent', 'مستقل · غير معتمد ANPN')}
+                </strong>
               </div>
             </div>
 
@@ -147,29 +168,53 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Guide Card Mini Preview */}
             <div className="bg-stone-50 dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 rounded-2xl p-3 flex items-start gap-3">
-              <img
-                src={expert.photo}
-                alt={expert.name}
-                className="w-14 h-14 rounded-xl object-cover border border-amber-500/50 shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+              {safePhoto && !brokenPhoto ? (
+                <img
+                  src={safePhoto}
+                  alt={expert.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setBrokenPhoto(true)}
+                  className="w-14 h-14 rounded-xl object-cover border border-amber-500/50 shrink-0"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-xl copper-gradient text-slate-950 font-serif-display font-black text-base flex items-center justify-center border border-amber-500/50 shrink-0">
+                  {expert.name.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{expert.name}</h4>
-                  <span className="w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] flex items-center justify-center font-bold" title={tr('Vérifié ANPN', 'ANPN Verified', 'معتمد من ANPN')}>
-                    ✓
-                  </span>
+                  {expert.anpnCertified ? (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold">
+                      <ShieldCheck className="w-3 h-3" />
+                      {tr('Certifié ANPN', 'ANPN', 'معتمد ANPN')}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-semibold">
+                      <ShieldAlert className="w-3 h-3" />
+                      {tr('Non certifié ANPN', 'Independent', 'مستقل')}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">{expert.title}</p>
-                <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-600 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
                   <span className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-bold">
-                    <Star className="w-3 h-3 fill-current" /> {expert.rating}
+                    <Star className="w-3 h-3 fill-current" /> {expert.reviewsCount > 0 ? expert.rating.toFixed(1) : '—'} ({expert.reviewsCount})
                   </span>
                   <span>·</span>
-                  <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">{expert.anpnLicense}</span>
+                  <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <Footprints className="w-3 h-3" /> {expert.outingsCount} {tr('sorties', 'outings', 'رحلات')}
+                  </span>
+                  {expert.anpnCertified && expert.anpnLicense && (
+                    <>
+                      <span>·</span>
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">{expert.anpnLicense}</span>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="text-end shrink-0">
-                <span className="text-sm font-black text-amber-700 dark:text-amber-400 block font-mono">
+                <span className="text-sm font-black text-amber-700 dark:text-amber-400 block font-mono tabular-nums">
                   {expert.dayRate.toLocaleString(locale)} F
                 </span>
                 <span className="text-[9px] text-slate-500 dark:text-slate-400 block">{tr('/ jour', '/ day', '/ يوم')}</span>
@@ -345,8 +390,16 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
                   {totalAmount.toLocaleString(locale)} FCFA
                 </strong>
               </div>
-              <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 rounded-full">
-                ✓ {tr('Barème Officiel ANPN', 'Official ANPN Rate', 'التعريفة الرسمية ANPN')}
+              <span
+                className={`text-[10px] font-semibold px-2.5 py-1 rounded-lg border ${
+                  expert.anpnCertified
+                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500/40'
+                    : 'text-slate-700 dark:text-slate-300 bg-stone-100 dark:bg-slate-900 border-stone-300 dark:border-white/15'
+                }`}
+              >
+                {expert.anpnCertified
+                  ? tr('Certifié ANPN', 'ANPN Certified', 'معتمد ANPN')
+                  : tr('Professionnel indépendant', 'Independent Pro', 'محترف مستقل')}
               </span>
             </div>
 

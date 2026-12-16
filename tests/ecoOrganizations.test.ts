@@ -15,13 +15,14 @@ import {
 } from '../src/data/ecoOrganizations';
 import { sanitizeSafeHttpUrl } from '../src/utils/urlSecurity';
 
-describe('Ecology, Wildlife Protection & Sustainable Tourism Organizations', () => {
-  it('includes organizations and activities covering all 3 pillars in Gabon', () => {
-    expect(GABON_ECO_ORGANIZATIONS.length).toBeGreaterThanOrEqual(7);
+describe('NGOs & Associations: Species Protection, Preservation, Cleanup & Tourism', () => {
+  it('includes organizations and activities covering all 4 domains and local associations in Gabon', () => {
+    expect(GABON_ECO_ORGANIZATIONS.length).toBeGreaterThanOrEqual(11);
     expect(ECO_PILLAR_FILTERS.map((f) => f.id)).toEqual([
       'ALL',
-      'ECOLOGY',
       'WILDLIFE_PROTECTION',
+      'ECOLOGY',
+      'CLEANUP',
       'SUSTAINABLE_TOURISM',
     ]);
 
@@ -29,13 +30,21 @@ describe('Ecology, Wildlife Protection & Sustainable Tourism Organizations', () 
     const wildlifeOrgs = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
       pillar: 'WILDLIFE_PROTECTION',
     });
+    const cleanupOrgs = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
+      pillar: 'CLEANUP',
+    });
     const tourismOrgs = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
       pillar: 'SUSTAINABLE_TOURISM',
     });
+    const associations = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
+      orgKind: 'ASSOCIATION',
+    });
 
-    expect(ecoOrgs.length).toBeGreaterThanOrEqual(4);
-    expect(wildlifeOrgs.length).toBeGreaterThanOrEqual(4);
-    expect(tourismOrgs.length).toBeGreaterThanOrEqual(3);
+    expect(ecoOrgs.length).toBeGreaterThanOrEqual(6);
+    expect(wildlifeOrgs.length).toBeGreaterThanOrEqual(5);
+    expect(cleanupOrgs.length).toBeGreaterThanOrEqual(4);
+    expect(tourismOrgs.length).toBeGreaterThanOrEqual(4);
+    expect(associations.length).toBeGreaterThanOrEqual(3);
 
     for (const org of GABON_ECO_ORGANIZATIONS) {
       expect(org.activities.length).toBeGreaterThanOrEqual(1);
@@ -47,13 +56,20 @@ describe('Ecology, Wildlife Protection & Sustainable Tourism Organizations', () 
     }
   });
 
-  it('filters organizations accurately by pillar, parkId, and searchQuery', () => {
+  it('filters organizations accurately by pillar, orgKind, parkId, and searchQuery', () => {
     const pongaraWildlife = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
       pillar: 'WILDLIFE_PROTECTION',
       parkId: 'denis',
     });
     expect(pongaraWildlife.some((o) => o.id === 'org-anpn')).toBe(true);
     expect(pongaraWildlife.some((o) => o.id === 'org-asf')).toBe(true);
+
+    const beachCleanups = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
+      pillar: 'CLEANUP',
+      orgKind: 'ASSOCIATION',
+    });
+    expect(beachCleanups.some((o) => o.id === 'org-gabon-propre')).toBe(true);
+    expect(beachCleanups.some((o) => o.id === 'org-akanda-mangrove')).toBe(true);
 
     const turtleSearch = filterEcoOrganizations(GABON_ECO_ORGANIZATIONS, {
       searchQuery: 'tortues luth',
@@ -86,10 +102,13 @@ describe('Ecology, Wildlife Protection & Sustainable Tourism Organizations', () 
 
     const act = anpn.activities[0];
     const actEn = localizeEcoOrganizationActivity(act, 'en');
-    expect(actEn.pillarLabel).toBe('Wildlife Protection');
+    expect(actEn.pillarLabel).toBe('Species Protection');
     expect(actEn.localizedTitle).toContain('Eco-ranger');
 
+    expect(formatEcoPillarLabel('CLEANUP', 'fr')).toBe('Nettoyage');
+    expect(formatEcoPillarLabel('ECOLOGY', 'fr')).toBe('Préservation');
     expect(formatEcoPillarLabel('SUSTAINABLE_TOURISM', 'fr')).toBe('Tourisme durable');
+    expect(formatEcoOrgKindLabel('ASSOCIATION', 'fr')).toBe('Association locale');
     expect(formatEcoOrgKindLabel('LOCAL_NGO', 'en')).toBe('Gabonese NGO');
   });
 });

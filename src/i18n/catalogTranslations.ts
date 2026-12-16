@@ -1098,6 +1098,42 @@ const GUIDE_TRANSLATIONS: Record<
       bio: 'مصور طبيعة منشور دوليًا ومرشد تقني لضبط التصوير في الإضاءة الخافتة داخل الغابات الكثيفة.',
     },
   },
+  'exp-5': {
+    en: {
+      title: 'Independent Botanist · Flora & Pharmacopoeia',
+      languages: ['French', 'Punu', 'English'],
+      expertiseTags: ['Equatorial Flora', 'Wild Orchids', 'Forest Pharmacopoeia', 'Periurban Trails'],
+      parks: ['Raponda Walker Arboretum', 'Cap Estérias', 'Wongha-Wongué Reserve'],
+      availabilityNote: 'Available weekdays & weekends for accessible botanical walks',
+      bio: 'Independent researcher in Gabonese ethnobotany. Leads educational walks outside ANPN-regulated core zones on medicinal flora and orchids.',
+    },
+    ar: {
+      title: 'باحثة نباتية مستقلة · النباتات والطب التقليدي',
+      languages: ['الفرنسية', 'البونو', 'الإنجليزية'],
+      expertiseTags: ['النباتات الاستوائية', 'الأوركيد البري', 'النباتات الطبية', 'مسارات قريبة'],
+      parks: ['مشجر رابوندا ووكر', 'كاب إستيرياس', 'محمية وونغا وونغي'],
+      availabilityNote: 'متاحة طوال الأسبوع لجولات نباتية تعليمية',
+      bio: 'باحثة مستقلة في علم النبات الغابوني تقدم جولات تعليمية حول النباتات الطبية والأوركيد خارج المناطق الخاضعة لتراخيص ANPN.',
+    },
+  },
+  'exp-6': {
+    en: {
+      title: 'Community Trekking Guide & Mangrove Wildlife',
+      languages: ['French', 'Myènè', 'Fang'],
+      expertiseTags: ['Coastal Hiking', 'Mangrove Wildlife', 'Traditional Pirogue', 'Coastal Bivouac'],
+      parks: ['Akanda National Park', 'Cap Santa Clara', 'Coniquet Island'],
+      availabilityNote: 'Fully booked until Dec 24 · Next slot opens Dec 26',
+      bio: 'Community eco-guide from Akanda. Specialist in traditional pirogue coastal circuits and mangrove wildlife awareness.',
+    },
+    ar: {
+      title: 'مرشد مشي مجتمعي وحياة المانغروف البرية',
+      languages: ['الفرنسية', 'المييني', 'الفانغ'],
+      expertiseTags: ['المشي الساحلي', 'حيوانات المانغروف', 'الزورق التقليدي', 'تخييم ساحلي'],
+      parks: ['محمية أكاندا', 'كاب سانتا كلارا', 'جزيرة كونيكيه'],
+      availabilityNote: 'مكتمل حتى 24 ديسمبر · الموعد التالي 26 ديسمبر',
+      bio: 'مرشد بيئي مجتمعي من أكاندا متخصص في الجولات البحرية التقليدية وحماية حيوانات المانغروف.',
+    },
+  },
 };
 
 export function localizeGuide(guide: ExpertGuide, lang: AppLanguage): ExpertGuide {

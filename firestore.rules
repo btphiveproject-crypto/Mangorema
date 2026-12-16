@@ -311,6 +311,93 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidProReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'expertId', 'userId', 'authorName', 'rating',
+          'comment', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'expertId', 'userId', 'authorName', 'authorAvatar',
+          'rating', 'comment', 'outingDate', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == reviewId && isValidId(data.id)
+        && data.expertId is string && isValidId(data.expertId)
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500 && isSafeStoredUrl(data.authorAvatar)))
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 400
+        && (!('outingDate' in data) || (data.outingDate is string && data.outingDate.size() <= 40))
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEcoPillar(value) {
+      return value is string && value in ['WILDLIFE_PROTECTION', 'ECOLOGY', 'CLEANUP', 'SUSTAINABLE_TOURISM'];
+    }
+
+    function isValidEcoOrganization(data, orgId) {
+      return data.keys().hasAll([
+          'id', 'acronym', 'name', 'orgKind', 'pillars', 'missionSummary',
+          'headquarters', 'activeParkId', 'activeZoneLabel', 'impactHeadline',
+          'createdByUid', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'acronym', 'name', 'orgKind', 'pillars', 'missionSummary',
+          'headquarters', 'activeParkId', 'activeZoneLabel', 'impactHeadline',
+          'websiteUrl', 'activityTitle', 'activitySchedule', 'activityPillar',
+          'createdByUid', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == orgId && isValidId(data.id)
+        && data.acronym is string && data.acronym.size() >= 2 && data.acronym.size() <= 28
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 120
+        && data.orgKind in ['PUBLIC_AGENCY', 'INTERNATIONAL_NGO', 'LOCAL_NGO', 'ASSOCIATION', 'COMMUNITY_PROGRAM']
+        && data.pillars is list && data.pillars.size() >= 1 && data.pillars.size() <= 4
+        && isValidEcoPillar(data.pillars[0])
+        && (data.pillars.size() < 2 || isValidEcoPillar(data.pillars[1]))
+        && (data.pillars.size() < 3 || isValidEcoPillar(data.pillars[2]))
+        && (data.pillars.size() < 4 || isValidEcoPillar(data.pillars[3]))
+        && data.missionSummary is string && data.missionSummary.size() >= 10 && data.missionSummary.size() <= 600
+        && data.headquarters is string && data.headquarters.size() >= 2 && data.headquarters.size() <= 100
+        && data.activeParkId is string && data.activeParkId.size() <= 64 && isValidId(data.activeParkId)
+        && data.activeZoneLabel is string && data.activeZoneLabel.size() >= 2 && data.activeZoneLabel.size() <= 120
+        && data.impactHeadline is string && data.impactHeadline.size() >= 4 && data.impactHeadline.size() <= 200
+        && (!('websiteUrl' in data) || (data.websiteUrl is string && data.websiteUrl.size() <= 500 && isSafeStoredUrl(data.websiteUrl)))
+        && (!('activityTitle' in data) || (data.activityTitle is string && data.activityTitle.size() >= 2 && data.activityTitle.size() <= 120))
+        && (!('activitySchedule' in data) || (data.activitySchedule is string && data.activitySchedule.size() >= 2 && data.activitySchedule.size() <= 80))
+        && (!('activityPillar' in data) || isValidEcoPillar(data.activityPillar))
+        && data.createdByUid is string && data.createdByUid == request.auth.uid && isValidId(data.createdByUid)
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEcoOrgParticipation(data, participationId) {
+      return data.keys().hasAll([
+          'id', 'orgId', 'orgAcronym', 'activityId', 'activityTitle',
+          'userId', 'participantName', 'roleLabel', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orgId', 'orgAcronym', 'activityId', 'activityTitle',
+          'userId', 'participantName', 'participantAvatar', 'roleLabel',
+          'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == participationId && isValidId(data.id)
+        && data.orgId is string && data.orgId.size() <= 64 && isValidId(data.orgId)
+        && data.orgAcronym is string && data.orgAcronym.size() >= 1 && data.orgAcronym.size() <= 32
+        && data.activityId is string && data.activityId.size() <= 48 && isValidId(data.activityId)
+        && data.activityTitle is string && data.activityTitle.size() >= 2 && data.activityTitle.size() <= 140
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.id == data.activityId + '_' + request.auth.uid
+        && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 80
+        && (!('participantAvatar' in data) || (data.participantAvatar is string && data.participantAvatar.size() <= 500 && isSafeStoredUrl(data.participantAvatar)))
+        && data.roleLabel is string && data.roleLabel.size() >= 2 && data.roleLabel.size() <= 60
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
     function isValidEcoLog(data, userId, logId) {
       return data.keys().hasAll([
           'id', 'userId', 'speciesName', 'category', 'parkName', 'observedAt', 'notes', 'createdAt', 'updatedAt'
@@ -627,7 +714,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'ownerUserId', 'displayName', 'specialty', 'customSpecialty',
-          'title', 'anpnLicense', 'certifications', 'parks', 'languages', 'expertiseTags',
+          'title', 'anpnCertified', 'anpnLicense', 'outingsCount', 'certifications', 'parks', 'languages', 'expertiseTags',
           'dayRate', 'availability', 'availabilityNote', 'bio', 'photoUrl',
           'status', 'visibility', 'createdAtLabel', 'createdAt', 'updatedAt'
         ])
@@ -640,7 +727,9 @@ service cloud.firestore {
         ]
         && (!('customSpecialty' in data) || (data.customSpecialty is string && data.customSpecialty.size() <= 60))
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && (!('anpnCertified' in data) || data.anpnCertified is bool)
         && (!('anpnLicense' in data) || (data.anpnLicense is string && data.anpnLicense.size() <= 60))
+        && (!('outingsCount' in data) || (data.outingsCount is int && data.outingsCount >= 0 && data.outingsCount <= 5000))
         && data.certifications is list && data.certifications.size() <= 8
         && (data.certifications.size() == 0 || (data.certifications[0] is string && data.certifications[0].size() <= 64))
         && data.parks is list && data.parks.size() <= 10
@@ -1640,6 +1729,21 @@ service cloud.firestore {
       allow delete: if isValidId(reviewId) && isSignedIn() && existing().userId == request.auth.uid;
     }
 
+    // Collection: Professionals Directory Reviews & Ratings (zero PII, authenticated public read)
+    match /pro_reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+
+      allow create: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidProReview(incoming(), reviewId)
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
     // Collection: Community Activities Feed (zero PII, authenticated public read)
     match /community_activities/{activityId} {
       allow get: if isValidId(activityId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
@@ -1818,8 +1922,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'specialty', 'customSpecialty', 'title', 'anpnLicense',
-          'certifications', 'parks', 'languages', 'expertiseTags',
+          'displayName', 'specialty', 'customSpecialty', 'title', 'anpnCertified', 'anpnLicense',
+          'outingsCount', 'certifications', 'parks', 'languages', 'expertiseTags',
           'dayRate', 'availability', 'availabilityNote', 'bio', 'photoUrl',
           'status', 'updatedAt'
         ]);
@@ -2518,6 +2622,52 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(claimId) && isSignedIn() && isAdmin();
+    }
+
+    // Collection: NGOs & Local Environmental / Ecotourism Associations (/eco_organizations)
+    match /eco_organizations/{orgId} {
+      allow get: if isValidId(orgId)
+        && isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().createdByUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().createdByUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(orgId)
+        && isSignedIn()
+        && isValidEcoOrganization(incoming(), orgId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+
+      allow delete: if isValidId(orgId)
+        && isSignedIn()
+        && (existing().createdByUid == request.auth.uid || isAdmin());
+    }
+
+    // Collection: Volunteer Participations in NGO / Association Activities (/eco_org_participations)
+    match /eco_org_participations/{participationId} {
+      allow get: if isValidId(participationId)
+        && isSignedIn()
+        && (resource == null || existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(participationId)
+        && isSignedIn()
+        && isValidEcoOrgParticipation(incoming(), participationId)
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+
+      allow delete: if isValidId(participationId)
+        && isSignedIn()
+        && (existing().userId == request.auth.uid || isAdmin());
     }
   }
 }

@@ -309,7 +309,10 @@ export interface ExpertGuide {
   id: string;
   name: string;
   title: string;
+  specialty?: ProfessionalSpecialty;
+  anpnCertified: boolean;
   anpnLicense: string;
+  outingsCount: number;
   verified: boolean;
   photo: string;
   languages: string[];
@@ -460,6 +463,20 @@ export interface ExpeditionReview {
   rating: number;
   comment: string;
   photoUrl?: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+  isSynced?: boolean;
+}
+
+export interface ProReview {
+  id: string;
+  expertId: string;
+  userId: string;
+  authorName: string;
+  authorAvatar?: string;
+  rating: number;
+  comment: string;
+  outingDate?: string;
   createdAtLabel: string;
   createdAtMs?: number;
   isSynced?: boolean;
@@ -832,7 +849,9 @@ export interface ProfessionalProfile {
   specialty: ProfessionalSpecialty;
   customSpecialty?: string;
   title: string;
+  anpnCertified?: boolean;
   anpnLicense?: string;
+  outingsCount?: number;
   certifications: string[];
   parks: string[];
   languages: string[];
@@ -1175,9 +1194,18 @@ export interface RangerChatMessage {
   createdAtMs?: number;
 }
 
-export type EcoOrgPillar = 'ECOLOGY' | 'WILDLIFE_PROTECTION' | 'SUSTAINABLE_TOURISM';
+export type EcoOrgPillar =
+  | 'WILDLIFE_PROTECTION'
+  | 'ECOLOGY'
+  | 'CLEANUP'
+  | 'SUSTAINABLE_TOURISM';
 
-export type EcoOrgKind = 'PUBLIC_AGENCY' | 'INTERNATIONAL_NGO' | 'LOCAL_NGO' | 'COMMUNITY_PROGRAM';
+export type EcoOrgKind =
+  | 'PUBLIC_AGENCY'
+  | 'INTERNATIONAL_NGO'
+  | 'LOCAL_NGO'
+  | 'ASSOCIATION'
+  | 'COMMUNITY_PROGRAM';
 
 export interface EcoOrganizationActivity {
   id: string;
@@ -1223,6 +1251,42 @@ export interface EcoOrganization {
   contactPhone?: string;
   contactEmail?: string;
   activities: EcoOrganizationActivity[];
+  createdByUid?: string;
+  isCommunitySubmitted?: boolean;
+  createdAtLabel?: string;
+  createdAtMs?: number;
+  isSynced?: boolean;
+}
+
+export interface EcoOrgParticipation {
+  id: string;
+  orgId: string;
+  orgAcronym: string;
+  activityId: string;
+  activityTitle: string;
+  userId: string;
+  participantName: string;
+  participantAvatar?: string;
+  roleLabel: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+  isSynced?: boolean;
+}
+
+export interface SubmittedEcoOrgInput {
+  acronym: string;
+  name: string;
+  orgKind: EcoOrgKind;
+  pillars: EcoOrgPillar[];
+  headquarters: string;
+  zoneLabel: string;
+  parkId: string;
+  missionSummary: string;
+  impactHeadline: string;
+  websiteUrl?: string;
+  activityTitle?: string;
+  activitySchedule?: string;
+  activityPillar?: EcoOrgPillar;
 }
 
 export type BoardingCheckinMethod = 'QR_CAMERA' | 'MANUAL_REF' | 'OFFLINE_SYNC';

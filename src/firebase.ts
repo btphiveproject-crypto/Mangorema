@@ -52,6 +52,7 @@ import {
   Booking,
   SafetyIncident,
   ExpeditionReview,
+  ProReview,
   EcoChallengeCompletion,
   EcoLogEntry,
   EcoLogCategory,
@@ -119,6 +120,11 @@ import {
   SafetyCheckinStatus,
   ReferralClaimRecord,
   ReferralClaimStatus,
+  EcoOrgKind,
+  EcoOrgPillar,
+  EcoOrganization,
+  EcoOrgParticipation,
+  SubmittedEcoOrgInput,
 } from './types';
 import { normalizeCheckinDocId } from './utils/qrCheckin';
 import {
@@ -1332,6 +1338,419 @@ export function subscribeExpeditionReviews(
           rating: Math.min(5, Math.max(1, Number(data.rating || 5))),
           comment: data.comment || '',
           photoUrl: sanitizeStoredMediaUrl(typeof data.photoUrl === 'string' ? data.photoUrl : undefined),
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+          isSynced: true,
+        };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// Professionals Directory Reviews Persistence & Real-Time Subscription
+// =========================================================================
+export async function saveProReviewToFirestore(
+  uid: string,
+  review: Omit<ProReview, 'userId' | 'isSynced'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeReviewId = sanitizeId(review.id);
+  const safeExpertId = sanitizeId(review.expertId);
+  const path = `pro_reviews/${safeReviewId}`;
+
+  const cleanComment = sanitizeStr(review.comment, 400);
+  if (cleanComment.length < 3) {
+    throw new Error(
+      fbPick(
+        'Le commentaire doit contenir au moins 3 caractères.',
+        'Comment must be at least 3 characters long.',
+        'يجب أن يحتوي التعليق على 3 أحرف على الأقل.'
+      )
+    );
+  }
+
+  const boundedRating = Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5)));
+
+  try {
+    const payload: Record<string, unknown> = {
+      id: safeReviewId,
+      expertId: safeExpertId,
+      userId: safeUid,
+      authorName: sanitizeStr(review.authorName, 80, 'Explorateur MANGOREMA'),
+      rating: boundedRating,
+      comment: cleanComment,
+      visibility: 'PUBLIC',
+      createdAtLabel: sanitizeStr(review.createdAtLabel, 64, "Aujourd'hui"),
+      createdAt: serverTimestamp(),
+    };
+
+    const cleanAvatar = sanitizeStoredMediaUrl(review.authorAvatar);
+    if (cleanAvatar) {
+      payload.authorAvatar = cleanAvatar.slice(0, 500);
+    }
+    if (review.outingDate) {
+      const cleanDate = sanitizeStr(review.outingDate, 40);
+      if (cleanDate) payload.outingDate = cleanDate;
+    }
+
+    await setDoc(doc(db, 'pro_reviews', safeReviewId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteProReviewFromFirestore(reviewId: string): Promise<void> {
+  const safeReviewId = sanitizeId(reviewId);
+  const path = `pro_reviews/${safeReviewId}`;
+  try {
+    await deleteDoc(doc(db, 'pro_reviews', safeReviewId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeProReviews(
+  onData: (reviews: ProReview[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'pro_reviews';
+  const q = query(collection(db, 'pro_reviews'), where('visibility', '==', 'PUBLIC'));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ProReview[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          expertId: data.expertId || '',
+          userId: data.userId || '',
+          authorName: data.authorName || 'Explorateur MANGOREMA',
+          authorAvatar: sanitizeStoredMediaUrl(typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined),
+          rating: Math.min(5, Math.max(1, Number(data.rating || 5))),
+          comment: data.comment || '',
+          outingDate: typeof data.outingDate === 'string' && data.outingDate ? data.outingDate : undefined,
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+          isSynced: true,
+        };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
+// NGOs & Associations Directory + Volunteer Participation Sync
+// =========================================================================
+const VALID_ECO_PILLARS: EcoOrgPillar[] = [
+  'WILDLIFE_PROTECTION',
+  'ECOLOGY',
+  'CLEANUP',
+  'SUSTAINABLE_TOURISM',
+];
+
+const VALID_ECO_KINDS: EcoOrgKind[] = [
+  'PUBLIC_AGENCY',
+  'INTERNATIONAL_NGO',
+  'LOCAL_NGO',
+  'ASSOCIATION',
+  'COMMUNITY_PROGRAM',
+];
+
+export async function saveEcoOrganizationToFirestore(
+  uid: string,
+  input: SubmittedEcoOrgInput & { id: string; createdAtLabel: string }
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeOrgId = sanitizeId(input.id);
+  const path = `eco_organizations/${safeOrgId}`;
+
+  const orgKind: EcoOrgKind = VALID_ECO_KINDS.includes(input.orgKind) ? input.orgKind : 'ASSOCIATION';
+  const filteredPillars = input.pillars.filter((p): p is EcoOrgPillar => VALID_ECO_PILLARS.includes(p));
+  const fallbackPillars: EcoOrgPillar[] = ['ECOLOGY'];
+  const pillars: EcoOrgPillar[] = (filteredPillars.length > 0 ? filteredPillars : fallbackPillars).slice(0, 4);
+
+  const payload: Record<string, unknown> = {
+    id: safeOrgId,
+    acronym: sanitizeStr(input.acronym, 28) || 'ONG',
+    name: sanitizeStr(input.name, 120),
+    orgKind,
+    pillars,
+    missionSummary: sanitizeStr(input.missionSummary, 600),
+    headquarters: sanitizeStr(input.headquarters, 100) || 'Libreville',
+    activeParkId: sanitizeId(input.parkId || 'mondah').slice(0, 64),
+    activeZoneLabel: sanitizeStr(input.zoneLabel, 120) || 'Estuaire · Gabon',
+    impactHeadline: sanitizeStr(input.impactHeadline, 200),
+    createdByUid: safeUid,
+    visibility: 'PUBLIC',
+    createdAtLabel: sanitizeStr(input.createdAtLabel, 64) || 'Récent',
+    createdAt: serverTimestamp(),
+  };
+
+  if (input.websiteUrl) {
+    const cleanWeb = sanitizeStoredMediaUrl(input.websiteUrl.trim());
+    if (cleanWeb && cleanWeb.length <= 500) {
+      payload.websiteUrl = cleanWeb;
+    }
+  }
+  if (input.activityTitle && input.activityTitle.trim().length >= 2) {
+    payload.activityTitle = sanitizeStr(input.activityTitle, 120);
+    payload.activitySchedule = sanitizeStr(input.activitySchedule || 'Samedis · 08h00', 80);
+    payload.activityPillar =
+      input.activityPillar && VALID_ECO_PILLARS.includes(input.activityPillar)
+        ? input.activityPillar
+        : pillars[0];
+  }
+
+  try {
+    await setDoc(doc(db, 'eco_organizations', safeOrgId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteEcoOrganizationFromFirestore(orgId: string): Promise<void> {
+  const safeOrgId = sanitizeId(orgId);
+  const path = `eco_organizations/${safeOrgId}`;
+  try {
+    await deleteDoc(doc(db, 'eco_organizations', safeOrgId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeEcoOrganizations(
+  onData: (orgs: EcoOrganization[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'eco_organizations';
+  const q = query(collection(db, 'eco_organizations'), where('visibility', '==', 'PUBLIC'));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: EcoOrganization[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const orgKind: EcoOrgKind = VALID_ECO_KINDS.includes(data.orgKind as EcoOrgKind)
+          ? (data.orgKind as EcoOrgKind)
+          : 'ASSOCIATION';
+        const rawPillars = Array.isArray(data.pillars) ? data.pillars : ['ECOLOGY'];
+        const pillars = rawPillars.filter((p): p is EcoOrgPillar =>
+          VALID_ECO_PILLARS.includes(p as EcoOrgPillar)
+        );
+        const finalPillars: EcoOrgPillar[] = pillars.length > 0 ? pillars : ['ECOLOGY'];
+        const parkId = typeof data.activeParkId === 'string' && data.activeParkId ? data.activeParkId : 'mondah';
+        const zoneLabel = typeof data.activeZoneLabel === 'string' && data.activeZoneLabel ? data.activeZoneLabel : 'Gabon';
+        const name = typeof data.name === 'string' ? data.name : 'Association locale';
+        const missionSummary = typeof data.missionSummary === 'string' ? data.missionSummary : '';
+        const impactHeadline = typeof data.impactHeadline === 'string' ? data.impactHeadline : '';
+        const activityPillar: EcoOrgPillar = VALID_ECO_PILLARS.includes(data.activityPillar as EcoOrgPillar)
+          ? (data.activityPillar as EcoOrgPillar)
+          : finalPillars[0];
+        const actTitle = typeof data.activityTitle === 'string' ? data.activityTitle.trim() : '';
+
+        const activities = actTitle
+          ? [
+              {
+                id: `act-${(data.id || d.id).slice(0, 32)}`,
+                pillar: activityPillar,
+                title: actTitle,
+                titleEn: actTitle,
+                titleAr: actTitle,
+                description: missionSummary,
+                descriptionEn: missionSummary,
+                descriptionAr: missionSummary,
+                schedule:
+                  typeof data.activitySchedule === 'string' && data.activitySchedule
+                    ? data.activitySchedule
+                    : 'Samedis · 08h00',
+                scheduleEn:
+                  typeof data.activitySchedule === 'string' && data.activitySchedule
+                    ? data.activitySchedule
+                    : 'Saturdays · 08:00',
+                scheduleAr:
+                  typeof data.activitySchedule === 'string' && data.activitySchedule
+                    ? data.activitySchedule
+                    : 'السبت · 08:00',
+                parkId,
+                locationLabel: zoneLabel,
+                participationNote: 'Initiative communautaire ouverte aux bénévoles MANGOREMA.',
+                participationNoteEn: 'Community initiative open to MANGOREMA volunteers.',
+                participationNoteAr: 'مبادرة مجتمعية مفتوحة لمتطوعي MANGOREMA.',
+                actionType:
+                  activityPillar === 'CLEANUP'
+                    ? ('ECO_CHALLENGES' as const)
+                    : activityPillar === 'SUSTAINABLE_TOURISM'
+                    ? ('EXPEDITIONS' as const)
+                    : ('MAP_PARK' as const),
+              },
+            ]
+          : [];
+
+        return {
+          id: data.id || d.id,
+          acronym: data.acronym || 'ONG',
+          name,
+          nameEn: name,
+          nameAr: name,
+          orgKind,
+          pillars: finalPillars,
+          missionSummary,
+          missionSummaryEn: missionSummary,
+          missionSummaryAr: missionSummary,
+          headquarters: data.headquarters || 'Libreville',
+          activeParkIds: [parkId],
+          activeZoneLabels: [zoneLabel],
+          impactHeadline,
+          impactHeadlineEn: impactHeadline,
+          impactHeadlineAr: impactHeadline,
+          visitorGuidelines: [
+            'Respecter les consignes de terrain de l’organisation et le principe zéro déchet.',
+          ],
+          visitorGuidelinesEn: [
+            'Follow the organization’s field guidelines and the zero-waste charter.',
+          ],
+          visitorGuidelinesAr: [
+            'الالتزام بإرشادات الجمعية الميدانية ومبدأ بدون نفايات.',
+          ],
+          websiteUrl: sanitizeStoredMediaUrl(typeof data.websiteUrl === 'string' ? data.websiteUrl : undefined),
+          activities,
+          createdByUid: typeof data.createdByUid === 'string' ? data.createdByUid : undefined,
+          isCommunitySubmitted: true,
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+          isSynced: true,
+        };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function joinEcoOrgActivityInFirestore(
+  uid: string,
+  input: {
+    orgId: string;
+    orgAcronym: string;
+    activityId: string;
+    activityTitle: string;
+    participantName: string;
+    participantAvatar?: string;
+    roleLabel: string;
+    createdAtLabel: string;
+  }
+): Promise<EcoOrgParticipation> {
+  const safeUid = sanitizeId(uid);
+  const safeActivityId = sanitizeId(input.activityId).slice(0, 48);
+  const safeOrgId = sanitizeId(input.orgId).slice(0, 64);
+  const participationId = `${safeActivityId}_${safeUid}`;
+  const path = `eco_org_participations/${participationId}`;
+
+  const cleanAvatar = sanitizeStoredMediaUrl(input.participantAvatar);
+  const payload: Record<string, unknown> = {
+    id: participationId,
+    orgId: safeOrgId,
+    orgAcronym: sanitizeStr(input.orgAcronym, 32) || 'ONG',
+    activityId: safeActivityId,
+    activityTitle: sanitizeStr(input.activityTitle, 140),
+    userId: safeUid,
+    participantName: sanitizeStr(input.participantName, 80) || 'Explorateur MANGOREMA',
+    roleLabel: sanitizeStr(input.roleLabel, 60) || 'Bénévole terrain',
+    visibility: 'PUBLIC',
+    createdAtLabel: sanitizeStr(input.createdAtLabel, 64) || 'Récent',
+    createdAt: serverTimestamp(),
+  };
+
+  if (cleanAvatar && cleanAvatar.length <= 500) {
+    payload.participantAvatar = cleanAvatar;
+  }
+
+  try {
+    await setDoc(doc(db, 'eco_org_participations', participationId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  return {
+    id: participationId,
+    orgId: safeOrgId,
+    orgAcronym: String(payload.orgAcronym),
+    activityId: safeActivityId,
+    activityTitle: String(payload.activityTitle),
+    userId: safeUid,
+    participantName: String(payload.participantName),
+    participantAvatar: cleanAvatar,
+    roleLabel: String(payload.roleLabel),
+    createdAtLabel: String(payload.createdAtLabel),
+    createdAtMs: Date.now(),
+    isSynced: true,
+  };
+}
+
+export async function leaveEcoOrgActivityInFirestore(participationId: string): Promise<void> {
+  const safeId = sanitizeId(participationId);
+  const path = `eco_org_participations/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'eco_org_participations', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeEcoOrgParticipations(
+  onData: (items: EcoOrgParticipation[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'eco_org_participations';
+  const q = query(collection(db, 'eco_org_participations'), where('visibility', '==', 'PUBLIC'));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: EcoOrgParticipation[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          orgId: data.orgId || '',
+          orgAcronym: data.orgAcronym || 'ONG',
+          activityId: data.activityId || '',
+          activityTitle: data.activityTitle || '',
+          userId: data.userId || '',
+          participantName: data.participantName || 'Explorateur MANGOREMA',
+          participantAvatar: sanitizeStoredMediaUrl(
+            typeof data.participantAvatar === 'string' ? data.participantAvatar : undefined
+          ),
+          roleLabel: data.roleLabel || 'Bénévole terrain',
           createdAtLabel: data.createdAtLabel || 'Récent',
           createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
           isSynced: true,
@@ -3112,12 +3531,20 @@ export async function saveProProfileToFirestore(
   }
 
   const safePhoto = profile.photoUrl ? sanitizeStoredMediaUrl(profile.photoUrl) : '';
+  const anpnCertified =
+    typeof profile.anpnCertified === 'boolean'
+      ? profile.anpnCertified
+      : Boolean(profile.anpnLicense && profile.anpnLicense.trim().length > 0);
+  const outingsCount = Math.min(5000, Math.max(0, Math.round(Number(profile.outingsCount ?? 0))));
+
   const payload: Record<string, unknown> = {
     id: safeId,
     ownerUserId: safeUid,
     displayName,
     specialty: VALID_PRO_SPECIALTIES.includes(profile.specialty) ? profile.specialty : 'guide_anpn',
     title,
+    anpnCertified,
+    outingsCount,
     certifications: sanitizeStringArray(profile.certifications, 8, 64),
     parks: sanitizeStringArray(profile.parks, 10, 64),
     languages: sanitizeStringArray(profile.languages, 8, 40),
@@ -3136,7 +3563,7 @@ export async function saveProProfileToFirestore(
   if (profile.customSpecialty) {
     payload.customSpecialty = sanitizeStr(profile.customSpecialty, 60);
   }
-  if (profile.anpnLicense) {
+  if (anpnCertified && profile.anpnLicense) {
     payload.anpnLicense = sanitizeStr(profile.anpnLicense, 60);
   }
   if (profile.availabilityNote) {
@@ -3155,7 +3582,9 @@ export async function saveProProfileToFirestore(
         specialty: payload.specialty,
         customSpecialty: payload.customSpecialty || '',
         title: payload.title,
+        anpnCertified,
         anpnLicense: payload.anpnLicense || '',
+        outingsCount,
         certifications: payload.certifications,
         parks: payload.parks,
         languages: payload.languages,
@@ -3194,6 +3623,9 @@ export function subscribeProProfiles(
       const list: ProfessionalProfile[] = snapshot.docs.map((d) => {
         const data = d.data();
         const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        const licenseStr = typeof data.anpnLicense === 'string' && data.anpnLicense ? data.anpnLicense : undefined;
+        const anpnCertified =
+          typeof data.anpnCertified === 'boolean' ? data.anpnCertified : Boolean(licenseStr);
         return {
           id: data.id || d.id,
           ownerUserId: data.ownerUserId || '',
@@ -3201,7 +3633,9 @@ export function subscribeProProfiles(
           specialty: VALID_PRO_SPECIALTIES.includes(data.specialty) ? data.specialty : 'guide_anpn',
           customSpecialty: typeof data.customSpecialty === 'string' && data.customSpecialty ? data.customSpecialty : undefined,
           title: data.title || 'Guide Naturaliste',
-          anpnLicense: typeof data.anpnLicense === 'string' && data.anpnLicense ? data.anpnLicense : undefined,
+          anpnCertified,
+          anpnLicense: anpnCertified ? licenseStr : undefined,
+          outingsCount: Math.max(0, Math.round(Number(data.outingsCount ?? 0))),
           certifications: Array.isArray(data.certifications) ? data.certifications : [],
           parks: Array.isArray(data.parks) ? data.parks : [],
           languages: Array.isArray(data.languages) ? data.languages : ['Français'],

@@ -15,6 +15,7 @@ import {
   ExpertGuide,
   RentalItem,
   ExpeditionReview,
+  ProReview,
   EcoChallengeDefinition,
   EcoChallengeCompletion,
   EcoLogEntry,
@@ -62,7 +63,11 @@ import {
   RentalConditionInspection,
   SafetyCheckinSession,
   ReferralClaimRecord,
+  EcoOrgParticipation,
+  EcoOrganization,
+  SubmittedEcoOrgInput,
 } from './types';
+import { GABON_ECO_ORGANIZATIONS } from './data/ecoOrganizations';
 import type { ProfileSubTab } from './components/views/ProfileView';
 import type { SocialSubTab } from './components/views/SocialView';
 import type { SiteContributionDraftInput } from './components/SiteContributionsSection';
@@ -78,7 +83,8 @@ import type { StartSafetyCheckinInput } from './components/TrailSafetyCheckinCar
 import { useLanguage } from './contexts/LanguageContext';
 import { useCart } from './contexts/CartContext';
 import { TRANSLATIONS } from './i18n/translations';
-import { INITIAL_EVENTS, INITIAL_SHUTTLES, INITIAL_INCIDENTS, INITIAL_USER, INITIAL_EXPEDITION_PHOTOS, INITIAL_EXPERTS, INITIAL_RENTALS, INITIAL_EXPEDITION_REVIEWS } from './data/mockData';
+import { INITIAL_EVENTS, INITIAL_SHUTTLES, INITIAL_INCIDENTS, INITIAL_USER, INITIAL_EXPEDITION_PHOTOS, INITIAL_EXPERTS, INITIAL_PRO_REVIEWS, INITIAL_RENTALS, INITIAL_EXPEDITION_REVIEWS } from './data/mockData';
+import { computeProRatingSummary } from './utils/proDirectory';
 import { SEEDED_PARTNER_STORES } from './data/partnerShops';
 import { ECO_CHALLENGES_CATALOG, computeEcoProgress, getEcoChallengeByEventId } from './data/ecoChallenges';
 import {
@@ -271,6 +277,15 @@ import {
   saveExpeditionReviewToFirestore,
   deleteExpeditionReviewFromFirestore,
   subscribeExpeditionReviews,
+  saveProReviewToFirestore,
+  deleteProReviewFromFirestore,
+  subscribeProReviews,
+  saveEcoOrganizationToFirestore,
+  deleteEcoOrganizationFromFirestore,
+  subscribeEcoOrganizations,
+  joinEcoOrgActivityInFirestore,
+  leaveEcoOrgActivityInFirestore,
+  subscribeEcoOrgParticipations,
   saveEcoChallengeAndSyncProfile,
   deleteEcoChallengeAndSyncProfile,
   subscribeUserEcoChallenges,
@@ -528,6 +543,13 @@ export default function App() {
   // Photos, Reviews & Ecological Zero-Waste Challenges State
   const [photos, setPhotos] = useState<ExpeditionPhoto[]>(INITIAL_EXPEDITION_PHOTOS);
   const [reviews, setReviews] = useState<ExpeditionReview[]>(INITIAL_EXPEDITION_REVIEWS);
+  const [proReviews, setProReviews] = useState<ProReview[]>(INITIAL_PRO_REVIEWS);
+  const [customEcoOrgs, setCustomEcoOrgs] = useState<EcoOrganization[]>([]);
+  const [ecoOrgParticipations, setEcoOrgParticipations] = useState<EcoOrgParticipation[]>([]);
+  const mergedEcoOrganizations = useMemo(
+    () => [...customEcoOrgs, ...GABON_ECO_ORGANIZATIONS],
+    [customEcoOrgs]
+  );
   const [ecoChallenges, setEcoChallenges] = useState<EcoChallengeCompletion[]>([]);
   const [ecoLogs, setEcoLogs] = useState<EcoLogEntry[]>([]);
   const [trustedContacts, setTrustedContacts] = useState<TrustedContact[]>([]);
@@ -1526,6 +1548,158 @@ export default function App() {
     );
   };
 
+  const handleAddProReview = async (payload: {
+    expertId: string;
+    rating: number;
+    comment: string;
+    outingDate?: string;
+  }) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour noter ou commenter un professionnel.',
+          'Please sign in with Google to rate or comment on a professional.',
+          'يرجى تسجيل الدخول عبر Google لتقييم أو التعليق على محترف.'
+        )
+      );
+    }
+    const reviewId = `prorev-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    await saveProReviewToFirestore(firebaseUser.uid, {
+      id: reviewId,
+      expertId: payload.expertId,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      rating: payload.rating,
+      comment: payload.comment,
+      outingDate: payload.outingDate,
+      createdAtLabel,
+    });
+
+    showToast(
+      tr('Avis Professionnel Publié', 'Professional Review Published', 'تم نشر تقييم المحترف'),
+      tr(
+        'Votre note et commentaire ont été enregistrés dans l’annuaire.',
+        'Your rating and comment have been saved to the directory.',
+        'تم حفظ تقييمك وتعليقك في الدليل.'
+      )
+    );
+  };
+
+  const handleDeleteProReview = async (reviewId: string) => {
+    await deleteProReviewFromFirestore(reviewId);
+    showToast(
+      tr('Commentaire Supprimé', 'Comment Deleted', 'تم حذف التعليق'),
+      tr(
+        'Votre avis a été retiré de l’annuaire.',
+        'Your review has been removed from the directory.',
+        'تمت إزالة تقييمك من الدليل.'
+      )
+    );
+  };
+
+  const handleSubmitEcoOrganization = async (input: SubmittedEcoOrgInput) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour référencer une ONG ou association.',
+          'Please sign in with Google to register an NGO or association.',
+          'يرجى تسجيل الدخول عبر Google لإضافة منظمة أو جمعية.'
+        )
+      );
+    }
+    const orgId = `org-comm-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    await saveEcoOrganizationToFirestore(firebaseUser.uid, {
+      ...input,
+      id: orgId,
+      createdAtLabel,
+    });
+
+    showToast(
+      tr('Organisation Ajoutée', 'Organization Listed', 'تمت إضافة المنظمة'),
+      tr(
+        `${input.acronym} est maintenant visible dans l’annuaire Conservation & Tourisme.`,
+        `${input.acronym} is now live in the Conservation & Tourism directory.`,
+        `أصبحت ${input.acronym} ظاهرة الآن في الدليل.`
+      )
+    );
+  };
+
+  const handleDeleteEcoOrganization = async (orgId: string) => {
+    await deleteEcoOrganizationFromFirestore(orgId);
+    showToast(
+      tr('Organisation Retirée', 'Organization Removed', 'تمت إزالة المنظمة'),
+      tr(
+        'La fiche a été retirée de l’annuaire.',
+        'The organization listing was removed.',
+        'تمت إزالة البطاقة من الدليل.'
+      )
+    );
+  };
+
+  const handleJoinEcoOrgActivity = async (payload: {
+    org: EcoOrganization;
+    activity: { id: string; title: string };
+  }) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour rejoindre cette action bénévole.',
+          'Please sign in with Google to join this volunteer action.',
+          'يرجى تسجيل الدخول عبر Google للانضمام إلى هذا النشاط التطوعي.'
+        )
+      );
+    }
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    await joinEcoOrgActivityInFirestore(firebaseUser.uid, {
+      orgId: payload.org.id,
+      orgAcronym: payload.org.acronym,
+      activityId: payload.activity.id,
+      activityTitle: payload.activity.title,
+      participantName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      participantAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      roleLabel: tr('Bénévole terrain', 'Field volunteer', 'متطوع ميداني'),
+      createdAtLabel,
+    });
+
+    showToast(
+      tr('Engagement Enregistré', 'Volunteer Joined', 'تم تسجيل المشاركة'),
+      tr(
+        `Vous participez désormais avec ${payload.org.acronym}.`,
+        `You are now registered with ${payload.org.acronym}.`,
+        `تم تسجيل مشاركتك مع ${payload.org.acronym}.`
+      )
+    );
+  };
+
+  const handleLeaveEcoOrgActivity = async (participationId: string) => {
+    await leaveEcoOrgActivityInFirestore(participationId);
+    showToast(
+      tr('Désinscription Effectuée', 'Volunteer Cancelled', 'تم إلغاء المشاركة'),
+      tr(
+        'Votre inscription bénévole a été retirée.',
+        'Your volunteer registration was removed.',
+        'تمت إزالة تسجيلك التطوعي.'
+      )
+    );
+  };
+
   const handleCompleteEcoChallenge = async (payload: {
     challenge: EcoChallengeDefinition;
     wasteNote?: string;
@@ -1877,6 +2051,37 @@ export default function App() {
     );
     return () => unsub();
   }, [firebaseUser, authReady, activeTab, selectedEventForDetail]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'explorer' && !selectedExpertForBooking) return;
+    const unsub = subscribeProReviews(
+      (cloudReviews) => {
+        const cloudIds = new Set(cloudReviews.map((r) => r.id));
+        const seedRemaining = INITIAL_PRO_REVIEWS.filter((r) => !cloudIds.has(r.id));
+        setProReviews([...cloudReviews, ...seedRemaining]);
+      },
+      (err) => console.error('Firestore pro reviews sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, selectedExpertForBooking]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'accueil' && activeTab !== 'explorer' && !isGlobalSearchOpen) return;
+    const unsubOrgs = subscribeEcoOrganizations(
+      (cloudOrgs) => setCustomEcoOrgs(cloudOrgs),
+      (err) => console.error('Firestore eco organizations sync error:', err)
+    );
+    const unsubParticipations = subscribeEcoOrgParticipations(
+      (cloudParticipations) => setEcoOrgParticipations(cloudParticipations),
+      (err) => console.error('Firestore eco participations sync error:', err)
+    );
+    return () => {
+      unsubOrgs();
+      unsubParticipations();
+    };
+  }, [firebaseUser, authReady, activeTab, isGlobalSearchOpen]);
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
@@ -5378,8 +5583,15 @@ export default function App() {
     const published = proProfiles
       .filter((p) => p.status === 'ACTIVE')
       .map(proProfileToExpertGuide);
-    return [...published, ...experts];
-  }, [proProfiles, experts]);
+    return [...published, ...experts].map((exp) => {
+      const summary = computeProRatingSummary(exp, proReviews);
+      return {
+        ...exp,
+        rating: summary.reviewsCount > 0 ? summary.averageRating : exp.rating,
+        reviewsCount: summary.reviewsCount,
+      };
+    });
+  }, [proProfiles, experts, proReviews]);
 
   const activePartnerStores: StoreProfile[] = useMemo(() => {
     const activeDynamic = storeProfiles.filter((s) => s.status === 'ACTIVE');
@@ -6542,6 +6754,23 @@ export default function App() {
                     setActiveTab('profil');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
+                  ecoOrganizations={mergedEcoOrganizations}
+                  ecoOrgParticipations={ecoOrgParticipations}
+                  authUser={
+                    firebaseUser
+                      ? {
+                          uid: firebaseUser.uid,
+                          displayName: firebaseUser.displayName,
+                          photoURL: firebaseUser.photoURL,
+                        }
+                      : null
+                  }
+                  isAdmin={isSuperadmin}
+                  onSignInGoogle={handleSignInGoogle}
+                  onJoinEcoOrgActivity={handleJoinEcoOrgActivity}
+                  onLeaveEcoOrgActivity={handleLeaveEcoOrgActivity}
+                  onSubmitEcoOrganization={handleSubmitEcoOrganization}
+                  onDeleteEcoOrganization={handleDeleteEcoOrganization}
                 />
               )}
 
@@ -6551,6 +6780,7 @@ export default function App() {
                   experts={dynamicExperts}
                   photos={photos}
                   reviews={reviews}
+                  proReviews={proReviews}
                   showActivityLocations={showActivityLocations}
                   onToggleActivityLocations={handleToggleActivityLocations}
                   userGpsCoords={userGpsCoords}
@@ -6571,6 +6801,8 @@ export default function App() {
                   onSelectEvent={(evt) => openActivityBookingWithRefresh(evt)}
                   onOpenGPSTracker={() => openGPSTrackerWithLocationRefresh()}
                   onBookExpert={(exp) => setSelectedExpertForBooking(exp)}
+                  onAddProReview={handleAddProReview}
+                  onDeleteProReview={handleDeleteProReview}
                   onSignInGoogle={handleSignInGoogle}
                   onAddReview={handleAddExpeditionReview}
                   onDeleteReview={handleDeleteExpeditionReview}
@@ -6610,6 +6842,12 @@ export default function App() {
                   onSaveMapFieldMarker={handleSaveMapFieldMarker}
                   onDeleteMapFieldMarker={handleDeleteMapFieldMarker}
                   onOpenCart={() => setIsCartOpen(true)}
+                  ecoOrganizations={mergedEcoOrganizations}
+                  ecoOrgParticipations={ecoOrgParticipations}
+                  onJoinEcoOrgActivity={handleJoinEcoOrgActivity}
+                  onLeaveEcoOrgActivity={handleLeaveEcoOrgActivity}
+                  onSubmitEcoOrganization={handleSubmitEcoOrganization}
+                  onDeleteEcoOrganization={handleDeleteEcoOrganization}
                 />
               )}
 
@@ -7345,6 +7583,7 @@ export default function App() {
               storeProfiles={storeProfiles}
               communityActivities={communityActivities}
               publicProfiles={publicProfiles}
+              ecoOrganizations={mergedEcoOrganizations}
               onNavigateTab={(tab) => {
                 handleChangeWorkspaceMode('explorer');
                 setActiveTab(tab);

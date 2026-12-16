@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ActivitySiteCategory,
   CommunityTrail,
+  EcoOrgParticipation,
+  EcoOrganization,
   ExpeditionEvent,
   ExpertGuide,
   ExpeditionPhoto,
@@ -11,10 +13,12 @@ import {
   MapFieldMarker,
   MapFieldMarkerKind,
   OfflineParkMapData,
+  ProReview,
   PublicExplorerProfile,
   ShuttleLiveLocation,
   ShuttleService,
   SiteContribution,
+  SubmittedEcoOrgInput,
   TabType,
   TouristZoneType,
   UserLocationPrivacySettings,
@@ -34,9 +38,7 @@ import {
   Navigation,
   TreePine,
   Eye,
-  Star,
   Calendar,
-  CheckCircle2,
   WifiOff,
   Download,
   HardDrive,
@@ -54,13 +56,14 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { CategoryIcon } from '../CategoryIcon';
 import { ExpeditionCalendar } from '../ExpeditionCalendar';
 import { ExpeditionReviewsSection } from '../ExpeditionReviewsSection';
+import { ProfessionalsDirectorySection } from '../ProfessionalsDirectorySection';
 import { SiteContributionsSection, SiteContributionDraftInput } from '../SiteContributionsSection';
 import { ChatRecipientTarget } from '../PrivateChatSection';
 import { OfflineMapsModal } from '../OfflineMapsModal';
 import { EcoOrganizationsSection } from '../EcoOrganizationsSection';
 import { AccommodationBookingModal } from '../AccommodationBookingModal';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { localizeGabonSite, localizeGuide } from '../../i18n/catalogTranslations';
+import { localizeGabonSite } from '../../i18n/catalogTranslations';
 import { resolveGabonSiteByParkNameOrId } from '../../data/gabonSites';
 import {
   ACTIVITY_SITE_CATEGORIES,
@@ -85,6 +88,7 @@ interface ExplorerViewProps {
   experts?: ExpertGuide[];
   photos?: ExpeditionPhoto[];
   reviews?: ExpeditionReview[];
+  proReviews?: ProReview[];
   showActivityLocations?: boolean;
   onToggleActivityLocations?: () => void;
   userGpsCoords?: [number, number] | null;
@@ -96,6 +100,13 @@ interface ExplorerViewProps {
   onSelectEvent: (event: ExpeditionEvent) => void;
   onOpenGPSTracker: () => void;
   onBookExpert?: (expert: ExpertGuide) => void;
+  onAddProReview?: (payload: {
+    expertId: string;
+    rating: number;
+    comment: string;
+    outingDate?: string;
+  }) => Promise<void>;
+  onDeleteProReview?: (reviewId: string) => Promise<void>;
   onSignInGoogle?: () => void;
   onAddReview?: (payload: {
     eventId: string;
@@ -132,6 +143,15 @@ interface ExplorerViewProps {
   userEcoPoints?: number;
   onRedeemAdFreePass?: () => Promise<void> | void;
   onOpenCart?: () => void;
+  ecoOrganizations?: EcoOrganization[];
+  ecoOrgParticipations?: EcoOrgParticipation[];
+  onJoinEcoOrgActivity?: (payload: {
+    org: EcoOrganization;
+    activity: { id: string; title: string };
+  }) => Promise<void>;
+  onLeaveEcoOrgActivity?: (participationId: string) => Promise<void>;
+  onSubmitEcoOrganization?: (input: SubmittedEcoOrgInput) => Promise<void>;
+  onDeleteEcoOrganization?: (orgId: string) => Promise<void>;
 }
 
 export const ExplorerView: React.FC<ExplorerViewProps> = ({
@@ -139,6 +159,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   experts = [],
   photos = [],
   reviews = [],
+  proReviews = [],
   showActivityLocations = true,
   onToggleActivityLocations,
   userGpsCoords = null,
@@ -148,7 +169,15 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   onSelectEvent,
   onOpenGPSTracker,
   onBookExpert,
+  onAddProReview,
+  onDeleteProReview,
   onSignInGoogle,
+  ecoOrganizations,
+  ecoOrgParticipations,
+  onJoinEcoOrgActivity,
+  onLeaveEcoOrgActivity,
+  onSubmitEcoOrganization,
+  onDeleteEcoOrganization,
   onAddReview,
   onDeleteReview,
   userProfile,
@@ -183,7 +212,6 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   const { lang, locale, t, tr } = useLanguage();
   const [bookingAccommodationSite, setBookingAccommodationSite] = useState<GabonActivitySite | null>(null);
   const [selectedPark, setSelectedPark] = useState<string>('all');
-  const [selectedExpertDomain, setSelectedExpertDomain] = useState<string>('all');
   const [selectedActivityCategory, setSelectedActivityCategory] = useState<ActivitySiteCategory | 'ALL'>('ALL');
   const [selectedAccommodationType, setSelectedAccommodationType] = useState<
     'ALL' | 'HOTEL' | 'MAISON_DHOTES' | 'CAMPING' | 'BIVOUAC'
@@ -241,7 +269,6 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   const [isDownloadingPark, setIsDownloadingPark] = useState<boolean>(false);
   const [offlineFeedback, setOfflineFeedback] = useState<string | null>(null);
   const [localStorageKB, setLocalStorageKB] = useState<number>(() => getLocalStorageMapKB());
-  const [brokenExpertPhotos, setBrokenExpertPhotos] = useState<Record<string, boolean>>({});
   const [showMobileOfflineDetails, setShowMobileOfflineDetails] = useState<boolean>(false);
 
   const refreshOfflineState = useCallback(() => {
@@ -304,24 +331,6 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
     { id: 'loango', label: t.explorer.filterLoango },
     { id: 'lope', label: t.explorer.filterLope },
   ];
-
-  const expertDomains = [
-    { id: 'all', label: tr('Tous les experts', 'All experts', 'جميع الخبراء') },
-    { id: 'Guide', label: tr('🧭 Guides ANPN', '🧭 ANPN Guides', '🧭 مرشدو ANPN') },
-    { id: 'Ornithologie', label: tr('🦅 Ornithologie', '🦅 Ornithology', '🦅 علم الطيور') },
-    { id: 'Botanique', label: tr('🌿 Botanique', '🌿 Botany', '🌿 علم النبات') },
-    { id: 'Pistage', label: tr('🐘 Pistage', '🐘 Tracking', '🐘 تتبع الأثر') },
-    { id: 'Photo', label: tr('📷 Safari Photo', '📷 Photo Safari', '📷 سفاري التصوير') },
-  ];
-
-  const filteredExperts = experts.filter((exp) => {
-    if (selectedExpertDomain === 'all') return true;
-    const q = selectedExpertDomain.toLowerCase();
-    return (
-      exp.title.toLowerCase().includes(q) ||
-      exp.expertiseTags.some((tag) => tag.toLowerCase().includes(q))
-    );
-  });
 
   const protectedSites = [
     {
@@ -1240,148 +1249,19 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 3.5 : ANNUAIRE DES EXPERTS & ÉCOGUIDES VÉRIFIÉS ANPN */}
-      <div className="space-y-4 pt-2 border-t border-stone-200 dark:border-white/10">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <CategoryIcon category="guides" size="md" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-serif-display font-bold text-lg text-slate-900 dark:text-white truncate">
-                  {tr('Experts & Guides Naturalistes ANPN', 'ANPN Naturalist Guides & Experts', 'الخبراء والمرشدون الطبيعيون ANPN')} ({filteredExperts.length})
-                </h3>
-                <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">
-                  {tr('✓ 100% Agréés ANPN', '✓ 100% ANPN Certified', '✓ معتمدون 100% من ANPN')}
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                {tr(
-                  "Pisteurs d'élite, ornithologues, botanistes et photographes animaliers pour expéditions privées",
-                  'Elite trackers, ornithologists, botanists, and wildlife photographers for private expeditions',
-                  'خبراء تتبع الأثر وعلماء الطيور والنبات ومصورو الحياة البرية للرحلات الخاصة'
-                )}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Domain filter tags */}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {expertDomains.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => setSelectedExpertDomain(d.id)}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-                selectedExpertDomain === d.id
-                  ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                  : 'glass-card border border-white/60 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              {d.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Experts Carousel on mobile / Grid on md+ */}
-        <div className="flex md:grid md:grid-cols-2 gap-3.5 sm:gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory md:snap-none no-scrollbar pb-1 md:pb-0">
-          {filteredExperts.map((rawExpert) => {
-            const expert = localizeGuide(rawExpert, lang);
-            return (
-              <div
-                key={expert.id}
-                className="w-[84vw] max-w-[330px] md:w-auto md:max-w-none shrink-0 snap-start glass-card border border-white/60 dark:border-white/12 hover:border-amber-500/50 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="relative shrink-0">
-                        {(() => {
-                          const safePhoto = expert.photo ? sanitizeImageUrl(expert.photo) : '';
-                          if (safePhoto && !brokenExpertPhotos[expert.id]) {
-                            return (
-                              <img
-                                src={safePhoto}
-                                alt={expert.name}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setBrokenExpertPhotos((prev) => ({ ...prev, [expert.id]: true }))
-                                }
-                                className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/60 shadow-sm"
-                              />
-                            );
-                          }
-                          return (
-                            <div className="w-16 h-16 rounded-2xl copper-gradient text-slate-950 font-serif-display font-black text-lg flex items-center justify-center border-2 border-amber-500/60 shadow-sm">
-                              {expert.name.slice(0, 2).toUpperCase()}
-                            </div>
-                          );
-                        })()}
-                        <span className="absolute -bottom-1 -end-1 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900 text-slate-950 flex items-center justify-center text-[10px] font-black shadow">
-                          ✓
-                        </span>
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h4 className="font-bold text-sm text-slate-900 dark:text-white">{expert.name}</h4>
-                          <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono font-bold">
-                            · {expert.anpnLicense}
-                          </span>
-                        </div>
-                        <p className="text-xs text-amber-700 dark:text-amber-400 font-semibold mt-0.5">{expert.title}</p>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px] text-slate-600 dark:text-slate-400">
-                          <span className="flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-bold tabular-nums">
-                            <Star className="w-3.5 h-3.5 fill-current" /> {expert.rating}
-                          </span>
-                          <span className="tabular-nums">({expert.reviewsCount} {tr('avis', 'reviews', 'تقييمات')})</span>
-                          <span>·</span>
-                          <span className="text-slate-700 dark:text-slate-300 truncate">
-                            {expert.languages.join(', ')}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-end shrink-0">
-                      <span className="text-base font-black text-amber-700 dark:text-amber-400 font-mono tabular-nums block">
-                        {expert.dayRate.toLocaleString(locale)} F
-                      </span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
-                        {tr('/ jour', '/ day', '/ يوم')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-                    {expert.bio}
-                  </p>
-
-                  <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                    {expert.expertiseTags.join(' · ')}
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-stone-200 dark:border-white/5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-semibold">{expert.availabilityNote}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onBookExpert && onBookExpert(expert)}
-                    className="min-h-[44px] px-4 py-2 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0"
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{tr('Réserver ce Guide', 'Book this Guide', 'احجز هذا المرشد')}</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* SECTION 3.5 : ANNUAIRE DES PROFESSIONNELS (GUIDE, ORNITHOLOGUE, BOTANISTE, FAUNE, FLORE...) */}
+      <ProfessionalsDirectorySection
+        experts={experts}
+        proReviews={proReviews}
+        lang={lang}
+        locale={locale}
+        tr={tr}
+        authUser={authUser}
+        onSignInGoogle={onSignInGoogle}
+        onBookExpert={onBookExpert}
+        onAddProReview={onAddProReview}
+        onDeleteProReview={onDeleteProReview}
+      />
 
       {/* Avis & Photos par Expédition (Firestore) */}
       {onAddReview && onDeleteReview && (
@@ -1427,9 +1307,18 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         onRedeemAdFreePass={onRedeemAdFreePass}
       />
 
-      {/* Ecology, Wildlife Protection & Sustainable Tourism Organizations Directory */}
+      {/* NGOs & Associations Directory (Species Protection, Preservation, Cleanup & Tourism) */}
       <EcoOrganizationsSection
         parkFilter={selectedPark}
+        organizations={ecoOrganizations}
+        participations={ecoOrgParticipations}
+        authUser={authUser}
+        isAdmin={isAdmin}
+        onSignInGoogle={onSignInGoogle}
+        onJoinActivity={onJoinEcoOrgActivity}
+        onLeaveActivity={onLeaveEcoOrgActivity}
+        onSubmitOrganization={onSubmitEcoOrganization}
+        onDeleteOrganization={onDeleteEcoOrganization}
         onNavigateTab={onNavigateTab}
         onFocusParkOnMap={(parkId) => {
           setSelectedPark(parkId);

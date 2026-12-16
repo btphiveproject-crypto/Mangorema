@@ -777,7 +777,9 @@
         },
         "customSpecialty": { "type": "string", "maxLength": 60 },
         "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "anpnCertified": { "type": "boolean" },
         "anpnLicense": { "type": "string", "maxLength": 60 },
+        "outingsCount": { "type": "integer", "minimum": 0, "maximum": 5000 },
         "certifications": { "type": "array", "description": "Certifications et agréments (max 8)." },
         "parks": { "type": "array", "description": "Parcs nationaux et zones couverts (max 10)." },
         "languages": { "type": "array", "description": "Langues parlées (max 8)." },
@@ -1465,6 +1467,59 @@
         "id", "inviteeUid", "inviteeName", "sponsorUid", "sponsorName",
         "sponsorCode", "rewardPoints", "status", "createdAtLabel", "createdAt", "updatedAt"
       ]
+    },
+    "EcoOrganizationRecord": {
+      "title": "EcoOrganizationRecord",
+      "description": "ONG ou association locale engagée dans la protection des espèces, la préservation, le nettoyage ou le tourisme durable au Gabon (sans PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "acronym": { "type": "string", "minLength": 2, "maxLength": 28 },
+        "name": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "orgKind": { "type": "string", "enum": ["PUBLIC_AGENCY", "INTERNATIONAL_NGO", "LOCAL_NGO", "ASSOCIATION", "COMMUNITY_PROGRAM"] },
+        "pillars": { "type": "array", "minItems": 1, "maxItems": 4 },
+        "missionSummary": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "headquarters": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "activeParkId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "activeZoneLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "impactHeadline": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "websiteUrl": { "type": "string", "maxLength": 500 },
+        "activityTitle": { "type": "string", "maxLength": 120 },
+        "activitySchedule": { "type": "string", "maxLength": 80 },
+        "activityPillar": { "type": "string", "enum": ["WILDLIFE_PROTECTION", "ECOLOGY", "CLEANUP", "SUSTAINABLE_TOURISM"] },
+        "createdByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "acronym", "name", "orgKind", "pillars", "missionSummary",
+        "headquarters", "activeParkId", "activeZoneLabel", "impactHeadline",
+        "createdByUid", "visibility", "createdAtLabel", "createdAt"
+      ]
+    },
+    "EcoOrgParticipation": {
+      "title": "EcoOrgParticipation",
+      "description": "Inscription bénévole d'un explorateur à une action ou campagne d'une ONG / association (sans PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "orgId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "orgAcronym": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "activityId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 48 },
+        "activityTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "participantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "participantAvatar": { "type": "string", "maxLength": 500 },
+        "roleLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "orgId", "orgAcronym", "activityId", "activityTitle",
+        "userId", "participantName", "roleLabel", "visibility", "createdAtLabel", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1526,7 +1581,28 @@
     },
     "/pro_profiles/{profileId}": {
       "schema": { "$ref": "#/entities/ProfessionalProfile" },
-      "description": "Annuaire public des guides, ornithologues, botanistes, pisteurs et professionnels certifiés."
+      "description": "Annuaire public des guides, ornithologues, botanistes, pisteurs et professionnels (certifiés ANPN ou indépendants)."
+    },
+    "/pro_reviews/{reviewId}": {
+      "schema": {
+        "title": "ProReview",
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+          "expertId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+          "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+          "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "authorAvatar": { "type": "string", "maxLength": 500 },
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "comment": { "type": "string", "minLength": 3, "maxLength": 400 },
+          "outingDate": { "type": "string", "maxLength": 40 },
+          "visibility": { "type": "string", "enum": ["PUBLIC"] },
+          "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "expertId", "userId", "authorName", "rating", "comment", "visibility", "createdAtLabel", "createdAt"]
+      },
+      "description": "Notes (1-5 étoiles) et commentaires des voyageurs pour chaque professionnel de l'annuaire."
     },
     "/store_profiles/{storeId}": {
       "schema": { "$ref": "#/entities/StoreProfile" },
@@ -1615,6 +1691,14 @@
     "/referral_claims/{claimId}": {
       "schema": { "$ref": "#/entities/ReferralClaim" },
       "description": "Parrainages d'explorateurs et déclenchement de points bonus dès la première sortie."
+    },
+    "/eco_organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/EcoOrganizationRecord" },
+      "description": "Annuaire participatif des ONG et associations environnementales et écotouristiques au Gabon."
+    },
+    "/eco_org_participations/{participationId}": {
+      "schema": { "$ref": "#/entities/EcoOrgParticipation" },
+      "description": "Participations bénévoles aux campagnes de protection, préservation, nettoyage et tourisme durable."
     }
   }
 }
