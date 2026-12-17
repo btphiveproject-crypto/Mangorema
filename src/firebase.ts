@@ -53,6 +53,7 @@ import {
   SafetyIncident,
   ExpeditionReview,
   ProReview,
+  StoreReview,
   EcoChallengeCompletion,
   EcoLogEntry,
   EcoLogCategory,
@@ -1460,6 +1461,109 @@ export function subscribeProReviews(
 }
 
 // =========================================================================
+// Partner Store & Equipment Rental Reviews (/store_reviews)
+// =========================================================================
+export async function saveStoreReviewToFirestore(
+  uid: string,
+  review: Omit<StoreReview, 'userId' | 'createdAtMs' | 'isSynced'>
+): Promise<void> {
+  const safeUid = sanitizeId(uid);
+  const safeReviewId = sanitizeId(review.id);
+  const safeTargetId = sanitizeId(review.targetId);
+  const path = `store_reviews/${safeReviewId}`;
+
+  const cleanComment = sanitizeStr(review.comment, 400);
+  if (cleanComment.length < 3) {
+    throw new Error(
+      fbPick(
+        'Le commentaire doit contenir au moins 3 caractères.',
+        'Comment must be at least 3 characters long.',
+        'يجب أن يحتوي التعليق على 3 أحرف على الأقل.'
+      )
+    );
+  }
+
+  const boundedRating = Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5)));
+
+  try {
+    const payload: Record<string, unknown> = {
+      id: safeReviewId,
+      targetId: safeTargetId,
+      targetKind: review.targetKind === 'RENTAL' ? 'RENTAL' : 'STORE',
+      userId: safeUid,
+      authorName: sanitizeStr(review.authorName, 80, 'Explorateur MANGOREMA'),
+      rating: boundedRating,
+      comment: cleanComment,
+      visibility: 'PUBLIC',
+      createdAtLabel: sanitizeStr(review.createdAtLabel, 64, "Aujourd'hui"),
+      createdAt: serverTimestamp(),
+    };
+
+    const cleanAvatar = sanitizeStoredMediaUrl(review.authorAvatar);
+    if (cleanAvatar) {
+      payload.authorAvatar = cleanAvatar.slice(0, 500);
+    }
+
+    await setDoc(doc(db, 'store_reviews', safeReviewId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteStoreReviewFromFirestore(reviewId: string): Promise<void> {
+  const safeReviewId = sanitizeId(reviewId);
+  const path = `store_reviews/${safeReviewId}`;
+  try {
+    await deleteDoc(doc(db, 'store_reviews', safeReviewId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeStoreReviews(
+  onData: (reviews: StoreReview[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'store_reviews';
+  const q = query(collection(db, 'store_reviews'), where('visibility', '==', 'PUBLIC'));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: StoreReview[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const createdAtVal = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: data.id || d.id,
+          targetId: data.targetId || '',
+          targetKind: data.targetKind === 'RENTAL' ? 'RENTAL' : 'STORE',
+          userId: data.userId || '',
+          authorName: data.authorName || 'Explorateur MANGOREMA',
+          authorAvatar: sanitizeStoredMediaUrl(
+            typeof data.authorAvatar === 'string' ? data.authorAvatar : undefined
+          ),
+          rating: Math.min(5, Math.max(1, Number(data.rating || 5))),
+          comment: data.comment || '',
+          createdAtLabel: data.createdAtLabel || 'Récent',
+          createdAtMs:
+            typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
+          isSynced: true,
+        };
+      });
+      list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+// =========================================================================
 // NGOs & Associations Directory + Volunteer Participation Sync
 // =========================================================================
 const VALID_ECO_PILLARS: EcoOrgPillar[] = [
@@ -1666,6 +1770,12 @@ export async function joinEcoOrgActivityInFirestore(
     participantName: string;
     participantAvatar?: string;
     roleLabel: string;
+    proofPhotoUrl?: string;
+    proofStoragePath?: string;
+    ecoPointsAwarded?: number;
+    badgeId?: string;
+    badgeName?: string;
+    monthKey?: string;
     createdAtLabel: string;
   }
 ): Promise<EcoOrgParticipation> {
@@ -1676,6 +1786,21 @@ export async function joinEcoOrgActivityInFirestore(
   const path = `eco_org_participations/${participationId}`;
 
   const cleanAvatar = sanitizeStoredMediaUrl(input.participantAvatar);
+  const cleanProofUrl = sanitizeStoredMediaUrl(input.proofPhotoUrl);
+  const rawProofPath = sanitizeStr(input.proofStoragePath, 300);
+  const proofPathMatch = rawProofPath.match(SAFE_ECO_STORAGE_PATH_RE);
+  const safeProofPath =
+    rawProofPath && proofPathMatch && proofPathMatch[1] === safeUid && !rawProofPath.includes('..')
+      ? rawProofPath
+      : undefined;
+
+  const boundedPoints =
+    typeof input.ecoPointsAwarded === 'number' && Number.isFinite(input.ecoPointsAwarded)
+      ? Math.min(250, Math.max(25, Math.round(input.ecoPointsAwarded)))
+      : cleanProofUrl
+      ? 110
+      : 75;
+
   const payload: Record<string, unknown> = {
     id: participationId,
     orgId: safeOrgId,
@@ -1685,6 +1810,7 @@ export async function joinEcoOrgActivityInFirestore(
     userId: safeUid,
     participantName: sanitizeStr(input.participantName, 80) || 'Explorateur MANGOREMA',
     roleLabel: sanitizeStr(input.roleLabel, 60) || 'Bénévole terrain',
+    ecoPointsAwarded: boundedPoints,
     visibility: 'PUBLIC',
     createdAtLabel: sanitizeStr(input.createdAtLabel, 64) || 'Récent',
     createdAt: serverTimestamp(),
@@ -1692,6 +1818,21 @@ export async function joinEcoOrgActivityInFirestore(
 
   if (cleanAvatar && cleanAvatar.length <= 500) {
     payload.participantAvatar = cleanAvatar;
+  }
+  if (cleanProofUrl) {
+    payload.proofPhotoUrl = cleanProofUrl.slice(0, 1000);
+  }
+  if (safeProofPath) {
+    payload.proofStoragePath = safeProofPath;
+  }
+  if (input.badgeId) {
+    payload.badgeId = sanitizeId(input.badgeId).slice(0, 64);
+  }
+  if (input.badgeName) {
+    payload.badgeName = sanitizeStr(input.badgeName, 80);
+  }
+  if (input.monthKey) {
+    payload.monthKey = sanitizeStr(input.monthKey, 16);
   }
 
   try {
@@ -1710,6 +1851,12 @@ export async function joinEcoOrgActivityInFirestore(
     participantName: String(payload.participantName),
     participantAvatar: cleanAvatar,
     roleLabel: String(payload.roleLabel),
+    proofPhotoUrl: cleanProofUrl,
+    proofStoragePath: safeProofPath,
+    ecoPointsAwarded: boundedPoints,
+    badgeId: typeof payload.badgeId === 'string' ? payload.badgeId : undefined,
+    badgeName: typeof payload.badgeName === 'string' ? payload.badgeName : undefined,
+    monthKey: typeof payload.monthKey === 'string' ? payload.monthKey : undefined,
     createdAtLabel: String(payload.createdAtLabel),
     createdAtMs: Date.now(),
     isSynced: true,
@@ -1751,6 +1898,16 @@ export function subscribeEcoOrgParticipations(
             typeof data.participantAvatar === 'string' ? data.participantAvatar : undefined
           ),
           roleLabel: data.roleLabel || 'Bénévole terrain',
+          proofPhotoUrl: sanitizeStoredMediaUrl(
+            typeof data.proofPhotoUrl === 'string' ? data.proofPhotoUrl : undefined
+          ),
+          proofStoragePath:
+            typeof data.proofStoragePath === 'string' ? data.proofStoragePath : undefined,
+          ecoPointsAwarded:
+            typeof data.ecoPointsAwarded === 'number' ? data.ecoPointsAwarded : undefined,
+          badgeId: typeof data.badgeId === 'string' ? data.badgeId : undefined,
+          badgeName: typeof data.badgeName === 'string' ? data.badgeName : undefined,
+          monthKey: typeof data.monthKey === 'string' ? data.monthKey : undefined,
           createdAtLabel: data.createdAtLabel || 'Récent',
           createdAtMs: typeof createdAtVal?.toMillis === 'function' ? createdAtVal.toMillis() : Date.now(),
           isSynced: true,
@@ -3569,6 +3726,10 @@ export async function saveProProfileToFirestore(
   if (profile.availabilityNote) {
     payload.availabilityNote = sanitizeStr(profile.availabilityNote, 160);
   }
+  const cleanAvailableDates = sanitizeStringArray(profile.availableDates, 31, 12);
+  if (cleanAvailableDates.length > 0) {
+    payload.availableDates = cleanAvailableDates;
+  }
   if (safePhoto) {
     payload.photoUrl = safePhoto;
   }
@@ -3592,6 +3753,7 @@ export async function saveProProfileToFirestore(
         dayRate: payload.dayRate,
         availability: payload.availability,
         availabilityNote: payload.availabilityNote || '',
+        availableDates: cleanAvailableDates,
         bio: payload.bio,
         photoUrl: safePhoto || '',
         status: payload.status,
@@ -3646,6 +3808,9 @@ export function subscribeProProfiles(
               ? data.availability
               : 'DISPONIBLE',
           availabilityNote: typeof data.availabilityNote === 'string' && data.availabilityNote ? data.availabilityNote : undefined,
+          availableDates: Array.isArray(data.availableDates)
+            ? data.availableDates.filter((dt): dt is string => typeof dt === 'string' && dt.length <= 12)
+            : [],
           bio: data.bio || '',
           photoUrl: typeof data.photoUrl === 'string' && data.photoUrl ? sanitizeStoredMediaUrl(data.photoUrl) : undefined,
           status: data.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',

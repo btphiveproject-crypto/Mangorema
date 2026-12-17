@@ -118,6 +118,27 @@ export function calculateTrailDistanceKm(coords: Array<[number, number]>): numbe
   return Math.round(total * 100) / 100;
 }
 
+export const OFF_TRAIL_THRESHOLD_METERS = 250;
+
+export function computeMinDistanceToTrailMeters(
+  pos: [number, number],
+  trailPoints: Array<[number, number]>
+): number {
+  if (!isValidCoords(pos) || !Array.isArray(trailPoints) || trailPoints.length === 0) {
+    return 0;
+  }
+  let minKm = Infinity;
+  for (const pt of trailPoints) {
+    if (!isValidCoords(pt)) continue;
+    const distKm = calculateDistanceKm(pos, pt);
+    if (distKm < minKm) {
+      minKm = distKm;
+    }
+  }
+  if (!Number.isFinite(minKm)) return 0;
+  return Math.round(minKm * 1000);
+}
+
 export function findNearestGabonPark(coords: [number, number]): {
   label: string;
   coords: [number, number];

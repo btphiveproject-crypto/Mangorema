@@ -4,16 +4,33 @@
  */
 
 import React, { useState } from 'react';
-import { RentalItem, Booking } from '../types';
+import { RentalItem, Booking, StoreReview } from '../types';
 import { X, Tent, Backpack, Bike, Radio, Shield, MapPin, Camera, Check } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { useLanguage } from '../contexts/LanguageContext';
+import { StoreReviewsPanel } from './StoreReviewsPanel';
 
 interface RentalModalProps {
   rentals: RentalItem[];
   isOpen: boolean;
   onClose: () => void;
   onRentalConfirmed: (booking: Booking) => void;
+  storeReviews?: StoreReview[];
+  authUser?: {
+    uid: string;
+    email?: string | null;
+    displayName: string | null;
+    photoURL: string | null;
+  } | null;
+  onSignInGoogle?: () => void;
+  onAddStoreReview?: (payload: {
+    targetId: string;
+    targetKind: 'STORE' | 'RENTAL';
+    targetName: string;
+    rating: number;
+    comment: string;
+  }) => Promise<void>;
+  onDeleteStoreReview?: (reviewId: string) => Promise<void>;
 }
 
 export const RentalModal: React.FC<RentalModalProps> = ({
@@ -21,6 +38,11 @@ export const RentalModal: React.FC<RentalModalProps> = ({
   isOpen,
   onClose,
   onRentalConfirmed,
+  storeReviews = [],
+  authUser = null,
+  onSignInGoogle,
+  onAddStoreReview,
+  onDeleteStoreReview,
 }) => {
   const { locale, tr } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -399,6 +421,18 @@ export const RentalModal: React.FC<RentalModalProps> = ({
                 </button>
               </div>
             </form>
+
+            <StoreReviewsPanel
+              targetId={activeItem.id}
+              targetKind="RENTAL"
+              targetName={activeItem.name}
+              reviews={storeReviews}
+              authUser={authUser}
+              onSignInGoogle={onSignInGoogle}
+              onAddStoreReview={onAddStoreReview}
+              onDeleteStoreReview={onDeleteStoreReview}
+              compact
+            />
           </>
         )}
 

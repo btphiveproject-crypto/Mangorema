@@ -63,11 +63,12 @@ export const Navigation: React.FC<NavigationProps> = ({
               <button
                 key={tab.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onChangeProTab && onChangeProTab(tab.id)}
-                className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 relative transition-colors whitespace-nowrap ${
+                className={`flex-1 min-h-[48px] flex flex-col items-center justify-center py-1 relative transition-colors whitespace-nowrap ${
                   isActive
                     ? 'text-emerald-700 dark:text-emerald-400 font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 {isActive && (
@@ -108,11 +109,12 @@ export const Navigation: React.FC<NavigationProps> = ({
               <button
                 key={tab.id}
                 type="button"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onChangeStoreTab && onChangeStoreTab(tab.id)}
-                className={`flex-1 min-h-[44px] flex flex-col items-center justify-center py-1 relative transition-colors whitespace-nowrap ${
+                className={`flex-1 min-h-[48px] flex flex-col items-center justify-center py-1 relative transition-colors whitespace-nowrap ${
                   isActive
                     ? 'text-amber-700 dark:text-amber-400 font-bold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 {isActive && (
@@ -156,6 +158,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             <button
               key={tab.id}
               type="button"
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onChangeTab(tab.id)}
               className={`min-h-[48px] flex flex-col items-center justify-center py-1 relative transition-colors whitespace-nowrap ${
                 isActive

@@ -7,6 +7,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import {
   CartItemKind,
   ExpeditionEvent,
+  ExpertGuide,
   GabonActivitySite,
   RentalItem,
   ShuttleService,
@@ -90,6 +91,15 @@ interface CartContextValue {
       rooms?: number;
       guestsCount?: number;
       linkedShuttleId?: string;
+    }
+  ) => void;
+  addExpertGuideToCart: (
+    expert: ExpertGuide,
+    options: {
+      date: string;
+      days?: number;
+      groupSize?: number;
+      parkName?: string;
     }
   ) => void;
   updateItemQuantity: (cartItemId: string, quantity: number) => void;
@@ -377,6 +387,42 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [addItem]
   );
 
+  const addExpertGuideToCart = useCallback(
+    (
+      expert: ExpertGuide,
+      options: {
+        date: string;
+        days?: number;
+        groupSize?: number;
+        parkName?: string;
+      }
+    ) => {
+      const days = Math.max(1, Math.min(14, Math.round(options.days || 1)));
+      const groupSize = Math.max(1, Math.min(12, Math.round(options.groupSize || 2)));
+      const parkName = options.parkName || expert.parks[0] || 'Gabon';
+      const totalFee = Math.max(0, Math.round(expert.dayRate * days));
+      addItem({
+        cartItemId: `cart-guide-${expert.id}-${options.date}-${Date.now()}`,
+        kind: 'activity',
+        refId: expert.id,
+        title: `Guide Pro · ${expert.name}`,
+        subtitle: `${parkName} · ${options.date} (${days} j · ${groupSize} pers.)`,
+        unitPrice: totalFee,
+        quantity: 1,
+        rentalDays: days,
+        startDate: options.date,
+        fulfillmentMode: 'IN_PERSON',
+        pickupLocation: parkName,
+        meta: {
+          parkName,
+          eventDate: options.date,
+          participants: groupSize,
+        },
+      });
+    },
+    [addItem]
+  );
+
   const updateItemQuantity = useCallback((cartItemId: string, quantity: number) => {
     if (quantity <= 0) {
       setItems((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
@@ -462,6 +508,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addRentalToCart,
     addShuttleToCart,
     addAccommodationToCart,
+    addExpertGuideToCart,
     updateItemQuantity,
     toggleItemFulfillment,
     removeItem,

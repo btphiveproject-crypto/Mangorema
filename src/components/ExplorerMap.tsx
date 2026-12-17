@@ -3,6 +3,7 @@ import L from 'leaflet';
 import {
   ActivitySiteCategory,
   CommunityTrail,
+  EcoOrganization,
   ExpeditionEvent,
   FriendLocationShare,
   GabonActivitySite,
@@ -57,6 +58,7 @@ import {
 } from '../utils/activityLocation';
 import { formatContextBadgeLabel, isGhostModeCurrentlyActive } from '../utils/locationPrivacy';
 import { getCatalogParkMapData } from '../utils/offlineMapStorage';
+import { buildNgoMapCampaignPins } from '../utils/volunteerGamification';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 import {
   MAP_MARKER_META,
@@ -105,11 +107,12 @@ interface ExplorerMapProps {
   } | null;
   shuttles?: ShuttleService[];
   shuttleLiveLocations?: ShuttleLiveLocation[];
+  ecoOrganizations?: EcoOrganization[];
   onBookAccommodation?: (site: GabonActivitySite) => void;
 }
 
 interface InspectedFeature {
-  kind: 'trail' | 'waypoint' | 'site' | 'community_trail' | 'field_marker' | 'shuttle_stop' | 'shuttle_driver';
+  kind: 'trail' | 'waypoint' | 'site' | 'community_trail' | 'field_marker' | 'shuttle_stop' | 'shuttle_driver' | 'ngo_campaign';
   title: string;
   subtitle: string;
   meta?: string;
@@ -242,6 +245,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
   externalMapToolRequest = null,
   shuttles = [],
   shuttleLiveLocations = [],
+  ecoOrganizations = [],
   onBookAccommodation,
 }) => {
   const { lang, locale, t, tr } = useLanguage();
@@ -255,6 +259,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
   const communityTrailsLayerRef = useRef<L.LayerGroup | null>(null);
   const fieldMarkersLayerRef = useRef<L.LayerGroup | null>(null);
   const shuttleLayerRef = useRef<L.LayerGroup | null>(null);
+  const ngoLayerRef = useRef<L.LayerGroup | null>(null);
   const eventsLayerRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
   const friendMarkersLayerRef = useRef<L.LayerGroup | null>(null);
@@ -278,6 +283,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
   const [showFriendsLayer, setShowFriendsLayer] = useState(true);
   const [showSitesLayer, setShowSitesLayer] = useState(true);
   const [showShuttlesLayer, setShowShuttlesLayer] = useState(true);
+  const [showNgoCampaignsLayer, setShowNgoCampaignsLayer] = useState(true);
   const [localGpsCoords, setLocalGpsCoords] = useState<[number, number] | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
@@ -417,6 +423,17 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
       });
     });
 
+    buildNgoMapCampaignPins(ecoOrganizations, 'all').forEach((pin) => {
+      list.push({
+        id: `ngo-${pin.id}`,
+        kindLabel: tr('🤝 Action ONG', '🤝 NGO Action', '🤝 نشاط بيئي'),
+        title: lang === 'en' ? pin.titleEn : lang === 'ar' ? pin.titleAr : pin.title,
+        subtitle: `${pin.orgAcronym} · ${pin.locationLabel}`,
+        coords: pin.coords,
+        zoom: 13,
+      });
+    });
+
     if (!q) return list.slice(0, 10);
     return list
       .filter(
@@ -430,6 +447,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
     activitySites,
     catalogParks,
     communityTrails,
+    ecoOrganizations,
     events,
     lang,
     locale,
@@ -462,6 +480,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
     parkLayerRef.current = L.layerGroup().addTo(map);
     communityTrailsLayerRef.current = L.layerGroup().addTo(map);
     shuttleLayerRef.current = L.layerGroup().addTo(map);
+    ngoLayerRef.current = L.layerGroup().addTo(map);
     eventsLayerRef.current = L.layerGroup().addTo(map);
     activitySitesLayerRef.current = L.layerGroup().addTo(map);
     fieldMarkersLayerRef.current = L.layerGroup().addTo(map);
@@ -485,6 +504,7 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
       parkLayerRef.current = null;
       communityTrailsLayerRef.current = null;
       shuttleLayerRef.current = null;
+      ngoLayerRef.current = null;
       eventsLayerRef.current = null;
       activitySitesLayerRef.current = null;
       fieldMarkersLayerRef.current = null;
@@ -1372,6 +1392,71 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
     tr,
   ]);
 
+  // 9c. NGO & Association Meeting Point Pins
+  useEffect(() => {
+    const layer = ngoLayerRef.current;
+    if (!layer || !mapInstanceRef.current) return;
+    layer.clearLayers();
+    if (!showNgoCampaignsLayer) return;
+
+    const pins = buildNgoMapCampaignPins(ecoOrganizations, selectedPark);
+    pins.forEach((pin) => {
+      const titleText = lang === 'en' ? pin.titleEn : lang === 'ar' ? pin.titleAr : pin.title;
+      const schedText = lang === 'en' ? pin.scheduleEn : pin.schedule;
+      const distLabel = activeGpsCoords
+        ? formatDistanceKm(calculateDistanceKm(activeGpsCoords, pin.coords))
+        : '';
+      const dirUrl = buildDirectionsUrl(pin.coords);
+
+      const icon = L.divIcon({
+        className: 'custom-ngo-campaign-pin',
+        html: `<div style="width:32px;height:32px;border-radius:12px;background:#0d9488;border:2px solid #ffffff;box-shadow:0 3px 10px rgba(0,0,0,0.42);display:flex;align-items:center;justify-content:center;font-size:15px;">🤝</div>`,
+        iconSize: [32, 32],
+        iconAnchor: [16, 16],
+      });
+
+      const marker = L.marker(pin.coords, { icon }).addTo(layer);
+      marker.bindPopup(`
+        <div class="mangorema-popup-body" style="min-width:205px;">
+          <span class="mangorema-popup-kicker" style="color:#0d9488;">🤝 ${escapeHtml(
+            pin.orgAcronym
+          )} · +75 pts Éco</span>
+          <p class="mangorema-popup-title">${escapeHtml(titleText)}</p>
+          <p class="mangorema-popup-meta">${escapeHtml(pin.locationLabel)} · ${escapeHtml(
+            schedText
+          )}${distLabel ? ` · 📍 ${escapeHtml(distLabel)}` : ''}</p>
+          <div class="mangorema-popup-divider">
+            <a href="${dirUrl}" target="_blank" rel="noopener noreferrer" class="mangorema-popup-btn-primary">${escapeHtml(
+              tr('Itinéraire RDV', 'Meeting Directions', 'اتجاهات نقطة اللقاء')
+            )}</a>
+          </div>
+        </div>
+      `);
+
+      marker.on('click', () => {
+        if (mapMode !== 'browse') return;
+        setInspectedFeature({
+          kind: 'ngo_campaign',
+          title: `🤝 ${titleText}`,
+          subtitle: `${pin.orgAcronym} · ${pin.locationLabel}`,
+          meta: `${schedText} · +75 pts Éco${distLabel ? ` · ${distLabel}` : ''}`,
+          description: pin.activityRef.description,
+          coords: pin.coords,
+          accentColor: '#0d9488',
+        });
+      });
+    });
+  }, [
+    activeGpsCoords,
+    ecoOrganizations,
+    lang,
+    mapMode,
+    mapReadySeq,
+    selectedPark,
+    showNgoCampaignsLayer,
+    tr,
+  ]);
+
   // 10. Interactive Draft Layer + Click Placement Listener
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -2101,6 +2186,18 @@ export const ExplorerMap: React.FC<ExplorerMapProps> = ({
                     checked={showShuttlesLayer}
                     onChange={(e) => setShowShuttlesLayer(e.target.checked)}
                     className="accent-sky-600 w-4 h-4"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer py-1">
+                  <span>
+                    🤝 {tr('Actions ONG & Nettoyages', 'NGO & Cleanup Pins', 'أنشطة المنظمات')} ({buildNgoMapCampaignPins(ecoOrganizations, 'all').length})
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showNgoCampaignsLayer}
+                    onChange={(e) => setShowNgoCampaignsLayer(e.target.checked)}
+                    className="accent-teal-600 w-4 h-4"
                   />
                 </label>
 

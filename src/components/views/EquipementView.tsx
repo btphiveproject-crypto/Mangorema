@@ -41,6 +41,7 @@ import {
   StoreProduct,
   StoreProductCategory,
   StoreProfile,
+  StoreReview,
   StoreVisitSource,
   TabType,
 } from '../../types';
@@ -56,6 +57,7 @@ import { useCart } from '../../contexts/CartContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeProduct, localizeRental } from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
+import { StoreReviewsPanel } from '../StoreReviewsPanel';
 import { sanitizeImageUrl } from '../../utils/urlSecurity';
 
 interface EquipementViewProps {
@@ -87,6 +89,22 @@ interface EquipementViewProps {
   onNavigateTab?: (tab: TabType) => void;
   userEcoPoints?: number;
   onRedeemAdFreePass?: () => Promise<void> | void;
+  storeReviews?: StoreReview[];
+  authUser?: {
+    uid: string;
+    email?: string | null;
+    displayName: string | null;
+    photoURL: string | null;
+  } | null;
+  onSignInGoogle?: () => void;
+  onAddStoreReview?: (payload: {
+    targetId: string;
+    targetKind: 'STORE' | 'RENTAL';
+    targetName: string;
+    rating: number;
+    comment: string;
+  }) => Promise<void>;
+  onDeleteStoreReview?: (reviewId: string) => Promise<void>;
 }
 
 const STORE_CATEGORY_IDS: Array<'all' | StoreProductCategory> = [
@@ -188,6 +206,11 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   onNavigateTab,
   userEcoPoints = 0,
   onRedeemAdFreePass,
+  storeReviews = [],
+  authUser = null,
+  onSignInGoogle,
+  onAddStoreReview,
+  onDeleteStoreReview,
 }) => {
   const { addProductToCart, addRentalToCart, totalCount, setIsCartOpen } = useCart();
   const { lang, locale, t, tr } = useLanguage();
@@ -201,6 +224,7 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
   >({});
   const [rentalDaysById, setRentalDaysById] = useState<Record<string, number>>({});
   const [rentalStartById, setRentalStartById] = useState<Record<string, string>>({});
+  const [openRentalReviewsId, setOpenRentalReviewsId] = useState<string | null>(null);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [brokenProductImgs, setBrokenProductImgs] = useState<Record<string, boolean>>({});
   const [brokenRentalImgs, setBrokenRentalImgs] = useState<Record<string, boolean>>({});
@@ -463,51 +487,65 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
           </div>
 
           {activeSelectedStore && (
-            <div className="glass-card border border-amber-500/45 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3.5">
-              <div className="flex items-start gap-3 min-w-0 flex-1">
-                <ShopLogoAvatar
-                  logoUrl={activeSelectedStore.logoUrl}
-                  name={activeSelectedStore.storeName}
-                  sizeClass="w-14 h-14"
-                  roundedClass="rounded-2xl"
-                  textClass="text-sm"
-                />
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
-                      {activeSelectedStore.storeName}
-                    </h3>
-                    <span className="text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
-                      · {filteredProducts.length} {tr('article(s)', 'item(s)', 'منتج')} · {filteredRentals.length}{' '}
-                      {tr('location(s)', 'rental(s)', 'تأجير')}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
-                    {activeSelectedStore.description}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
-                      <span>{activeSelectedStore.pickupAddress}</span>
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
-                      <span>{activeSelectedStore.openingHours}</span>
-                    </span>
+            <div className="glass-card border border-amber-500/45 rounded-2xl p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3.5">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <ShopLogoAvatar
+                    logoUrl={activeSelectedStore.logoUrl}
+                    name={activeSelectedStore.storeName}
+                    sizeClass="w-14 h-14"
+                    roundedClass="rounded-2xl"
+                    textClass="text-sm"
+                  />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+                        {activeSelectedStore.storeName}
+                      </h3>
+                      <span className="text-[11px] font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
+                        · {filteredProducts.length} {tr('article(s)', 'item(s)', 'منتج')} · {filteredRentals.length}{' '}
+                        {tr('location(s)', 'rental(s)', 'تأجير')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">
+                      {activeSelectedStore.description}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                        <span>{activeSelectedStore.pickupAddress}</span>
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span>{activeSelectedStore.openingHours}</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStoreId(null);
+                    setSearchQuery('');
+                  }}
+                  className="min-h-[40px] px-3 py-1.5 glass-surface border border-stone-200/80 dark:border-white/10 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>{tr('Toutes les boutiques', 'All shops', 'كل المتاجر')}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedStoreId(null);
-                  setSearchQuery('');
-                }}
-                className="min-h-[40px] px-3 py-1.5 glass-surface border border-stone-200/80 dark:border-white/10 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>{tr('Toutes les boutiques', 'All shops', 'كل المتاجر')}</span>
-              </button>
+
+              <StoreReviewsPanel
+                targetId={activeSelectedStore.id}
+                targetKind="STORE"
+                targetName={activeSelectedStore.storeName}
+                reviews={storeReviews}
+                authUser={authUser}
+                onSignInGoogle={onSignInGoogle}
+                onAddStoreReview={onAddStoreReview}
+                onDeleteStoreReview={onDeleteStoreReview}
+                compact
+              />
             </div>
           )}
         </div>
@@ -1104,6 +1142,34 @@ export const EquipementView: React.FC<EquipementViewProps> = ({
                           : `${t.equipement.rentLabel} · ${totalRental.toLocaleString(locale)} F (${days} ${t.equipement.daysUnit})`}
                       </span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenRentalReviewsId(openRentalReviewsId === item.id ? null : item.id)
+                      }
+                      className="w-full min-h-[36px] px-3 py-1.5 rounded-xl glass-surface border border-stone-200/80 dark:border-white/10 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5"
+                    >
+                      <Star className="w-3.5 h-3.5 text-amber-500" />
+                      <span>
+                        {tr('Avis location', 'Rental reviews', 'تقييمات المعدات')} (
+                        {storeReviews.filter((r) => r.targetId === item.id && r.targetKind === 'RENTAL').length})
+                      </span>
+                    </button>
+
+                    {openRentalReviewsId === item.id && (
+                      <StoreReviewsPanel
+                        targetId={item.id}
+                        targetKind="RENTAL"
+                        targetName={item.name}
+                        reviews={storeReviews}
+                        authUser={authUser}
+                        onSignInGoogle={onSignInGoogle}
+                        onAddStoreReview={onAddStoreReview}
+                        onDeleteStoreReview={onDeleteStoreReview}
+                        compact
+                      />
+                    )}
                   </div>
                 </article>
               );

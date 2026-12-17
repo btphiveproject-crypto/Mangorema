@@ -18,6 +18,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   ActivitySiteCategory,
+  EcoOrganization,
   ExpeditionEvent,
   GabonActivitySite,
   MapFieldMarker,
@@ -28,6 +29,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { localizeEvent, localizeShuttle } from '../i18n/catalogTranslations';
 import { getShuttleStops } from '../utils/shuttleFilters';
 import { isAccommodationCategory, localizeActivitySite } from '../data/activitySites';
+import { buildNgoMapCampaignPins } from '../utils/volunteerGamification';
 import { MAP_MARKER_META } from './MapFieldComposerModal';
 import {
   Bus,
@@ -63,6 +65,7 @@ interface GoogleExplorerMapProps {
   mapFieldMarkers?: MapFieldMarker[];
   shuttles?: ShuttleService[];
   shuttleLiveLocations?: ShuttleLiveLocation[];
+  ecoOrganizations?: EcoOrganization[];
   onBookAccommodation?: (site: GabonActivitySite) => void;
   onSwitchToOfflineMap?: () => void;
 }
@@ -74,7 +77,7 @@ interface LatLngPoint {
 
 interface ActiveInfoState {
   id: string;
-  kind: 'event' | 'shuttle_stop' | 'shuttle_driver' | 'site' | 'field_marker' | 'searched_place';
+  kind: 'event' | 'shuttle_stop' | 'shuttle_driver' | 'site' | 'field_marker' | 'ngo_campaign' | 'searched_place';
   title: string;
   subtitle: string;
   meta?: string;
@@ -531,6 +534,7 @@ const GoogleExplorerMapInner: React.FC<GoogleExplorerMapProps> = ({
   mapFieldMarkers = [],
   shuttles = [],
   shuttleLiveLocations = [],
+  ecoOrganizations = [],
   onBookAccommodation,
   onSwitchToOfflineMap,
 }) => {
@@ -543,6 +547,7 @@ const GoogleExplorerMapInner: React.FC<GoogleExplorerMapProps> = ({
   const [showShuttlesLayer, setShowShuttlesLayer] = useState(true);
   const [showSitesLayer, setShowSitesLayer] = useState(true);
   const [showFieldMarkersLayer, setShowFieldMarkersLayer] = useState(true);
+  const [showNgoLayer, setShowNgoLayer] = useState(true);
 
   const [activeInfo, setActiveInfo] = useState<ActiveInfoState | null>(null);
   const [activeAnchor, setActiveAnchor] = useState<google.maps.marker.AdvancedMarkerElement | null>(null);
@@ -694,6 +699,11 @@ const GoogleExplorerMapInner: React.FC<GoogleExplorerMapProps> = ({
     }
     return pins;
   }, [shuttles, lang, showShuttlesLayer]);
+
+  const ngoPins = useMemo(
+    () => buildNgoMapCampaignPins(ecoOrganizations, selectedPark),
+    [ecoOrganizations, selectedPark]
+  );
 
   const originForRouting: LatLngPoint = useMemo(
     () =>
@@ -921,6 +931,21 @@ const GoogleExplorerMapInner: React.FC<GoogleExplorerMapProps> = ({
               <Mountain className="w-3 h-3" />
               <span>{tr('Terrain', 'Field', 'الميدان')} ({mapFieldMarkers.length})</span>
             </button>
+
+            {ngoPins.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowNgoLayer((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1 transition ${
+                  showNgoLayer
+                    ? 'bg-teal-500/15 border-teal-500/40 text-teal-800 dark:text-teal-300'
+                    : 'bg-stone-100 dark:bg-slate-800 border-stone-200 dark:border-white/10 text-slate-500'
+                }`}
+              >
+                <span>🤝</span>
+                <span>{tr('Actions ONG & Nettoyages', 'NGO & Cleanups', 'أنشطة المنظمات')} ({ngoPins.length})</span>
+              </button>
+            )}
           </div>
 
           {routeTarget && (
@@ -1172,6 +1197,38 @@ const GoogleExplorerMapInner: React.FC<GoogleExplorerMapProps> = ({
                       meta: marker.createdAtLabel,
                       description: marker.description,
                       position: { lat: marker.coords[0], lng: marker.coords[1] },
+                    });
+                  }}
+                />
+              );
+            })}
+
+          {/* NGO & Cleanup Meeting Point Pins */}
+          {showNgoLayer &&
+            ngoPins.map((pin) => {
+              const titleText = lang === 'en' ? pin.titleEn : lang === 'ar' ? pin.titleAr : pin.title;
+              const schedText = lang === 'en' ? pin.scheduleEn : pin.schedule;
+              return (
+                <AdvancedPinWithInfo
+                  key={`ngo-${pin.id}`}
+                  position={{ lat: pin.coords[0], lng: pin.coords[1] }}
+                  title={`${pin.orgAcronym} · ${titleText}`}
+                  background="#0d9488"
+                  borderColor="#134e4a"
+                  glyphColor="#ffffff"
+                  glyphText="🤝"
+                  scale={0.94}
+                  isSelected={activeInfo?.id === `ngo-${pin.id}`}
+                  onSelect={(anchor) => {
+                    setActiveAnchor(anchor);
+                    setActiveInfo({
+                      id: `ngo-${pin.id}`,
+                      kind: 'ngo_campaign',
+                      title: `🤝 ${titleText}`,
+                      subtitle: `${pin.orgAcronym} · ${pin.locationLabel}`,
+                      meta: `${schedText} · +75 pts Éco`,
+                      description: pin.activityRef.description,
+                      position: { lat: pin.coords[0], lng: pin.coords[1] },
                     });
                   }}
                 />

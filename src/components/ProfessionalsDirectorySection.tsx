@@ -52,7 +52,7 @@ interface ProfessionalsDirectorySectionProps {
   tr: <T>(fr: T, en: T, ar: T) => T;
   authUser?: { uid: string; email: string | null; displayName: string | null; photoURL: string | null } | null;
   onSignInGoogle?: () => void;
-  onBookExpert?: (expert: ExpertGuide) => void;
+  onBookExpert?: (expert: ExpertGuide, preselectedDate?: string) => void;
   onAddProReview?: (payload: {
     expertId: string;
     rating: number;
@@ -78,6 +78,7 @@ export const ProfessionalsDirectorySection: React.FC<ProfessionalsDirectorySecti
   const [specialtyFilter, setSpecialtyFilter] = useState<ProDirectorySpecialtyFilter>('all');
   const [availabilityFilter, setAvailabilityFilter] = useState<ProDirectoryAvailabilityFilter>('all');
   const [anpnFilter, setAnpnFilter] = useState<ProDirectoryAnpnFilter>('all');
+  const [dateFilter, setDateFilter] = useState<string>('');
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
   const [openReviewsExpertId, setOpenReviewsExpertId] = useState<string | null>(null);
 
@@ -91,16 +92,20 @@ export const ProfessionalsDirectorySection: React.FC<ProfessionalsDirectorySecti
     Record<string, { type: 'ok' | 'err'; text: string }>
   >({});
 
-  const filteredExperts = useMemo(
-    () =>
-      filterProfessionals(experts, {
-        searchQuery,
-        specialty: specialtyFilter,
-        availability: availabilityFilter,
-        anpn: anpnFilter,
-      }),
-    [experts, searchQuery, specialtyFilter, availabilityFilter, anpnFilter]
-  );
+  const filteredExperts = useMemo(() => {
+    const base = filterProfessionals(experts, {
+      searchQuery,
+      specialty: specialtyFilter,
+      availability: availabilityFilter,
+      anpn: anpnFilter,
+    });
+    if (!dateFilter) return base;
+    return base.filter((exp) =>
+      exp.availableDates && exp.availableDates.length > 0
+        ? exp.availableDates.includes(dateFilter)
+        : exp.availability !== 'COMPLET'
+    );
+  }, [experts, searchQuery, specialtyFilter, availabilityFilter, anpnFilter, dateFilter]);
 
   const summaryCounts = useMemo(() => {
     const certified = experts.filter((e) => e.anpnCertified).length;
@@ -309,18 +314,33 @@ export const ProfessionalsDirectorySection: React.FC<ProfessionalsDirectorySecti
       <div className="glass-card border border-white/60 dark:border-white/10 rounded-2xl p-3 space-y-2.5">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
           {/* Search Input */}
-          <div className="md:col-span-6 relative">
+          <div className="md:col-span-4 relative">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={tr(
-                'Rechercher un nom, botaniste, ornithologue, parc, N° ANPN...',
-                'Search name, botanist, ornithologist, park, ANPN ID...',
-                'ابحث عن اسم أو مختص أو محمية أو رقم ANPN...'
+                'Nom, botaniste, parc, ANPN...',
+                'Name, botanist, park, ANPN...',
+                'اسم، مختص، محمية، ANPN...'
               )}
               className="w-full min-h-[42px] ps-9 pe-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-amber-500"
+            />
+          </div>
+
+          {/* Specific Date Calendar Filter */}
+          <div className="md:col-span-2">
+            <label className="sr-only" htmlFor="pro-date-filter">
+              {tr('Filtrer par date', 'Filter by date', 'التصفية حسب التاريخ')}
+            </label>
+            <input
+              id="pro-date-filter"
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              title={tr('Filtrer par date disponible', 'Filter by available date', 'التصفية حسب التاريخ المتاح')}
+              className="w-full min-h-[42px] px-2.5 py-2 rounded-xl bg-white dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
             />
           </div>
 
@@ -402,6 +422,7 @@ export const ProfessionalsDirectorySection: React.FC<ProfessionalsDirectorySecti
               setSpecialtyFilter('all');
               setAvailabilityFilter('all');
               setAnpnFilter('all');
+              setDateFilter('');
             }}
             className="min-h-[40px] px-4 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold"
           >
@@ -562,6 +583,29 @@ export const ProfessionalsDirectorySection: React.FC<ProfessionalsDirectorySecti
                       <span>{expert.availabilityNote}</span>
                     </div>
                   </div>
+
+                  {expert.availableDates && expert.availableDates.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        {tr('Créneaux :', 'Slots:', 'المواعيد:')}
+                      </span>
+                      {expert.availableDates.slice(0, 4).map((iso) => (
+                        <button
+                          key={iso}
+                          type="button"
+                          onClick={() => onBookExpert?.(expert, iso)}
+                          className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-500/35 text-emerald-800 dark:text-emerald-300 font-mono text-[10px] font-bold tabular-nums hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition"
+                        >
+                          {iso.slice(5)}
+                        </button>
+                      ))}
+                      {expert.availableDates.length > 4 && (
+                        <span className="text-[10px] font-mono text-slate-500 tabular-nums">
+                          +{expert.availableDates.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button

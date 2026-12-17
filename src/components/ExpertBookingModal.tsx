@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ExpertGuide, Booking } from '../types';
-import { X, Star, Check, AlertCircle, ShieldCheck, ShieldAlert, Footprints } from 'lucide-react';
+import { X, Star, Check, AlertCircle, ShieldCheck, ShieldAlert, Footprints, ShoppingBag, Calendar } from 'lucide-react';
 import { CategoryIcon } from './CategoryIcon';
 import { useLanguage } from '../contexts/LanguageContext';
+import { useCart } from '../contexts/CartContext';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 
 interface ExpertBookingModalProps {
@@ -15,6 +16,8 @@ interface ExpertBookingModalProps {
   isOpen: boolean;
   onClose: () => void;
   onBookingConfirmed: (booking: Booking) => void;
+  initialDate?: string | null;
+  onAddedToCart?: () => void;
 }
 
 export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
@@ -22,9 +25,12 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
   isOpen,
   onClose,
   onBookingConfirmed,
+  initialDate = null,
+  onAddedToCart,
 }) => {
   const { locale, tr } = useLanguage();
-  const [selectedDate, setSelectedDate] = useState('2026-11-21');
+  const { addExpertGuideToCart } = useCart();
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [durationDays, setDurationDays] = useState(1);
   const [selectedPark, setSelectedPark] = useState(expert?.parks[0] || 'Parc National de la Mondah');
   const [groupSize, setGroupSize] = useState(2);
@@ -39,8 +45,21 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
     if (expert?.parks?.length) {
       setSelectedPark(expert.parks[0]);
     }
+    if (initialDate) {
+      setSelectedDate(initialDate);
+    } else if (expert?.availableDates && expert.availableDates.length > 0) {
+      setSelectedDate(expert.availableDates[0]);
+    } else {
+      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      setSelectedDate(tomorrow);
+    }
     setBrokenPhoto(false);
-  }, [expert]);
+  }, [expert, initialDate]);
+
+  const declaredSlots = useMemo(
+    () => (expert?.availableDates || []).slice().sort().slice(0, 12),
+    [expert?.availableDates]
+  );
 
   if (!isOpen || !expert) return null;
 
@@ -227,6 +246,55 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
               <span className="text-[11px] leading-tight">{expert.availabilityNote}</span>
             </div>
 
+            {/* Availability Calendar Slots */}
+            {declaredSlots.length > 0 && (
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-500/35 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>
+                      {tr(
+                        'Créneaux libres déclarés par le guide',
+                        'Open slots declared by the guide',
+                        'المواعيد المتاحة التي حددها المرشد'
+                      )}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {declaredSlots.length} {tr('dates', 'dates', 'تواريخ')}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {declaredSlots.map((iso) => {
+                    const active = selectedDate === iso;
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        onClick={() => setSelectedDate(iso)}
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl font-mono text-[11px] font-bold border transition tabular-nums ${
+                          active
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border-stone-200 dark:border-white/10 text-slate-800 dark:text-slate-200 hover:border-emerald-500/50'
+                        }`}
+                      >
+                        {iso.slice(5)}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!declaredSlots.includes(selectedDate) && (
+                  <p className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold">
+                    {tr(
+                      'Date choisie hors créneaux déclarés : confirmation manuelle du guide sous 24h.',
+                      'Selected date is outside declared slots: 24h manual guide confirmation.',
+                      'التاريخ المختار خارج المواعيد المعلنة: تأكيد يدوي خلال 24 ساعة.'
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Inputs Grid */}
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -404,20 +472,37 @@ export const ExpertBookingModal: React.FC<ExpertBookingModalProps> = ({
             </div>
 
             {/* Actions */}
-            <div className="flex gap-2 pt-1">
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
               <button
                 type="button"
                 onClick={handleClose}
-                className="flex-1 py-3 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 font-bold rounded-xl text-xs transition"
+                className="min-h-[44px] px-4 py-2.5 bg-stone-200 dark:bg-slate-800 hover:bg-stone-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-300 font-bold rounded-xl text-xs transition"
               >
-                {tr('Annuler', 'Cancel', 'إلغاء')}
+                {tr('Annuler', 'Cancel', 'إغلاق')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  addExpertGuideToCart(expert, {
+                    date: selectedDate,
+                    days: durationDays,
+                    groupSize,
+                    parkName: selectedPark,
+                  });
+                  onAddedToCart?.();
+                  handleClose();
+                }}
+                className="flex-1 min-h-[44px] px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl text-xs flex items-center justify-center gap-1.5 shadow active:scale-95 transition"
+              >
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span>{tr('Ajouter au panier', 'Add to cart', 'أضف للسلة')}</span>
               </button>
               <button
                 type="submit"
-                className="flex-1 py-3 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-1.5 active:scale-95 transition"
+                className="flex-1 min-h-[44px] px-4 py-2.5 copper-gradient text-slate-950 font-black rounded-xl text-xs uppercase tracking-wider shadow-lg flex items-center justify-center gap-1.5 active:scale-95 transition"
               >
-                <Check className="w-4 h-4" />
-                <span>{tr('Confirmer la Réservation', 'Confirm Booking', 'تأكيد الحجز')}</span>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>{tr('Confirmer', 'Confirm', 'تأكيد')}</span>
               </button>
             </div>
           </form>

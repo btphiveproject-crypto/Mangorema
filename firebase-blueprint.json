@@ -787,6 +787,7 @@
         "dayRate": { "type": "number", "minimum": 0, "maximum": 5000000 },
         "availability": { "type": "string", "enum": ["DISPONIBLE", "SUR_DEMANDE_24H", "COMPLET"] },
         "availabilityNote": { "type": "string", "maxLength": 160 },
+        "availableDates": { "type": "array", "description": "Dates libres au format YYYY-MM-DD (max 31)." },
         "bio": { "type": "string", "minLength": 10, "maxLength": 600 },
         "photoUrl": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
@@ -1512,6 +1513,12 @@
         "participantName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "participantAvatar": { "type": "string", "maxLength": 500 },
         "roleLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "proofPhotoUrl": { "type": "string", "maxLength": 1000 },
+        "proofStoragePath": { "type": "string", "maxLength": 300 },
+        "ecoPointsAwarded": { "type": "integer", "minimum": 25, "maximum": 250 },
+        "badgeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "badgeName": { "type": "string", "maxLength": 80 },
+        "monthKey": { "type": "string", "maxLength": 16 },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
         "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -1520,6 +1527,25 @@
         "id", "orgId", "orgAcronym", "activityId", "activityTitle",
         "userId", "participantName", "roleLabel", "visibility", "createdAtLabel", "createdAt"
       ]
+    },
+    "StoreReview": {
+      "title": "StoreReview",
+      "description": "Avis et notes clients (1-5 étoiles) sur les boutiques et locations d'équipement partenaires.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "targetId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "targetKind": { "type": "string", "enum": ["STORE", "RENTAL"] },
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAtLabel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "targetId", "targetKind", "userId", "authorName", "rating", "comment", "visibility", "createdAtLabel", "createdAt"]
     }
   },
   "firestore": {
@@ -1607,6 +1633,10 @@
     "/store_profiles/{storeId}": {
       "schema": { "$ref": "#/entities/StoreProfile" },
       "description": "Annuaire public des magasins outdoor et agences de location partenaires au Gabon."
+    },
+    "/store_reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/StoreReview" },
+      "description": "Avis et notes clients (1-5 étoiles) sur les boutiques et locations d'équipement."
     },
     "/public_profiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicExplorerProfile" },

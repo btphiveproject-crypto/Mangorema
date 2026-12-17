@@ -21,8 +21,8 @@ import {
 import { INITIAL_EVENTS } from '../src/data/mockData';
 
 describe('Unified Activity Points System', () => {
-  it('defines localized FR/EN/AR rules for all 10 activity types', () => {
-    expect(ACTIVITY_POINT_RULES).toHaveLength(10);
+  it('defines localized FR/EN/AR rules for all 11 activity types', () => {
+    expect(ACTIVITY_POINT_RULES).toHaveLength(11);
     for (const rule of ACTIVITY_POINT_RULES) {
       expect(rule.minPoints).toBeGreaterThan(0);
       expect(rule.maxPoints).toBeGreaterThanOrEqual(rule.minPoints);

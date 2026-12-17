@@ -25,6 +25,8 @@ import {
   Users,
   Compass,
   Camera,
+  SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 import { WeatherWidget } from '../WeatherWidget';
 import { CategoryIcon } from '../CategoryIcon';
@@ -94,6 +96,8 @@ interface HomeViewProps {
   onJoinEcoOrgActivity?: (payload: {
     org: EcoOrganization;
     activity: { id: string; title: string };
+    proofPhotoUrl?: string;
+    proofStoragePath?: string;
   }) => Promise<void>;
   onLeaveEcoOrgActivity?: (participationId: string) => Promise<void>;
   onSubmitEcoOrganization?: (input: SubmittedEcoOrgInput) => Promise<void>;
@@ -143,8 +147,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { lang, locale, t, tr } = useLanguage();
   const [brokenEventImages, setBrokenEventImages] = useState<Record<string, boolean>>({});
+  const [isFeaturedFilterOpen, setIsFeaturedFilterOpen] = useState(false);
+  const [selectedParkFilter, setSelectedParkFilter] = useState<string>('all');
+  const [selectedDifficultyFilter, setSelectedDifficultyFilter] = useState<string>('all');
   const completedCount = new Set(ecoChallenges.map((c) => c.eventId)).size;
   const totalChallenges = ECO_CHALLENGES_CATALOG.length;
+
+  const parkFilterOptions = [
+    { id: 'all', label: tr('Tous les parcs', 'All parks', 'كل المنتزهات') },
+    { id: 'mondah', label: 'Mondah' },
+    { id: 'ivindo', label: 'Ivindo' },
+    { id: 'pongara', label: 'Pongara' },
+    { id: 'cristal', label: 'Cristal' },
+    { id: 'loango', label: 'Loango' },
+    { id: 'lope', label: 'Lopé' },
+  ];
+
+  const normalizeParkToken = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+  const filteredFeaturedEvents = events.filter((evt) => {
+    const parkMatch =
+      selectedParkFilter === 'all' ||
+      normalizeParkToken(evt.parkName).includes(selectedParkFilter);
+    const diffMatch =
+      selectedDifficultyFilter === 'all' || evt.difficulty === selectedDifficultyFilter;
+    return parkMatch && diffMatch;
+  });
+  const activeHomeFiltersCount =
+    (selectedParkFilter !== 'all' ? 1 : 0) + (selectedDifficultyFilter !== 'all' ? 1 : 0);
 
   return (
     <div className="space-y-7 sm:space-y-9 px-3.5 py-4 sm:p-6 pb-24 lg:pb-12">
@@ -485,22 +519,125 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Featured Expeditions Carousel on mobile / 3 columns on desktop */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h2 className="font-serif-display text-base sm:text-xl font-bold text-slate-900 dark:text-white">
             {t.home.featuredTitle}
           </h2>
-          <button
-            type="button"
-            onClick={() => onNavigateTab('sorties')}
-            className="min-h-[40px] px-2.5 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-bold flex items-center gap-1 whitespace-nowrap"
-          >
-            <span>{t.common.seeAll}</span>
-            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsFeaturedFilterOpen((prev) => !prev)}
+              aria-expanded={isFeaturedFilterOpen}
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${
+                isFeaturedFilterOpen || activeHomeFiltersCount > 0
+                  ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-800 dark:text-emerald-300'
+                  : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:border-amber-500/45'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>{tr('Filtres', 'Filters', 'فلاتر')}</span>
+              {activeHomeFiltersCount > 0 && (
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-600 text-white tabular-nums">
+                  {activeHomeFiltersCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  isFeaturedFilterOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('sorties')}
+              className="min-h-[40px] px-2.5 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-600 dark:hover:text-amber-300 font-bold flex items-center gap-1 whitespace-nowrap"
+            >
+              <span>{t.common.seeAll}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+            </button>
+          </div>
         </div>
 
+        {isFeaturedFilterOpen && (
+          <div className="glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl p-3 space-y-2.5 animate-in fade-in">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                {tr('Filtrer par parc & niveau', 'Filter by park & level', 'تصفية حسب المنتزه والمستوى')}
+              </span>
+              {activeHomeFiltersCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedParkFilter('all');
+                    setSelectedDifficultyFilter('all');
+                  }}
+                  className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                >
+                  {tr('Réinitialiser', 'Reset', 'إعادة تعيين')}
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {parkFilterOptions.map((opt) => {
+                const active = selectedParkFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSelectedParkFilter(opt.id)}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
+                      active
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
+                        : 'glass-surface border-stone-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {(
+                [
+                  { id: 'all', label: tr('Tous niveaux', 'All levels', 'كل المستويات') },
+                  { id: 'Facile', label: tr('Facile', 'Easy', 'سهل') },
+                  { id: 'Modéré', label: tr('Modéré', 'Moderate', 'متوسط') },
+                  { id: 'Sportif', label: tr('Sportif', 'Sporty', 'رياضي') },
+                ] as const
+              ).map((lvl) => {
+                const active = selectedDifficultyFilter === lvl.id;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => setSelectedDifficultyFilter(lvl.id)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-500 font-bold'
+                        : 'glass-surface border-stone-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {filteredFeaturedEvents.length === 0 ? (
+          <div className="glass-card border border-dashed border-stone-300 dark:border-white/15 rounded-2xl p-4 text-center text-xs text-slate-600 dark:text-slate-400">
+            {tr(
+              'Aucune sortie à la une pour cette combinaison de filtres.',
+              'No featured outing matches this filter combination.',
+              'لا توجد رحلات مطابقة لهذه الفلاتر.'
+            )}
+          </div>
+        ) : (
         <div className="flex md:grid md:grid-cols-3 gap-3.5 sm:gap-4 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
-          {events.slice(0, 3).map((rawEvt) => {
+          {filteredFeaturedEvents.slice(0, 3).map((rawEvt) => {
             const evt = localizeEvent(rawEvt, lang);
             const safeImg = sanitizeImageUrl(evt.image, { allowDataImage: true });
             const isBroken = brokenEventImages[evt.id];
@@ -583,6 +720,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Dual Band: Marketplace Équipement + Navettes Libreville */}

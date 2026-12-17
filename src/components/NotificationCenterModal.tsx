@@ -20,6 +20,10 @@ import {
   Sparkles,
   Smartphone,
   Eye,
+  MessageCircle,
+  ShieldCheck,
+  Award,
+  ArrowRight,
 } from 'lucide-react';
 import {
   getNotificationPermission,
@@ -32,17 +36,47 @@ import {
 } from '../utils/notificationService';
 import { useLanguage } from '../contexts/LanguageContext';
 
+export type NotificationQuickAction =
+  | 'OPEN_CHAT'
+  | 'OPEN_SAFETY'
+  | 'OPEN_SHUTTLES'
+  | 'OPEN_ECO_ORGS';
+
 interface NotificationCenterModalProps {
   isOpen: boolean;
   onClose: () => void;
   bookings: Booking[];
   onTriggerTestBanner: (title: string, body: string) => void;
+  unreadChatsCount?: number;
+  latestChatSender?: string | null;
+  activeSafetyCheckin?: {
+    title: string;
+    status: string;
+    expectedReturnAtMs?: number;
+  } | null;
+  upcomingShuttleReminder?: {
+    route: string;
+    departureTime: string;
+    station: string;
+  } | null;
+  latestVolunteerAction?: {
+    orgName: string;
+    activityTitle: string;
+    pointsAwarded: number;
+  } | null;
+  onQuickAction?: (action: NotificationQuickAction) => void;
 }
 
 export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = ({
   isOpen,
   onClose,
   onTriggerTestBanner,
+  unreadChatsCount = 0,
+  latestChatSender = null,
+  activeSafetyCheckin = null,
+  upcomingShuttleReminder = null,
+  latestVolunteerAction = null,
+  onQuickAction,
 }) => {
   const { tr } = useLanguage();
   const [permission, setPermission] = useState<NotificationPermissionStatus>('default');
@@ -154,11 +188,10 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             </div>
             <div>
               <div className="text-[10px] text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                <span>{tr('API Web Notification', 'Web Notification API', 'واجهة إشعارات الويب')}</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-ping" />
+                <span>{tr('Centre unifié d’alertes', 'Unified Alert Center', 'مركز التنبيهات الموحد')}</span>
               </div>
               <h3 className="font-serif-display font-bold text-base text-slate-900 dark:text-white">
-                {tr('Alertes Locales de Départ (H-1)', 'Local Departure Alerts (T-1h)', 'تنبيهات الانطلاق المحلية (قبل ساعة)')}
+                {tr('Notifications & Actions Rapides', 'Notifications & Quick Actions', 'الإشعارات والإجراءات السريعة')}
               </h3>
             </div>
           </div>
@@ -189,6 +222,160 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               )}
               <span className="font-medium text-[11px]">{feedbackMsg.text}</span>
+            </div>
+          )}
+
+          {/* Unified Contextual Alerts with 1-click actions */}
+          {(unreadChatsCount > 0 ||
+            activeSafetyCheckin ||
+            upcomingShuttleReminder ||
+            latestVolunteerAction) && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="font-serif-display font-bold text-sm text-slate-900 dark:text-white">
+                  {tr(
+                    'Alertes contextuelles · Actions en 1 clic',
+                    'Contextual alerts · 1-tap actions',
+                    'تنبيهات سياقية · إجراءات بنقرة واحدة'
+                  )}
+                </h4>
+              </div>
+
+              {unreadChatsCount > 0 && (
+                <div className="p-3 rounded-2xl border border-sky-500/35 bg-sky-50/75 dark:bg-sky-950/35 flex items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <MessageCircle className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {tr(
+                          `${unreadChatsCount} message(s) privé(s) en attente`,
+                          `${unreadChatsCount} unread private message(s)`,
+                          `${unreadChatsCount} رسالة خاصة جديدة`
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {latestChatSender
+                          ? `${tr('Dernier message de', 'Latest message from', 'آخر رسالة من')} ${latestChatSender}`
+                          : tr('Conversation directe active', 'Active direct thread', 'محادثة مباشرة نشطة')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickAction?.('OPEN_CHAT');
+                      onClose();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <span>{tr('Ouvrir le chat', 'Open chat', 'فتح الدردشة')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {activeSafetyCheckin && (
+                <div
+                  className={`p-3 rounded-2xl border flex items-center justify-between gap-2.5 ${
+                    activeSafetyCheckin.status === 'OVERDUE_ALERTED'
+                      ? 'border-red-500/45 bg-red-50/80 dark:bg-red-950/40'
+                      : 'border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-950/35'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        activeSafetyCheckin.status === 'OVERDUE_ALERTED'
+                          ? 'text-red-600 dark:text-red-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {activeSafetyCheckin.status === 'OVERDUE_ALERTED'
+                          ? tr('Check-in sécurité en retard', 'Safety check-in overdue', 'تأخر تسجيل العودة')
+                          : tr('Rappel check-in sécurité actif', 'Active safety check-in reminder', 'تذكير تسجيل السلامة النشط')}
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {activeSafetyCheckin.title}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickAction?.('OPEN_SAFETY');
+                      onClose();
+                    }}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-white text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition whitespace-nowrap ${
+                      activeSafetyCheckin.status === 'OVERDUE_ALERTED'
+                        ? 'bg-red-600'
+                        : 'bg-emerald-600'
+                    }`}
+                  >
+                    <span>{tr('Confirmer retour', 'Confirm return', 'تأكيد العودة')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {upcomingShuttleReminder && (
+                <div className="p-3 rounded-2xl border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/30 flex items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Bus className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {tr('Rappel navette H-30', 'T-30 shuttle reminder', 'تذكير الحافلة قبل 30 د')} ·{' '}
+                        <span className="font-mono tabular-nums">{upcomingShuttleReminder.departureTime}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {upcomingShuttleReminder.route} · {upcomingShuttleReminder.station}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickAction?.('OPEN_SHUTTLES');
+                      onClose();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl copper-gradient text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shrink-0 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <span>{tr('Voir navette', 'View shuttle', 'عرض الحافلة')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {latestVolunteerAction && (
+                <div className="p-3 rounded-2xl border border-emerald-500/35 bg-emerald-50/75 dark:bg-emerald-950/30 flex items-center justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {tr('Points Éco bénévolat validés', 'Volunteer Eco-Points awarded', 'تم اعتماد نقاط التطوع البيئي')}{' '}
+                        <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                          +{latestVolunteerAction.pointsAwarded}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                        {latestVolunteerAction.orgName} · {latestVolunteerAction.activityTitle}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQuickAction?.('OPEN_ECO_ORGS');
+                      onClose();
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition whitespace-nowrap"
+                  >
+                    <span>{tr('Voir classement', 'Leaderboard', 'الترتيب')}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

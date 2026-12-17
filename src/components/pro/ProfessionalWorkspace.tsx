@@ -202,6 +202,9 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
   const [availability, setAvailability] = useState<ProfessionalProfile['availability']>(
     proProfile?.availability || 'DISPONIBLE'
   );
+  const [availableDates, setAvailableDates] = useState<string[]>(
+    proProfile?.availableDates || []
+  );
   const [availabilityNote, setAvailabilityNote] = useState(
     proProfile?.availabilityNote ||
       tr(
@@ -318,12 +321,40 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
     setExpertiseText(proProfile.expertiseTags.join(', '));
     setDayRate(String(proProfile.dayRate));
     setAvailability(proProfile.availability);
+    setAvailableDates(proProfile.availableDates || []);
     setAvailabilityNote(proProfile.availabilityNote || '');
     setBio(proProfile.bio);
     setPhotoUrl(proProfile.photoUrl || '');
     setProfileStatus(proProfile.status);
     setAvatarBroken(false);
   }, [proProfile]);
+
+  const upcomingDateWindow = useMemo(() => {
+    const base = new Date();
+    return Array.from({ length: 14 }, (_, idx) => {
+      const d = new Date(base.getTime() + idx * 86400000);
+      const iso = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString(locale, { weekday: 'short', day: '2-digit', month: 'short' });
+      return { iso, label };
+    });
+  }, [locale]);
+
+  const toggleAvailableDate = async (iso: string, persistImmediately = false) => {
+    const next = availableDates.includes(iso)
+      ? availableDates.filter((d) => d !== iso)
+      : [...availableDates, iso].sort().slice(0, 31);
+    setAvailableDates(next);
+    if (persistImmediately && proProfile) {
+      try {
+        await onSaveProProfile({
+          ...proProfile,
+          availableDates: next,
+        });
+      } catch {
+        // Handled on next manual save
+      }
+    }
+  };
 
   useEffect(() => {
     if (!settlementSettings) return;
@@ -683,6 +714,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
       await onSaveProProfile({
         ...proProfile,
         availability: nextAvail,
+        availableDates,
       });
       const label =
         nextAvail === 'DISPONIBLE'
@@ -759,6 +791,7 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
           .slice(0, 10),
         dayRate: Math.max(0, Number(dayRate) || 25000),
         availability,
+        availableDates,
         availabilityNote: availabilityNote.trim() || undefined,
         bio: bio.trim(),
         photoUrl: photoUrl.trim() || undefined,
@@ -1051,6 +1084,38 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Interactive Date Availability Calendar (14 days) */}
+            <div className="pt-2 border-t border-stone-200/70 dark:border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <CalendarCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>{tr('Créneaux libres (14 prochains jours)', 'Open dates (next 14 days)', 'الأيام المتاحة (14 يوماً)')}</span>
+                </span>
+                <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {availableDates.length} {tr('sélectionnés', 'selected', 'محدد')}
+                </span>
+              </div>
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {upcomingDateWindow.map((slot) => {
+                  const selected = availableDates.includes(slot.iso);
+                  return (
+                    <button
+                      key={slot.iso}
+                      type="button"
+                      onClick={() => void toggleAvailableDate(slot.iso, true)}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-bold border whitespace-nowrap transition shrink-0 ${
+                        selected
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : 'glass-surface text-slate-700 dark:text-slate-300 border-stone-200 dark:border-white/10'
+                      }`}
+                    >
+                      {slot.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -2522,6 +2587,36 @@ export const ProfessionalWorkspace: React.FC<ProfessionalWorkspaceProps> = ({
                 onChange={(e) => setCertificationsText(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-slate-950 border border-stone-200 dark:border-white/10 text-xs text-slate-900 dark:text-white"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] font-bold uppercase text-slate-500 block">
+                  {tr('Calendrier des dates libres (cliquables)', 'Available dates calendar', 'تقويم المواعيد المتاحة')}
+                </label>
+                <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold tabular-nums">
+                  {availableDates.length}/31
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {upcomingDateWindow.map((slot) => {
+                  const selected = availableDates.includes(slot.iso);
+                  return (
+                    <button
+                      key={slot.iso}
+                      type="button"
+                      onClick={() => void toggleAvailableDate(slot.iso, false)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-bold border transition ${
+                        selected
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : 'bg-stone-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-stone-200 dark:border-white/10'
+                      }`}
+                    >
+                      {slot.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div>

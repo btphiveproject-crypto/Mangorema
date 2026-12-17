@@ -323,6 +323,7 @@ export interface ExpertGuide {
   dayRate: number;
   availability: 'DISPONIBLE' | 'SUR_DEMANDE_24H' | 'COMPLET';
   availabilityNote: string;
+  availableDates?: string[];
   bio: string;
   phone: string;
   whatsapp: string;
@@ -430,6 +431,12 @@ export interface OfflineParkMapData {
   waypoints: OfflineParkWaypoint[];
   downloadedAt: string;
   cachedTilesCount: number;
+  emergencyBrief?: {
+    emergencyPhone: string;
+    rangerPostName: string;
+    safetyRules: string[];
+    shuttleStopNames: string[];
+  };
 }
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'default' | 'unsupported';
@@ -482,12 +489,26 @@ export interface ProReview {
   isSynced?: boolean;
 }
 
+export interface StoreReview {
+  id: string;
+  targetId: string;
+  targetKind: 'STORE' | 'RENTAL';
+  userId: string;
+  authorName: string;
+  authorAvatar?: string;
+  rating: number;
+  comment: string;
+  createdAtLabel: string;
+  createdAtMs?: number;
+  isSynced?: boolean;
+}
+
 export interface VirtualEcoBadge {
   id: string;
   name: string;
   icon: string;
   desc: string;
-  kind: 'expedition' | 'milestone';
+  kind: 'expedition' | 'milestone' | 'volunteer';
   requirementText: string;
   ecoPointsReward?: number;
 }
@@ -859,6 +880,7 @@ export interface ProfessionalProfile {
   dayRate: number;
   availability: 'DISPONIBLE' | 'SUR_DEMANDE_24H' | 'COMPLET';
   availabilityNote?: string;
+  availableDates?: string[];
   bio: string;
   photoUrl?: string;
   status: 'ACTIVE' | 'PAUSED';
@@ -1225,6 +1247,7 @@ export interface EcoOrganizationActivity {
   participationNoteEn: string;
   participationNoteAr: string;
   actionType: 'MAP_PARK' | 'EXPEDITIONS' | 'ECO_CHALLENGES' | 'SAFETY_RANGERS';
+  coords?: [number, number];
 }
 
 export interface EcoOrganization {
@@ -1268,6 +1291,12 @@ export interface EcoOrgParticipation {
   participantName: string;
   participantAvatar?: string;
   roleLabel: string;
+  proofPhotoUrl?: string;
+  proofStoragePath?: string;
+  ecoPointsAwarded?: number;
+  badgeId?: string;
+  badgeName?: string;
+  monthKey?: string;
   createdAtLabel: string;
   createdAtMs?: number;
   isSynced?: boolean;

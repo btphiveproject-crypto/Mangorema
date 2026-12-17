@@ -385,6 +385,112 @@ const PARK_OFFLINE_DETAILS: Record<
   },
 };
 
+const PARK_EMERGENCY_BRIEFS: Record<
+  string,
+  NonNullable<OfflineParkMapData['emergencyBrief']>
+> = {
+  'pkg-mondah': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Poste Écogardes ANPN Mondah · VHF Canal 16',
+    safetyRules: [
+      'Enregistrement obligatoire au poste ANPN à l’entrée de l’Arboretum',
+      'Ne pas s’écarter du sentier balisé après 16h30',
+      'Emporter au moins 2 L d’eau et répulsif anti-insectes',
+    ],
+    shuttleStopNames: [
+      'Charbonnages Rond-Point',
+      'Carrefour Bambouchine',
+      'Entrée Arboretum Raponda Walker',
+    ],
+  },
+  'pkg-ivindo': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Station Ipassa / ANPN Makokou · Radio HF',
+    safetyRules: [
+      'Accompagnement écoguide ANPN obligatoire vers Kongou & Langoué',
+      'Maintenir 15 m minimum face aux éléphants de forêt et gorilles',
+      'Protéger téléphone et batterie dans un sac étanche (humidité >90%)',
+    ],
+    shuttleStopNames: [
+      'Gare Routière Makokou',
+      'Embarcadère Station Ipassa',
+      'Campement Chutes de Kongou',
+    ],
+  },
+  'pkg-pongara': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Poste Vigilance Tortues Luth ANPN · Pointe Denis',
+    safetyRules: [
+      'Aucune lumière blanche ni flash près des nids de tortues luth',
+      'Consulter les horaires de marées avant toute marche littorale',
+      'Protection solaire stricte et réserve d’eau douce obligatoire',
+    ],
+    shuttleStopNames: [
+      'Port-Môle Libreville',
+      'Michel Marine Libreville',
+      'Débarcadère Pointe Denis',
+    ],
+  },
+  'pkg-cristal': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Poste ANPN Kinguélé · Secteur Cascades',
+    safetyRules: [
+      'Chaussures crantées obligatoires sur les rochers humides des cascades',
+      'Traversée de cours d’eau interdite en cas de crue soudaine',
+      'Valider votre check-in de retour avant 17h00 au poste Kinguélé',
+    ],
+    shuttleStopNames: [
+      'Gare Routière Ntoum',
+      'Carrefour Kango',
+      'Barrage & Poste ANPN Kinguélé',
+    ],
+  },
+  'pkg-loango': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Poste Écogardes Loango Sud · Lagune Iguéla',
+    safetyRules: [
+      'Distance de sécurité 30 m avec éléphants et buffles sur les plages',
+      'Gilet de sauvetage obligatoire lors des traversées sur la lagune Iguéla',
+      'Anticiper le retour avant la tombée de la nuit en zone de savane',
+    ],
+    shuttleStopNames: [
+      'Port-Gentil Embarcadère',
+      'Hub Omboué',
+      'Embarcadère Lagune Iguéla',
+    ],
+  },
+  'pkg-lope': {
+    emergencyPhone: '1404',
+    rangerPostName: 'Centre Visiteurs La Lopé (UNESCO) · ANPN',
+    safetyRules: [
+      'Départ de l’ascension Mont Brazza avant 08h00 pour éviter la chaleur',
+      'Silence strict recommandé à l’approche des groupes de mandrills',
+      'Lampe frontale et sifflet de signalisation obligatoires en sac',
+    ],
+    shuttleStopNames: [
+      'Gare Setrag La Lopé',
+      'Carrefour Booué',
+      'Centre Visiteurs ANPN Lopé',
+    ],
+  },
+};
+
+export function buildEmergencyBriefForPark(
+  packageId: string
+): NonNullable<OfflineParkMapData['emergencyBrief']> {
+  return (
+    PARK_EMERGENCY_BRIEFS[packageId] || {
+      emergencyPhone: '1404',
+      rangerPostName: 'Poste ANPN Gabon · Canal 16',
+      safetyRules: [
+        'Rester sur les sentiers balisés et signaler son itinéraire avant départ',
+        'Respecter une distance minimale de 20 m face à la faune sauvage',
+      ],
+      shuttleStopNames: ['Libreville Hub Central', 'Entrée Parc National'],
+    }
+  );
+}
+
 const CACHE_NAME = 'mangorema-osm-offline-v1';
 const STORAGE_KEY = 'mangorema_downloaded_offline_maps';
 const STORAGE_MAPS_DATA_KEY = 'mangorema_offline_park_maps_v2';
@@ -409,6 +515,7 @@ function buildParkMapData(pkg: OfflineMapPackage, cachedTilesCount = pkg.estimat
     waypoints: details.waypoints,
     downloadedAt: new Date().toISOString(),
     cachedTilesCount,
+    emergencyBrief: buildEmergencyBriefForPark(pkg.id),
   };
 }
 
@@ -536,8 +643,23 @@ export async function hydrateOfflineMapsFromIndexedDB(): Promise<
           merged[id] = buildParkMapData(pkg);
           addedSeed = true;
         }
+      } else if (!merged[id].emergencyBrief) {
+        merged[id] = {
+          ...merged[id],
+          emergencyBrief: buildEmergencyBriefForPark(id),
+        };
+        addedSeed = true;
       }
     }
+    Object.keys(merged).forEach((id) => {
+      if (!merged[id].emergencyBrief) {
+        merged[id] = {
+          ...merged[id],
+          emergencyBrief: buildEmergencyBriefForPark(id),
+        };
+        addedSeed = true;
+      }
+    });
     if (addedSeed) {
       await saveParkMapsBatchToIndexedDB(merged);
     }

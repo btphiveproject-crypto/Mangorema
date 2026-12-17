@@ -6,8 +6,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   Building2,
   Calendar,
+  Camera,
   CheckCircle2,
   Compass,
   ExternalLink,
@@ -21,6 +23,7 @@ import {
   Sparkles,
   Trash2,
   Trees,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -44,6 +47,16 @@ import type {
 } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 import { sanitizeImageUrl, sanitizeSafeHttpUrl } from '../utils/urlSecurity';
+import { compressImageBlobToJpeg } from '../utils/imageCompression';
+import { uploadEcoChallengeProofPhoto } from '../firebase';
+import {
+  VOLUNTEER_BASE_POINTS,
+  VOLUNTEER_PROOF_BONUS,
+  computeMonthlyVolunteerLeaderboard,
+  computeVolunteerPoints,
+  getMonthKeyFromMs,
+  resolveVolunteerBadgeForPillar,
+} from '../utils/volunteerGamification';
 
 interface EcoOrganizationsSectionProps {
   parkFilter?: string;
@@ -59,13 +72,15 @@ interface EcoOrganizationsSectionProps {
   onSignInGoogle?: () => void;
   onJoinActivity?: (payload: {
     org: EcoOrganization;
-    activity: { id: string; title: string };
+    activity: { id: string; title: string; pillar?: EcoOrgPillar; locationLabel?: string };
+    proofPhotoUrl?: string;
+    proofStoragePath?: string;
   }) => Promise<void>;
   onLeaveActivity?: (participationId: string) => Promise<void>;
   onSubmitOrganization?: (input: SubmittedEcoOrgInput) => Promise<void>;
   onDeleteOrganization?: (orgId: string) => Promise<void>;
   onNavigateTab?: (tab: TabType) => void;
-  onFocusParkOnMap?: (parkId: string) => void;
+  onFocusParkOnMap?: (parkId: string, coords?: [number, number]) => void;
   onOpenNextEcoChallenge?: () => void;
 }
 
@@ -115,6 +130,16 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Volunteer Photo Proof Sheet state
+  const [volunteerModalTarget, setVolunteerModalTarget] = useState<{
+    org: EcoOrganization;
+    activity: { id: string; title: string; pillar?: EcoOrgPillar; locationLabel?: string };
+  } | null>(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
+  const [proofBlob, setProofBlob] = useState<Blob | null>(null);
+  const [proofUploadPct, setProofUploadPct] = useState<number>(0);
+  const [proofSubmitting, setProofSubmitting] = useState(false);
+
   // Add NGO / Association modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [acronym, setAcronym] = useState('');
@@ -158,11 +183,16 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
     [participations]
   );
 
+  const monthlyVolunteerBoard = useMemo(
+    () => computeMonthlyVolunteerLeaderboard(participations, getMonthKeyFromMs()),
+    [participations]
+  );
+
   const handleActivityAction = (activity: EcoOrganizationActivity) => {
     setSelectedOrgId(null);
     if (activity.actionType === 'MAP_PARK') {
       if (onFocusParkOnMap) {
-        onFocusParkOnMap(activity.parkId);
+        onFocusParkOnMap(activity.parkId, activity.coords);
         return;
       }
       onNavigateTab?.('explorer');
@@ -205,7 +235,7 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
 
   const handleToggleVolunteer = async (
     org: EcoOrganization,
-    activity: { id: string; title: string }
+    activity: { id: string; title: string; pillar?: EcoOrgPillar; locationLabel?: string }
   ) => {
     setActionError(null);
     if (!authUser) {
@@ -215,24 +245,92 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
     const existing = participations.find(
       (p) => p.activityId === activity.id && p.userId === authUser.uid
     );
-    setBusyActionId(activity.id);
-    try {
-      if (existing) {
+    if (existing) {
+      setBusyActionId(activity.id);
+      try {
         await onLeaveActivity?.(existing.id);
-      } else {
-        await onJoinActivity?.({ org, activity });
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : tr(
+                'Impossible de mettre à jour votre engagement bénévole.',
+                'Unable to update your volunteer status.',
+                'تعذر تحديث مشاركتك التطوعية.'
+              )
+        );
+      } finally {
+        setBusyActionId(null);
       }
+      return;
+    }
+
+    // Open proof & eco-points confirmation modal before committing join
+    setProofBlob(null);
+    setProofPreviewUrl(null);
+    setProofUploadPct(0);
+    setVolunteerModalTarget({ org, activity });
+  };
+
+  const handleSelectProofFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setActionError(null);
+    try {
+      const compressed = await compressImageBlobToJpeg(file, 1280, 0.82);
+      setProofBlob(compressed);
+      setProofPreviewUrl(URL.createObjectURL(compressed));
+    } catch {
+      setActionError(
+        tr(
+          'Impossible de lire cette photo.',
+          'Unable to process this image.',
+          'تعذر قراءة هذه الصورة.'
+        )
+      );
+    }
+  };
+
+  const handleConfirmVolunteerJoin = async () => {
+    if (!volunteerModalTarget || !authUser) return;
+    setActionError(null);
+    setProofSubmitting(true);
+    setBusyActionId(volunteerModalTarget.activity.id);
+    try {
+      let proofPhotoUrl: string | undefined;
+      let proofStoragePath: string | undefined;
+      if (proofBlob) {
+        const uploaded = await uploadEcoChallengeProofPhoto(
+          authUser.uid,
+          `ngo-${volunteerModalTarget.activity.id}`.slice(0, 48),
+          proofBlob,
+          (pct) => setProofUploadPct(pct)
+        );
+        proofPhotoUrl = uploaded.downloadUrl;
+        proofStoragePath = uploaded.storagePath;
+      }
+      await onJoinActivity?.({
+        org: volunteerModalTarget.org,
+        activity: volunteerModalTarget.activity,
+        proofPhotoUrl,
+        proofStoragePath,
+      });
+      setVolunteerModalTarget(null);
+      setProofBlob(null);
+      setProofPreviewUrl(null);
+      setProofUploadPct(0);
     } catch (err) {
       setActionError(
         err instanceof Error
           ? err.message
           : tr(
-              'Impossible de mettre à jour votre engagement bénévole.',
-              'Unable to update your volunteer status.',
-              'تعذر تحديث مشاركتك التطوعية.'
+              'Impossible d’enregistrer votre engagement bénévole.',
+              'Unable to save your volunteer participation.',
+              'تعذر حفظ مشاركتك التطوعية.'
             )
       );
     } finally {
+      setProofSubmitting(false);
       setBusyActionId(null);
     }
   };
@@ -459,6 +557,64 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
         )}
       </div>
 
+      {/* Monthly NGO Volunteers Leaderboard */}
+      {monthlyVolunteerBoard.length > 0 && (
+        <div className="rounded-2xl glass-surface border border-emerald-500/25 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                {tr(
+                  'Classement Mensuel · Bénévoles ONG & Nettoyages',
+                  'Monthly Leaderboard · NGO & Cleanup Volunteers',
+                  'التصنيف الشهري لمتطوعي الجمعيات والتنظيف'
+                )}
+              </h4>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+              +{VOLUNTEER_BASE_POINTS} {tr('pts', 'pts', 'نقطة')} · +{VOLUNTEER_BASE_POINTS + VOLUNTEER_PROOF_BONUS} {tr('pts avec photo', 'pts w/ photo', 'مع صورة')}
+            </span>
+          </div>
+
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {monthlyVolunteerBoard.slice(0, 5).map((row, idx) => {
+              const av = sanitizeImageUrl(row.participantAvatar);
+              return (
+                <div
+                  key={row.userId}
+                  className="min-w-[185px] shrink-0 rounded-xl bg-white/80 dark:bg-slate-900/75 border border-stone-200/80 dark:border-white/10 px-3 py-2 flex items-center gap-2.5"
+                >
+                  <span className="font-mono tabular-nums text-xs font-black text-amber-600 dark:text-amber-400 w-5 text-center shrink-0">
+                    #{idx + 1}
+                  </span>
+                  {av ? (
+                    <img
+                      src={av}
+                      alt={row.participantName}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-black shrink-0">
+                      {row.participantName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {row.participantName}
+                    </p>
+                    <p className="text-[10px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+                      {row.totalPoints} pts · {row.actionsCount} {tr('act.', 'act.', 'أنشطة')}
+                      {row.proofsCount > 0 ? ` · 📸 ${row.proofsCount}` : ''}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Organizations Grid */}
       {displayedOrgs.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-300 dark:border-white/15 p-6 text-center space-y-1.5">
@@ -491,6 +647,8 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
             const fallbackVolunteerActivity = {
               id: firstActivity?.id || `act-org-${rawOrg.id}`.slice(0, 48),
               title: firstActivity?.localizedTitle || `${org.acronym} · ${tr('Engagement terrain', 'Field volunteering', 'تطوع ميداني')}`,
+              pillar: firstActivity?.pillar || rawOrg.pillars[0],
+              locationLabel: firstActivity?.locationLabel || rawOrg.activeZoneLabels[0],
             };
 
             return (
@@ -863,6 +1021,8 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
                                     handleToggleVolunteer(selectedOrg, {
                                       id: rawAct.id,
                                       title: act.localizedTitle,
+                                      pillar: rawAct.pillar,
+                                      locationLabel: rawAct.locationLabel,
                                     })
                                   }
                                   className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
@@ -1210,6 +1370,162 @@ export const EcoOrganizationsSection: React.FC<EcoOrganizationsSectionProps> = (
           </div>
         </div>
       )}
+
+      {/* Volunteer Photo Proof & Eco-Points Modal */}
+      {volunteerModalTarget && (() => {
+        const badgeInfo = resolveVolunteerBadgeForPillar(
+          volunteerModalTarget.activity.pillar || volunteerModalTarget.org.pillars[0],
+          volunteerModalTarget.activity.locationLabel
+        );
+        const predictedPoints = computeVolunteerPoints(Boolean(proofBlob));
+        return (
+          <div
+            className="fixed inset-0 z-[135] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => !proofSubmitting && setVolunteerModalTarget(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="glass-modal border border-white/60 dark:border-white/15 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl text-start"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-slate-900/10 dark:border-white/10 pb-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                    {volunteerModalTarget.org.acronym} · {tr('Action Bénévole & Points Éco', 'Volunteer Action & Eco-Points', 'عمل تطوعي ونقاط بيئية')}
+                  </p>
+                  <h4 className="font-serif-display text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                    {volunteerModalTarget.activity.title}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  disabled={proofSubmitting}
+                  onClick={() => setVolunteerModalTarget(null)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl glass-surface flex items-center justify-center text-slate-600 dark:text-slate-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {actionError && (
+                <div className="rounded-xl bg-red-500/10 border border-red-500/30 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300">
+                  {actionError}
+                </div>
+              )}
+
+              <div className="rounded-2xl glass-surface border border-emerald-500/35 p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-2xl shrink-0">{badgeInfo.badgeIcon}</span>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      {tr('Badge débloqué automatiquement', 'Badge unlocked automatically', 'شارة تُفتح تلقائياً')}
+                    </p>
+                    <p className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1 truncate">
+                      <Award className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                      <span>{badgeInfo.badgeName}</span>
+                    </p>
+                  </div>
+                </div>
+                <div className="text-end shrink-0">
+                  <span className="font-mono tabular-nums text-base font-black text-emerald-700 dark:text-emerald-400">
+                    +{predictedPoints} pts
+                  </span>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {proofBlob
+                      ? tr('Preuve incluse', 'Proof attached', 'مع إثبات')
+                      : tr('Base (+35 avec photo)', 'Base (+35 w/ photo)', 'أساسي (+35 مع صورة)')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
+                  {tr(
+                    'Photo de preuve terrain (optionnelle · +35 pts bonus)',
+                    'Field proof photo (optional · +35 bonus pts)',
+                    'صورة إثبات ميداني (اختيارية · +35 نقطة إضافية)'
+                  )}
+                </label>
+                <label className="min-h-[44px] px-4 py-2.5 rounded-xl glass-surface border border-dashed border-emerald-500/45 hover:border-emerald-500 flex items-center justify-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 cursor-pointer transition">
+                  <Camera className="w-4 h-4" />
+                  <span>
+                    {proofBlob
+                      ? tr('Changer la photo de preuve', 'Change proof photo', 'تغيير صورة الإثبات')
+                      : tr('Ajouter une photo (nettoyage / plantation)', 'Attach cleanup / planting photo', 'إرفاق صورة التنظيف / الغرس')}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSelectProofFile}
+                    className="hidden"
+                  />
+                </label>
+
+                {proofPreviewUrl && (
+                  <div className="relative rounded-2xl overflow-hidden border border-white/40 dark:border-white/12">
+                    <img
+                      src={proofPreviewUrl}
+                      alt={tr('Aperçu preuve bénévole', 'Volunteer proof preview', 'معاينة الصورة')}
+                      className="w-full h-40 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProofBlob(null);
+                        setProofPreviewUrl(null);
+                      }}
+                      className="absolute top-2 end-2 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {proofSubmitting && proofBlob && proofUploadPct > 0 && (
+                  <div className="space-y-1">
+                    <div className="h-1.5 rounded-full bg-stone-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 transition-all"
+                        style={{ width: `${proofUploadPct}%` }}
+                      />
+                    </div>
+                    <p className="text-[10px] font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {proofUploadPct}%
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-900/10 dark:border-white/10">
+                <button
+                  type="button"
+                  disabled={proofSubmitting}
+                  onClick={() => setVolunteerModalTarget(null)}
+                  className="min-h-[42px] px-4 py-2 rounded-xl glass-surface text-xs font-bold text-slate-700 dark:text-slate-200"
+                >
+                  {tr('Annuler', 'Cancel', 'إلغاء')}
+                </button>
+                <button
+                  type="button"
+                  disabled={proofSubmitting}
+                  onClick={handleConfirmVolunteerJoin}
+                  className="min-h-[42px] px-4 py-2 rounded-xl copper-gradient text-slate-950 font-black text-xs flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <HandHeart className="w-4 h-4" />
+                  <span>
+                    {proofSubmitting
+                      ? tr('Validation...', 'Saving...', 'جاري التسجيل...')
+                      : tr(
+                          `Valider (+${predictedPoints} pts)`,
+                          `Confirm (+${predictedPoints} pts)`,
+                          `تأكيد (+${predictedPoints} نقطة)`
+                        )}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 };

@@ -51,6 +51,7 @@ import {
   Trash2,
   Globe,
   Layers,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { CategoryIcon } from '../CategoryIcon';
@@ -99,7 +100,7 @@ interface ExplorerViewProps {
   authUser?: { uid: string; email: string | null; displayName: string | null; photoURL: string | null } | null;
   onSelectEvent: (event: ExpeditionEvent) => void;
   onOpenGPSTracker: () => void;
-  onBookExpert?: (expert: ExpertGuide) => void;
+  onBookExpert?: (expert: ExpertGuide, preselectedDate?: string) => void;
   onAddProReview?: (payload: {
     expertId: string;
     rating: number;
@@ -148,6 +149,8 @@ interface ExplorerViewProps {
   onJoinEcoOrgActivity?: (payload: {
     org: EcoOrganization;
     activity: { id: string; title: string };
+    proofPhotoUrl?: string;
+    proofStoragePath?: string;
   }) => Promise<void>;
   onLeaveEcoOrgActivity?: (participationId: string) => Promise<void>;
   onSubmitEcoOrganization?: (input: SubmittedEcoOrgInput) => Promise<void>;
@@ -232,6 +235,8 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
   const [fieldDirectoryFilter, setFieldDirectoryFilter] = useState<
     'ALL' | 'TRAILS' | MapFieldMarkerKind
   >('ALL');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [showAccommodationFilters, setShowAccommodationFilters] = useState(false);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
 
   const sitesUnlocked = userProfile
@@ -548,60 +553,99 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
       {/* Main Responsive Map & Planning Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-8 space-y-3">
-          {/* Park Filter Tabs */}
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-            {parksFilter.map((f) => (
+          {/* Park Filter Tabs + Compact Advanced Sites Drawer Trigger */}
+          <div className="flex items-center gap-1.5">
+            <div className="flex-1 flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+              {parksFilter.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPark(f.id);
+                    onRefreshTrailContext?.(f.id);
+                  }}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                    selectedPark === f.id
+                      ? 'bg-amber-600 text-slate-950 font-bold shadow-sm'
+                      : 'glass-card border border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {sitesUnlocked && (
               <button
-                key={f.id}
                 type="button"
-                onClick={() => {
-                  setSelectedPark(f.id);
-                  onRefreshTrailContext?.(f.id);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
-                  selectedPark === f.id
-                    ? 'bg-amber-600 text-slate-950 font-bold shadow-sm'
-                    : 'glass-card border border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                onClick={() => setShowAdvancedFilters((prev) => !prev)}
+                aria-expanded={showAdvancedFilters}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition whitespace-nowrap ${
+                  showAdvancedFilters || selectedActivityCategory !== 'ALL'
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300 hover:border-emerald-500/45'
                 }`}
               >
-                {f.label}
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{tr('Filtres sites', 'Site filters', 'فلاتر المواقع')}</span>
+                {selectedActivityCategory !== 'ALL' && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/20 tabular-nums">
+                    1
+                  </span>
+                )}
               </button>
-            ))}
+            )}
           </div>
 
-          {/* Paid Account Activity Sites Filter Row */}
-          {sitesUnlocked && (
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-              <button
-                type="button"
-                onClick={() => setSelectedActivityCategory('ALL')}
-                className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
-                  selectedActivityCategory === 'ALL'
-                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                    : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
-                }`}
-              >
-                {tr('Tous les sites', 'All sites', 'كل المواقع')} ({GABON_ACTIVITY_SITES.length})
-              </button>
-              {ACTIVITY_SITE_CATEGORIES.map((cat) => {
-                const label = lang === 'en' ? cat.labelEn : lang === 'ar' ? cat.labelAr : cat.labelFr;
-                const active = selectedActivityCategory === cat.id;
-                return (
+          {/* Paid Account Activity Sites Filter Drawer */}
+          {sitesUnlocked && showAdvancedFilters && (
+            <div className="glass-card border border-stone-200/85 dark:border-white/12 rounded-2xl p-2.5 space-y-2 animate-in fade-in">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  {tr('Catégories de sites & points d’intérêt', 'Site categories & points of interest', 'فئات المواقع ونقاط الاهتمام')}
+                </span>
+                {selectedActivityCategory !== 'ALL' && (
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => setSelectedActivityCategory(cat.id)}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border flex items-center gap-1 transition ${
-                      active
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                        : 'glass-card border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
-                    }`}
+                    onClick={() => setSelectedActivityCategory('ALL')}
+                    className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                   >
-                    <span>{cat.emoji}</span>
-                    <span>{label}</span>
+                    {tr('Tout afficher', 'Show all', 'عرض الكل')}
                   </button>
-                );
-              })}
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedActivityCategory('ALL')}
+                  className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
+                    selectedActivityCategory === 'ALL'
+                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                      : 'glass-surface border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {tr('Tous les sites', 'All sites', 'كل المواقع')} ({GABON_ACTIVITY_SITES.length})
+                </button>
+                {ACTIVITY_SITE_CATEGORIES.map((cat) => {
+                  const label = lang === 'en' ? cat.labelEn : lang === 'ar' ? cat.labelAr : cat.labelFr;
+                  const active = selectedActivityCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedActivityCategory(cat.id)}
+                      className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border flex items-center gap-1 transition ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                          : 'glass-surface border-stone-200/85 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <span>{cat.emoji}</span>
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -671,6 +715,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 mapFieldMarkers={mapFieldMarkers}
                 shuttles={shuttles}
                 shuttleLiveLocations={shuttleLiveLocations}
+                ecoOrganizations={ecoOrganizations}
                 onBookAccommodation={(site) => setBookingAccommodationSite(site)}
                 onSwitchToOfflineMap={() => setMapEngine('field')}
               />
@@ -710,6 +755,7 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                 externalMapToolRequest={externalMapToolRequest}
                 shuttles={shuttles}
                 shuttleLiveLocations={shuttleLiveLocations}
+                ecoOrganizations={ecoOrganizations}
                 onBookAccommodation={(site) => setBookingAccommodationSite(site)}
               />
             )}
@@ -990,72 +1036,97 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
                   )}
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowAccommodationFilters((prev) => !prev)}
+                aria-expanded={showAccommodationFilters}
+                className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 transition whitespace-nowrap ${
+                  showAccommodationFilters ||
+                  selectedAccommodationType !== 'ALL' ||
+                  selectedTouristZoneFilter !== 'ALL'
+                    ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                    : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Filtres', 'Filters', 'فلاتر')}</span>
+                {(selectedAccommodationType !== 'ALL' || selectedTouristZoneFilter !== 'ALL') && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/20 tabular-nums">
+                    {(selectedAccommodationType !== 'ALL' ? 1 : 0) +
+                      (selectedTouristZoneFilter !== 'ALL' ? 1 : 0)}
+                  </span>
+                )}
+              </button>
             </div>
 
-            {/* Accommodation Category Filter */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'ALL', label: tr('Tous', 'All', 'الكل') },
-                  { id: 'HOTEL', label: `🏨 ${tr('Hôtels', 'Hotels', 'فنادق')}` },
-                  {
-                    id: 'MAISON_DHOTES',
-                    label: `🏡 ${tr('Maisons d’hôtes', 'Guest Houses', 'بيوت ضيافة')}`,
-                  },
-                  { id: 'CAMPING', label: `⛺ ${tr('Camping', 'Camping', 'تخييم')}` },
-                  { id: 'BIVOUAC', label: `🏕️ ${tr('Bivouac', 'Bivouac', 'مخيم بري')}` },
-                ] as const
-              ).map((tab) => {
-                const active = selectedAccommodationType === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedAccommodationType(tab.id);
-                      setSelectedActivityCategory(tab.id === 'ALL' ? 'ALL' : tab.id);
-                    }}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
-                      active
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                        : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
+            {showAccommodationFilters && (
+              <div className="rounded-2xl bg-stone-100/75 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 p-2.5 space-y-2 animate-in fade-in">
+                {/* Accommodation Category Filter */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'ALL', label: tr('Tous', 'All', 'الكل') },
+                      { id: 'HOTEL', label: `🏨 ${tr('Hôtels', 'Hotels', 'فنادق')}` },
+                      {
+                        id: 'MAISON_DHOTES',
+                        label: `🏡 ${tr('Maisons d’hôtes', 'Guest Houses', 'بيوت ضيافة')}`,
+                      },
+                      { id: 'CAMPING', label: `⛺ ${tr('Camping', 'Camping', 'تخييم')}` },
+                      { id: 'BIVOUAC', label: `🏕️ ${tr('Bivouac', 'Bivouac', 'مخيم بري')}` },
+                    ] as const
+                  ).map((tab) => {
+                    const active = selectedAccommodationType === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAccommodationType(tab.id);
+                          setSelectedActivityCategory(tab.id === 'ALL' ? 'ALL' : tab.id);
+                        }}
+                        className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap border transition ${
+                          active
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                            : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {/* Strict Tourist Zone Type Filter */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { id: 'ALL', label: tr('Toutes zones éligibles', 'All eligible zones', 'كل المناطق المؤهلة') },
-                  { id: 'RESERVE', label: tr('Réserves & Parcs', 'Reserves & Parks', 'المحميات والمنتزهات') },
-                  {
-                    id: 'ZONE_ACTIVITE_TOURISTIQUE',
-                    label: tr('Zones d’activité touristique', 'Tourist Activity Zones', 'مناطق النشاط السياحي'),
-                  },
-                ] as const
-              ).map((z) => {
-                const active = selectedTouristZoneFilter === z.id;
-                return (
-                  <button
-                    key={z.id}
-                    type="button"
-                    onClick={() => setSelectedTouristZoneFilter(z.id)}
-                    className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
-                      active
-                        ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-sm'
-                        : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
-                    }`}
-                  >
-                    {z.label}
-                  </button>
-                );
-              })}
-            </div>
+                {/* Strict Tourist Zone Type Filter */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'ALL', label: tr('Toutes zones éligibles', 'All eligible zones', 'كل المناطق المؤهلة') },
+                      { id: 'RESERVE', label: tr('Réserves & Parcs', 'Reserves & Parks', 'المحميات والمنتزهات') },
+                      {
+                        id: 'ZONE_ACTIVITE_TOURISTIQUE',
+                        label: tr('Zones d’activité touristique', 'Tourist Activity Zones', 'مناطق النشاط السياحي'),
+                      },
+                    ] as const
+                  ).map((z) => {
+                    const active = selectedTouristZoneFilter === z.id;
+                    return (
+                      <button
+                        key={z.id}
+                        type="button"
+                        onClick={() => setSelectedTouristZoneFilter(z.id)}
+                        className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
+                          active
+                            ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-sm'
+                            : 'glass-surface border-white/55 dark:border-white/12 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {z.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {touristZoneAccommodations.length === 0 ? (
               <div className="rounded-xl bg-stone-100/80 dark:bg-white/5 border border-dashed border-stone-300 dark:border-white/15 px-3.5 py-4 text-center text-xs text-slate-600 dark:text-slate-400">
@@ -1320,8 +1391,11 @@ export const ExplorerView: React.FC<ExplorerViewProps> = ({
         onSubmitOrganization={onSubmitEcoOrganization}
         onDeleteOrganization={onDeleteEcoOrganization}
         onNavigateTab={onNavigateTab}
-        onFocusParkOnMap={(parkId) => {
+        onFocusParkOnMap={(parkId, coords) => {
           setSelectedPark(parkId);
+          if (coords) {
+            setFocusedMapCoords({ coords, zoom: 13, key: Date.now() });
+          }
           mapSectionRef.current?.scrollIntoView({
             behavior: 'smooth',
             block: 'center',

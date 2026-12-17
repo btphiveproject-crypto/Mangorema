@@ -16,6 +16,7 @@ import {
   getLocalStorageMapKB,
   hydrateOfflineMapsFromIndexedDB,
   getOfflineStorageStats,
+  buildEmergencyBriefForPark,
 } from '../utils/offlineMapStorage';
 import {
   X,
@@ -30,6 +31,9 @@ import {
   Shield,
   Eye,
   Compass,
+  Phone,
+  Bus,
+  ChevronDown,
 } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -59,6 +63,7 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
   const [localKB, setLocalKB] = useState<number>(0);
   const [quotaMB, setQuotaMB] = useState<number | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [expandedBriefId, setExpandedBriefId] = useState<string | null>(null);
 
   const syncLocalState = () => {
     setDownloadedIds(getDownloadedMapIds());
@@ -354,6 +359,69 @@ export const OfflineMapsModal: React.FC<OfflineMapsModalProps> = ({
                     </div>
                   </div>
                 )}
+
+                {(() => {
+                  const brief = mapData?.emergencyBrief || buildEmergencyBriefForPark(pkg.id);
+                  const isBriefOpen = expandedBriefId === pkg.id;
+                  return (
+                    <div className="pt-1 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedBriefId(isBriefOpen ? null : pkg.id)}
+                        className="w-full min-h-[36px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-950/70 border border-stone-200 dark:border-white/10 text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between gap-2 hover:border-amber-500/40 transition"
+                      >
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span className="truncate">
+                            {tr(
+                              'Kit sécurité ANPN & arrêts navettes hors-ligne',
+                              'Offline ANPN Safety Kit & Shuttle Stops',
+                              'مجموعة السلامة ومحطات الحافلات دون اتصال'
+                            )}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                            isBriefOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {isBriefOpen && (
+                        <div className="rounded-xl bg-white dark:bg-slate-950/90 border border-stone-200 dark:border-white/10 p-3 space-y-2 text-[11px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-200/80 dark:border-white/10">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              {brief.rangerPostName}
+                            </span>
+                            <a
+                              href={`tel:${brief.emergencyPhone}`}
+                              className="inline-flex items-center gap-1 font-mono font-bold text-red-700 dark:text-red-400 hover:underline tabular-nums"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>{tr('Urgence', 'Emergency', 'طوارئ')} {brief.emergencyPhone}</span>
+                            </a>
+                          </div>
+
+                          <ul className="space-y-1 text-slate-700 dark:text-slate-300 list-disc ps-4">
+                            {brief.safetyRules.map((rule, idx) => (
+                              <li key={idx}>{rule}</li>
+                            ))}
+                          </ul>
+
+                          <div className="pt-1.5 border-t border-stone-200/80 dark:border-white/10 flex items-start gap-1.5 text-slate-700 dark:text-slate-300">
+                            <Bus className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            <span>
+                              <strong className="text-slate-900 dark:text-white">
+                                {tr('Arrêts navettes :', 'Shuttle stops:', 'محطات الحافلات:')}
+                              </strong>{' '}
+                              {brief.shuttleStopNames.join(' · ')}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Action buttons */}
                 <div className="pt-1 flex flex-wrap items-center justify-end gap-2">

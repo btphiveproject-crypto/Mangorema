@@ -66,6 +66,7 @@ import {
   EcoOrgParticipation,
   EcoOrganization,
   SubmittedEcoOrgInput,
+  StoreReview,
 } from './types';
 import { GABON_ECO_ORGANIZATIONS } from './data/ecoOrganizations';
 import type { ProfileSubTab } from './components/views/ProfileView';
@@ -109,6 +110,11 @@ import {
   normalizeReferralCodeInput,
 } from './data/activityPoints';
 import {
+  computeVolunteerPoints,
+  getMonthKeyFromMs,
+  resolveVolunteerBadgeForPillar,
+} from './utils/volunteerGamification';
+import {
   computeTotemProgression,
   loadLastSeenTotemStage,
   saveLastSeenTotemStage,
@@ -129,7 +135,10 @@ import { FavoritePhotosModal } from './components/FavoritePhotosModal';
 import { TopThreePhotosModal } from './components/TopThreePhotosModal';
 import { ExpertBookingModal } from './components/ExpertBookingModal';
 import { RentalModal } from './components/RentalModal';
-import { NotificationCenterModal } from './components/NotificationCenterModal';
+import {
+  NotificationCenterModal,
+  type NotificationQuickAction,
+} from './components/NotificationCenterModal';
 import { EcoChallengeValidationModal } from './components/EcoChallengesSection';
 import { ExpeditionShareModal } from './components/ExpeditionShareModal';
 import { GoogleAuthHelpModal } from './components/GoogleAuthHelpModal';
@@ -280,6 +289,9 @@ import {
   saveProReviewToFirestore,
   deleteProReviewFromFirestore,
   subscribeProReviews,
+  saveStoreReviewToFirestore,
+  deleteStoreReviewFromFirestore,
+  subscribeStoreReviews,
   saveEcoOrganizationToFirestore,
   deleteEcoOrganizationFromFirestore,
   subscribeEcoOrganizations,
@@ -575,7 +587,9 @@ export default function App() {
   // Experts, Rentals & Marketplace State
   const [experts] = useState<ExpertGuide[]>(INITIAL_EXPERTS);
   const [rentals] = useState<RentalItem[]>(INITIAL_RENTALS);
+  const [storeReviews, setStoreReviews] = useState<StoreReview[]>([]);
   const [selectedExpertForBooking, setSelectedExpertForBooking] = useState<ExpertGuide | null>(null);
+  const [selectedExpertBookingDate, setSelectedExpertBookingDate] = useState<string | null>(null);
   const [isRentalModalOpen, setIsRentalModalOpen] = useState(false);
   const [isOfflineMapsModalOpen, setIsOfflineMapsModalOpen] = useState(false);
   const [myIdentityVerification, setMyIdentityVerification] = useState<IdentityVerification | null>(null);
@@ -1603,6 +1617,62 @@ export default function App() {
     );
   };
 
+  const handleAddStoreReview = async (payload: {
+    targetId: string;
+    targetKind: 'STORE' | 'RENTAL';
+    targetName: string;
+    rating: number;
+    comment: string;
+  }) => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
+      throw new Error(
+        tr(
+          'Veuillez vous connecter avec Google pour noter une boutique ou location.',
+          'Please sign in with Google to review a store or rental.',
+          'يرجى تسجيل الدخول عبر Google لإضافة تقييم.'
+        )
+      );
+    }
+    const reviewId = `storerev-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const createdAtLabel = new Date().toLocaleDateString(locale, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    await saveStoreReviewToFirestore(firebaseUser.uid, {
+      id: reviewId,
+      targetId: payload.targetId,
+      targetKind: payload.targetKind,
+      authorName: user.name || firebaseUser.displayName || 'Explorateur MANGOREMA',
+      authorAvatar: user.avatar || firebaseUser.photoURL || undefined,
+      rating: payload.rating,
+      comment: payload.comment,
+      createdAtLabel,
+    });
+
+    showToast(
+      tr('Avis Client Publié', 'Customer Review Published', 'تم نشر التقييم'),
+      tr(
+        `Votre note sur ${payload.targetName} a été enregistrée.`,
+        `Your rating for ${payload.targetName} has been saved.`,
+        `تم حفظ تقييمك على ${payload.targetName}.`
+      )
+    );
+  };
+
+  const handleDeleteStoreReview = async (reviewId: string) => {
+    await deleteStoreReviewFromFirestore(reviewId);
+    showToast(
+      tr('Avis Supprimé', 'Review Deleted', 'تم حذف التقييم'),
+      tr(
+        'Votre commentaire client a été retiré.',
+        'Your customer review has been removed.',
+        'تمت إزالة تقييمك.'
+      )
+    );
+  };
+
   const handleSubmitEcoOrganization = async (input: SubmittedEcoOrgInput) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
       throw new Error(
@@ -1651,6 +1721,8 @@ export default function App() {
   const handleJoinEcoOrgActivity = async (payload: {
     org: EcoOrganization;
     activity: { id: string; title: string };
+    proofPhotoUrl?: string;
+    proofStoragePath?: string;
   }) => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) {
       throw new Error(
@@ -1667,6 +1739,14 @@ export default function App() {
       year: 'numeric',
     });
 
+    const resolvedBadge = resolveVolunteerBadgeForPillar(
+      payload.org.pillars?.[0],
+      payload.activity.title
+    );
+    const pointsAwarded = computeVolunteerPoints(Boolean(payload.proofPhotoUrl));
+    const monthKey = getMonthKeyFromMs();
+    const badgeLabel = resolvedBadge.badgeName;
+
     await joinEcoOrgActivityInFirestore(firebaseUser.uid, {
       orgId: payload.org.id,
       orgAcronym: payload.org.acronym,
@@ -1676,15 +1756,63 @@ export default function App() {
       participantAvatar: user.avatar || firebaseUser.photoURL || undefined,
       roleLabel: tr('Bénévole terrain', 'Field volunteer', 'متطوع ميداني'),
       createdAtLabel,
+      proofPhotoUrl: payload.proofPhotoUrl,
+      proofStoragePath: payload.proofStoragePath,
+      ecoPointsAwarded: pointsAwarded,
+      badgeId: resolvedBadge.badgeId,
+      badgeName: badgeLabel,
+      monthKey,
     });
 
+    const isSameMonth = userRef.current.monthlyKey === monthKey;
+    const prevMonthlyPts = isSameMonth
+      ? Math.max(0, Math.round(userRef.current.monthlyEcoPoints ?? 0))
+      : 0;
+    const prevMonthlyCount = isSameMonth
+      ? Math.max(0, Math.floor(userRef.current.monthlyContributionsCount ?? 0))
+      : 0;
+    const nextEcoPoints = computeUpdatedEcoPoints(
+      userRef.current.ecoPoints ?? 0,
+      pointsAwarded
+    );
+    const existingBadges = Array.isArray(userRef.current.unlockedBadgeIds)
+      ? userRef.current.unlockedBadgeIds
+      : [];
+    const nextBadges = existingBadges.includes(resolvedBadge.badgeId)
+      ? existingBadges
+      : [...existingBadges, resolvedBadge.badgeId];
+
+    const updatedProfile: UserProfile = {
+      ...userRef.current,
+      ecoPoints: nextEcoPoints,
+      unlockedBadgeIds: nextBadges,
+      monthlyKey: monthKey,
+      monthlyEcoPoints: prevMonthlyPts + pointsAwarded,
+      monthlyContributionsCount: prevMonthlyCount + 1,
+    };
+    userRef.current = updatedProfile;
+    setUser(updatedProfile);
+    void updateUserProfileFields(firebaseUser.uid, updatedProfile).catch((err) =>
+      console.error('Erreur synchronisation points bénévole Firestore:', err)
+    );
+
     showToast(
-      tr('Engagement Enregistré', 'Volunteer Joined', 'تم تسجيل المشاركة'),
       tr(
-        `Vous participez désormais avec ${payload.org.acronym}.`,
-        `You are now registered with ${payload.org.acronym}.`,
-        `تم تسجيل مشاركتك مع ${payload.org.acronym}.`
-      )
+        `+${pointsAwarded} pts Éco · ${badgeLabel}`,
+        `+${pointsAwarded} Eco Pts · ${badgeLabel}`,
+        `+${pointsAwarded} نقطة بيئية · ${badgeLabel}`
+      ),
+      payload.proofPhotoUrl
+        ? tr(
+            `Engagement avec ${payload.org.acronym} validé avec photo preuve.`,
+            `Volunteer action with ${payload.org.acronym} verified with proof photo.`,
+            `تم توثيق مشاركتك مع ${payload.org.acronym} بالصورة.`
+          )
+        : tr(
+            `Vous participez avec ${payload.org.acronym} et débloquez un badge bénévole.`,
+            `Joined ${payload.org.acronym} and unlocked a volunteer badge.`,
+            `انضممت إلى ${payload.org.acronym} وفتحت شارة التطوع.`
+          )
     );
   };
 
@@ -2065,6 +2193,16 @@ export default function App() {
     );
     return () => unsub();
   }, [firebaseUser, authReady, activeTab, selectedExpertForBooking]);
+
+  useEffect(() => {
+    if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
+    if (activeTab !== 'equipement' && !isRentalModalOpen) return;
+    const unsub = subscribeStoreReviews(
+      (cloudReviews) => setStoreReviews(cloudReviews),
+      (err) => console.error('Firestore store reviews sync error:', err)
+    );
+    return () => unsub();
+  }, [firebaseUser, authReady, activeTab, isRentalModalOpen]);
 
   useEffect(() => {
     if (!firebaseUser || !firebaseUser.emailVerified || !authReady) return;
@@ -6800,7 +6938,10 @@ export default function App() {
                   }
                   onSelectEvent={(evt) => openActivityBookingWithRefresh(evt)}
                   onOpenGPSTracker={() => openGPSTrackerWithLocationRefresh()}
-                  onBookExpert={(exp) => setSelectedExpertForBooking(exp)}
+                  onBookExpert={(exp, preDate) => {
+                    setSelectedExpertForBooking(exp);
+                    setSelectedExpertBookingDate(preDate || null);
+                  }}
                   onAddProReview={handleAddProReview}
                   onDeleteProReview={handleDeleteProReview}
                   onSignInGoogle={handleSignInGoogle}
@@ -6922,6 +7063,20 @@ export default function App() {
                   userEcoPoints={user.ecoPoints ?? 0}
                   onRedeemAdFreePass={handleRedeemAdFreePass}
                   onNavigateTab={(tab) => setActiveTab(tab)}
+                  storeReviews={storeReviews}
+                  authUser={
+                    firebaseUser
+                      ? {
+                          uid: firebaseUser.uid,
+                          email: firebaseUser.email,
+                          displayName: firebaseUser.displayName,
+                          photoURL: firebaseUser.photoURL,
+                        }
+                      : null
+                  }
+                  onSignInGoogle={handleSignInGoogle}
+                  onAddStoreReview={handleAddStoreReview}
+                  onDeleteStoreReview={handleDeleteStoreReview}
                 />
               )}
 
@@ -7298,6 +7453,24 @@ export default function App() {
           isOpen={isGPSTrackerOpen}
           onClose={() => setIsGPSTrackerOpen(false)}
           onFinishActivity={handleFinishGPSActivity}
+          referenceTrails={communityTrails}
+          onTriggerOffTrailAlert={({ deviationMeters, coords, trailName }) => {
+            const coordLabel = coords
+              ? `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`
+              : tr('Position GPS enregistrée', 'Recorded GPS fix', 'تم تسجيل موقع GPS');
+            const title = tr(
+              `⚠️ Alerte hors-sentier (+${deviationMeters} m)`,
+              `⚠️ Off-trail alert (+${deviationMeters} m)`,
+              `⚠️ تنبيه خروج عن المسار (+${deviationMeters} م)`
+            );
+            const body = tr(
+              `Écart détecté sur ${trailName || 'le tracé prévu'} (${coordLabel}). Alerte transmise à ${trustedContacts.length} proche(s) & Écogardes 1404.`,
+              `Deviation detected on ${trailName || 'planned route'} (${coordLabel}). Alert queued for ${trustedContacts.length} trusted contact(s) & Rangers 1404.`,
+              `تم رصد انحراف عن ${trailName || 'المسار المخطط'} (${coordLabel}). تم تنبيه ${trustedContacts.length} جهات والإنقاذ 1404.`
+            );
+            setActiveAlertBanner({ title, body });
+            showToast(title, body);
+          }}
         />
 
         <CapacitorGuideModal
@@ -7329,8 +7502,23 @@ export default function App() {
         <ExpertBookingModal
           expert={selectedExpertForBooking}
           isOpen={Boolean(selectedExpertForBooking)}
-          onClose={() => setSelectedExpertForBooking(null)}
+          initialDate={selectedExpertBookingDate}
+          onClose={() => {
+            setSelectedExpertForBooking(null);
+            setSelectedExpertBookingDate(null);
+          }}
           onBookingConfirmed={handleBookingConfirmed}
+          onAddedToCart={() => {
+            setIsCartOpen(true);
+            showToast(
+              tr('Guide ajouté au Panier', 'Guide Added to Cart', 'تمت إضافة المرشد إلى السلة'),
+              tr(
+                'Votre créneau d’accompagnement est synchronisé dans le Panier Unifié.',
+                'Your guiding slot is synced in the Unified Cart.',
+                'تمت مزامنة موعد الإرشاد في السلة الموحدة.'
+              )
+            );
+          }}
         />
 
         <RentalModal
@@ -7338,6 +7526,20 @@ export default function App() {
           isOpen={isRentalModalOpen}
           onClose={() => setIsRentalModalOpen(false)}
           onRentalConfirmed={handleBookingConfirmed}
+          storeReviews={storeReviews}
+          authUser={
+            firebaseUser
+              ? {
+                  uid: firebaseUser.uid,
+                  email: firebaseUser.email,
+                  displayName: firebaseUser.displayName,
+                  photoURL: firebaseUser.photoURL,
+                }
+              : null
+          }
+          onSignInGoogle={handleSignInGoogle}
+          onAddStoreReview={handleAddStoreReview}
+          onDeleteStoreReview={handleDeleteStoreReview}
         />
 
         <Suspense fallback={null}>
@@ -7373,6 +7575,70 @@ export default function App() {
           bookings={effectiveBookings}
           onTriggerTestBanner={(title, body) => {
             setActiveAlertBanner({ title, body });
+          }}
+          unreadChatsCount={
+            directChats.filter(
+              (c) =>
+                Boolean(c.lastMessageText?.trim()) &&
+                c.lastMessageSenderId !== firebaseUser?.uid
+            ).length
+          }
+          latestChatSender={(() => {
+            const incoming = directChats.find(
+              (c) =>
+                Boolean(c.lastMessageText?.trim()) &&
+                c.lastMessageSenderId !== firebaseUser?.uid
+            );
+            if (!incoming) return null;
+            return incoming.participantAId === firebaseUser?.uid
+              ? incoming.participantBName
+              : incoming.participantAName;
+          })()}
+          activeSafetyCheckin={
+            activeSafetyCheckin
+              ? {
+                  title: `${activeSafetyCheckin.trailName} (${activeSafetyCheckin.parkName})`,
+                  status: activeSafetyCheckin.status,
+                  expectedReturnAtMs: activeSafetyCheckin.deadlineAtMs,
+                }
+              : null
+          }
+          upcomingShuttleReminder={(() => {
+            const shuttleBooking = effectiveBookings.find((b) => Boolean(b.shuttleDetail));
+            const matchingShuttle = shuttles[0];
+            if (!shuttleBooking && !matchingShuttle) return null;
+            return {
+              route: matchingShuttle
+                ? `${matchingShuttle.departurePoint} → ${matchingShuttle.destination}`
+                : shuttleBooking?.eventTitle || 'Navette Gabon',
+              departureTime: matchingShuttle?.departureTime || '06h30',
+              station:
+                matchingShuttle?.departurePoint ||
+                shuttleBooking?.shuttleDetail ||
+                'Point de rassemblement Libreville',
+            };
+          })()}
+          latestVolunteerAction={(() => {
+            const mine = ecoOrgParticipations.find((p) =>
+              firebaseUser?.uid ? p.userId === firebaseUser.uid : true
+            );
+            if (!mine) return null;
+            return {
+              orgName: mine.orgAcronym,
+              activityTitle: mine.activityTitle,
+              pointsAwarded: mine.ecoPointsAwarded ?? 75,
+            };
+          })()}
+          onQuickAction={(action: NotificationQuickAction) => {
+            if (action === 'OPEN_CHAT') {
+              handleOpenPrivateChat();
+            } else if (action === 'OPEN_SAFETY') {
+              setActiveTab('safety');
+            } else if (action === 'OPEN_SHUTTLES') {
+              setIsShuttleModalOpen(true);
+            } else if (action === 'OPEN_ECO_ORGS') {
+              setActiveTab('explorer');
+            }
           }}
         />
 

@@ -33,6 +33,7 @@ import {
   PaymentStatus,
 } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
+import { OrderTrackingStepper } from './OrderTrackingStepper';
 
 export type TransactionCategory =
   | 'expedition'
@@ -775,6 +776,10 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
                     </button>
                   </div>
                 </div>
+
+                {tx.source === 'order' && tx.fulfillmentStatus && (
+                  <OrderTrackingStepper status={tx.fulfillmentStatus} />
+                )}
 
                 {/* Expanded Receipt Details */}
                 {isExpanded && (

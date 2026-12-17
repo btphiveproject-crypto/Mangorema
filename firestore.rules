@@ -333,6 +333,28 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidStoreReview(data, reviewId) {
+      return data.keys().hasAll([
+          'id', 'targetId', 'targetKind', 'userId', 'authorName', 'rating',
+          'comment', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetId', 'targetKind', 'userId', 'authorName', 'authorAvatar',
+          'rating', 'comment', 'visibility', 'createdAtLabel', 'createdAt'
+        ])
+        && data.id is string && data.id == reviewId && isValidId(data.id)
+        && data.targetId is string && data.targetId.size() <= 128 && isValidId(data.targetId)
+        && data.targetKind in ['STORE', 'RENTAL']
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && (!('authorAvatar' in data) || (data.authorAvatar is string && data.authorAvatar.size() <= 500 && isSafeStoredUrl(data.authorAvatar)))
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 400
+        && data.visibility is string && data.visibility == 'PUBLIC'
+        && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
     function isValidEcoPillar(value) {
       return value is string && value in ['WILDLIFE_PROTECTION', 'ECOLOGY', 'CLEANUP', 'SUSTAINABLE_TOURISM'];
     }
@@ -381,6 +403,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'orgId', 'orgAcronym', 'activityId', 'activityTitle',
           'userId', 'participantName', 'participantAvatar', 'roleLabel',
+          'proofPhotoUrl', 'proofStoragePath', 'ecoPointsAwarded',
+          'badgeId', 'badgeName', 'monthKey',
           'visibility', 'createdAtLabel', 'createdAt'
         ])
         && data.id is string && data.id == participationId && isValidId(data.id)
@@ -393,6 +417,12 @@ service cloud.firestore {
         && data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 80
         && (!('participantAvatar' in data) || (data.participantAvatar is string && data.participantAvatar.size() <= 500 && isSafeStoredUrl(data.participantAvatar)))
         && data.roleLabel is string && data.roleLabel.size() >= 2 && data.roleLabel.size() <= 60
+        && (!('proofPhotoUrl' in data) || (data.proofPhotoUrl is string && data.proofPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.proofPhotoUrl)))
+        && (!('proofStoragePath' in data) || (data.proofStoragePath is string && data.proofStoragePath.size() <= 300 && data.proofStoragePath.matches('^eco-challenge-proofs/' + request.auth.uid + '/[a-zA-Z0-9_.\\-]+$') && !data.proofStoragePath.matches('.*\\.\\..*')))
+        && (!('ecoPointsAwarded' in data) || (data.ecoPointsAwarded is int && data.ecoPointsAwarded >= 25 && data.ecoPointsAwarded <= 250))
+        && (!('badgeId' in data) || (data.badgeId is string && data.badgeId.size() <= 64 && isValidId(data.badgeId)))
+        && (!('badgeName' in data) || (data.badgeName is string && data.badgeName.size() <= 80))
+        && (!('monthKey' in data) || (data.monthKey is string && data.monthKey.size() <= 16))
         && data.visibility is string && data.visibility == 'PUBLIC'
         && data.createdAtLabel is string && data.createdAtLabel.size() >= 1 && data.createdAtLabel.size() <= 64
         && data.createdAt is timestamp;
@@ -715,7 +745,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerUserId', 'displayName', 'specialty', 'customSpecialty',
           'title', 'anpnCertified', 'anpnLicense', 'outingsCount', 'certifications', 'parks', 'languages', 'expertiseTags',
-          'dayRate', 'availability', 'availabilityNote', 'bio', 'photoUrl',
+          'dayRate', 'availability', 'availabilityNote', 'availableDates', 'bio', 'photoUrl',
           'status', 'visibility', 'createdAtLabel', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == profileId && isValidId(data.id)
@@ -741,6 +771,10 @@ service cloud.firestore {
         && data.dayRate is number && data.dayRate >= 0 && data.dayRate <= 5000000
         && data.availability in ['DISPONIBLE', 'SUR_DEMANDE_24H', 'COMPLET']
         && (!('availabilityNote' in data) || (data.availabilityNote is string && data.availabilityNote.size() <= 160))
+        && (!('availableDates' in data) || (
+          data.availableDates is list && data.availableDates.size() <= 31 &&
+          (data.availableDates.size() == 0 || (data.availableDates[0] is string && data.availableDates[0].size() <= 12))
+        ))
         && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 600
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500 && (data.photoUrl == '' || isSafeStoredUrl(data.photoUrl))))
         && data.status in ['ACTIVE', 'PAUSED']
@@ -1744,6 +1778,21 @@ service cloud.firestore {
       allow delete: if isValidId(reviewId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
     }
 
+    // Collection: Partner Store & Equipment Rental Reviews (zero PII, authenticated public read)
+    match /store_reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
+
+      allow create: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidStoreReview(incoming(), reviewId)
+        && incoming().createdAt == request.time
+        && userExists(request.auth.uid);
+
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
     // Collection: Community Activities Feed (zero PII, authenticated public read)
     match /community_activities/{activityId} {
       allow get: if isValidId(activityId) && isSignedIn() && (existing().visibility == 'PUBLIC' || existing().userId == request.auth.uid);
@@ -1924,7 +1973,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'specialty', 'customSpecialty', 'title', 'anpnCertified', 'anpnLicense',
           'outingsCount', 'certifications', 'parks', 'languages', 'expertiseTags',
-          'dayRate', 'availability', 'availabilityNote', 'bio', 'photoUrl',
+          'dayRate', 'availability', 'availabilityNote', 'availableDates', 'bio', 'photoUrl',
           'status', 'updatedAt'
         ]);
 
