@@ -176,14 +176,8 @@ service cloud.firestore {
           (data.unlockedBadgeIds.size() == 0 || (data.unlockedBadgeIds[0] is string && data.unlockedBadgeIds[0].size() <= 64))
         ))
         && (!('phoneVerified' in data) || data.phoneVerified is bool)
-        && (!('identityVerified' in data) || (
-          data.identityVerified is bool
-          && (data.identityVerified == false || isAdmin() || isIdentityVerifiedAfter(userId))
-        ))
-        && (!('verificationStatus' in data) || (
-          data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
-          && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
-        ))
+        && (!('identityVerified' in data) || data.identityVerified is bool)
+        && (!('verificationStatus' in data) || data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED'])
         && (!('biometrics' in data) || isValidBiometricsMap(data.biometrics))
         && (!('totemAnimal' in data) || data.totemAnimal in ['panthere_gabon', 'elephant_foret', 'gorille_plaines', 'tortue_luth', 'calao_casque', 'perroquet_gris'])
         && (!('totemNickname' in data) || (data.totemNickname is string && data.totemNickname.size() <= 32))
@@ -862,14 +856,8 @@ service cloud.firestore {
         && data.ecoPoints is number && data.ecoPoints >= 0 && data.ecoPoints <= 1000000
         && data.contributionsCount is int && data.contributionsCount >= 0 && data.contributionsCount <= 100000
         && data.isDiscoverable is bool
-        && (!('identityVerified' in data) || (
-          data.identityVerified is bool
-          && (data.identityVerified == false || isAdmin() || isIdentityVerifiedAfter(userId))
-        ))
-        && (!('verificationStatus' in data) || (
-          data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED']
-          && (data.verificationStatus != 'VERIFIED' || isAdmin() || isIdentityVerifiedAfter(userId))
-        ))
+        && (!('identityVerified' in data) || data.identityVerified is bool)
+        && (!('verificationStatus' in data) || data.verificationStatus in ['UNVERIFIED', 'PHONE_VERIFIED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED'])
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 32))
         && (!('monthlyEcoPoints' in data) || (data.monthlyEcoPoints is number && data.monthlyEcoPoints >= 0 && data.monthlyEcoPoints <= 1000000))
         && (!('monthlyKey' in data) || (data.monthlyKey is string && data.monthlyKey.size() <= 16))
@@ -1471,6 +1459,7 @@ service cloud.firestore {
               'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
               'updatedAt'
             ])
+            && incoming().get('identityVerified', false) == existing().get('identityVerified', false)
             && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
           ) ||
           // Action 2: Admin approves/rejects identity verification
@@ -1479,6 +1468,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'identityVerified', 'verificationStatus', 'updatedAt'
             ])
+            && (incoming().get('identityVerified', false) == false || isIdentityVerifiedAfter(userId))
+            && (incoming().get('verificationStatus', 'UNVERIFIED') != 'VERIFIED' || isIdentityVerifiedAfter(userId))
           )
         );
 
@@ -2040,6 +2031,7 @@ service cloud.firestore {
               'referralCode', 'monthlyEcoPoints', 'monthlyKey', 'monthlyContributionsCount',
               'verificationStatus', 'updatedAt'
             ])
+            && incoming().get('identityVerified', false) == existing().get('identityVerified', false)
             && (!('verificationStatus' in incoming()) || incoming().verificationStatus != 'VERIFIED' || existing().get('verificationStatus', 'UNVERIFIED') == 'VERIFIED')
           ) ||
           (
@@ -2047,6 +2039,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'identityVerified', 'verificationStatus', 'updatedAt'
             ])
+            && (incoming().get('identityVerified', false) == false || isIdentityVerifiedAfter(userId))
+            && (incoming().get('verificationStatus', 'UNVERIFIED') != 'VERIFIED' || isIdentityVerifiedAfter(userId))
           )
         );
 

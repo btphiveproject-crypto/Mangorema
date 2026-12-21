@@ -95,4 +95,23 @@ describe('Multi-Hub Gabon Shuttle Network (Cocobeach, Kango & Corridors)', () =>
     expect(localized.driverPhoto).toBe(INITIAL_SHUTTLES[0].driverPhoto);
     expect(localized.vehiclePlate).toBe('GA-482-LBV');
   });
+
+  it('includes GABTOUR INTERNATIONAL shuttles on the Libreville–Cocobeach axis', () => {
+    const gabtourShuttles = filterShuttles(INITIAL_SHUTTLES, {
+      searchQuery: 'gabtour',
+    });
+    expect(gabtourShuttles.map((s) => s.id)).toEqual(
+      expect.arrayContaining([
+        'gabtour-lbv-cocobeach',
+        'gabtour-lbv-ntoum',
+        'gabtour-ntoum-cocobeach',
+      ])
+    );
+
+    const lbvCocobeach = gabtourShuttles.find((s) => s.id === 'gabtour-lbv-cocobeach');
+    expect(lbvCocobeach?.destinationHub).toBe('Cocobeach');
+    expect(lbvCocobeach?.price).toBe(5000);
+    expect(lbvCocobeach?.partnerName).toBe('GABTOUR INTERNATIONAL');
+    expect(filterShuttles(INITIAL_SHUTTLES, { vehicleType: 'BUS', destinationHub: 'Cocobeach' }).some((s) => s.id === 'gabtour-lbv-cocobeach')).toBe(true);
+  });
 });

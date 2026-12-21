@@ -929,6 +929,66 @@ const SHUTTLE_TRANSLATIONS: Record<
       vehicleStatus: 'مؤكد',
     },
   },
+  'gabtour-lbv-cocobeach': {
+    en: {
+      type: 'Marcopolo Coach Shuttle',
+      departurePoint: 'Libreville · GABTOUR Departure Point (Ntoum Axis)',
+      destination: 'Cocobeach · Seafront & I ♥ COCOBEACH',
+      departureHub: 'Libreville · Coach Station',
+      destinationHub: 'Cocobeach',
+      pickupStops: ['Libreville (GABTOUR)', 'Ntoum (Junction)', 'Cocobeach (Seafront)'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة ماركوبولو',
+      departurePoint: 'ليبرفيل · نقطة انطلاق غابتور (محور نتوم)',
+      destination: 'كوكوبيتش · الواجهة البحرية ومعلم كوكوبيتش',
+      departureHub: 'ليبرفيل · المحطة',
+      destinationHub: 'كوكوبيتش',
+      pickupStops: ['ليبرفيل (غابتور)', 'نتوم (التقاطع)', 'كوكوبيتش (الواجهة البحرية)'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'gabtour-lbv-ntoum': {
+    en: {
+      type: 'Marcopolo Coach Shuttle',
+      departurePoint: 'Libreville · GABTOUR Departure Point',
+      destination: 'Ntoum · Central Junction',
+      departureHub: 'Libreville · Coach Station',
+      destinationHub: 'Ntoum',
+      pickupStops: ['Libreville (GABTOUR)', 'PK12', 'Ntoum (Junction)'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة ماركوبولو',
+      departurePoint: 'ليبرفيل · نقطة انطلاق غابتور',
+      destination: 'نتوم · التقاطع المركزي',
+      departureHub: 'ليبرفيل · المحطة',
+      destinationHub: 'نتوم',
+      pickupStops: ['ليبرفيل (غابتور)', 'PK12', 'نتوم (التقاطع)'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
+  'gabtour-ntoum-cocobeach': {
+    en: {
+      type: 'Marcopolo Coach Shuttle',
+      departurePoint: 'Ntoum · Junction (GABTOUR Stop)',
+      destination: 'Cocobeach · Seafront & I ♥ COCOBEACH',
+      departureHub: 'Ntoum · Junction',
+      destinationHub: 'Cocobeach',
+      pickupStops: ['Ntoum (Junction)', 'Kouamé', 'Cocobeach (Seafront)'],
+      vehicleStatus: 'Confirmed',
+    },
+    ar: {
+      type: 'حافلة ماركوبولو',
+      departurePoint: 'نتوم · التقاطع (محطة غابتور)',
+      destination: 'كوكوبيتش · الواجهة البحرية ومعلم كوكوبيتش',
+      departureHub: 'نتوم · التقاطع',
+      destinationHub: 'كوكوبيتش',
+      pickupStops: ['نتوم (التقاطع)', 'كوامي', 'كوكوبيتش (الواجهة البحرية)'],
+      vehicleStatus: 'مؤكد',
+    },
+  },
 };
 
 export function localizeShuttle(shuttle: ShuttleService, lang: AppLanguage): ShuttleService {

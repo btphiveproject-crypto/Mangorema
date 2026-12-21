@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, Award, Store, Mountain, Check, Sparkles, UserCheck } from 'lucide-react';
+import { Compass, Award, Store, Mountain, Check, Sparkles, UserCheck, Megaphone } from 'lucide-react';
 import { AppWorkspaceMode } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 import { localizeGabonLandscape } from '../i18n/catalogTranslations';
@@ -18,6 +18,7 @@ interface WorkspaceModeBarProps {
   activeLandscape?: GabonLandscape;
   onChangeLandscape?: (pref: LandscapePreference) => void;
   onOpenIdentificationGate?: () => void;
+  onOpenAdSimulator?: () => void;
 }
 
 export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
@@ -29,6 +30,7 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
   activeLandscape,
   onChangeLandscape,
   onOpenIdentificationGate,
+  onOpenAdSimulator,
 }) => {
   const { lang, t, tr } = useLanguage();
   const localizedActiveLandscape = activeLandscape
@@ -209,26 +211,40 @@ export const WorkspaceModeBar: React.FC<WorkspaceModeBarProps> = ({
           })}
         </div>
 
-        {onOpenIdentificationGate && (
-          <button
-            type="button"
-            onClick={onOpenIdentificationGate}
-            title={tr(
-              "Page d'identification et changement de profil",
-              'Identification page and profile switcher',
-              'صفحة التعريف وتبديل نوع الحساب'
-            )}
-            aria-label={tr(
-              "Page d'identification et changement de profil",
-              'Identification page and profile switcher',
-              'صفحة التعريف وتبديل نوع الحساب'
-            )}
-            className="inline-flex h-8 px-2 sm:px-2.5 rounded-lg bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
-          >
-            <UserCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="hidden md:inline">{tr('Compte', 'Account', 'الحساب')}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenAdSimulator && (
+            <button
+              type="button"
+              onClick={onOpenAdSimulator}
+              title={tr('Simulateur de publicités', 'Ad simulator', 'محاكي الإعلانات')}
+              aria-label={tr('Simulateur de publicités', 'Ad simulator', 'محاكي الإعلانات')}
+              className="inline-flex h-8 px-2 sm:px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-bold text-amber-800 dark:text-amber-300 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <Megaphone className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">{tr('Pubs', 'Ads', 'إعلانات')}</span>
+            </button>
+          )}
+          {onOpenIdentificationGate && (
+            <button
+              type="button"
+              onClick={onOpenIdentificationGate}
+              title={tr(
+                "Page d'identification et changement de profil",
+                'Identification page and profile switcher',
+                'صفحة التعريف وتبديل نوع الحساب'
+              )}
+              aria-label={tr(
+                "Page d'identification et changement de profil",
+                'Identification page and profile switcher',
+                'صفحة التعريف وتبديل نوع الحساب'
+              )}
+              className="inline-flex h-8 px-2 sm:px-2.5 rounded-lg bg-stone-100/90 dark:bg-white/8 hover:bg-stone-200/80 dark:hover:bg-white/14 border border-stone-200/80 dark:border-white/12 text-[11px] font-semibold text-slate-700 dark:text-slate-200 items-center justify-center gap-1.5 transition whitespace-nowrap shrink-0"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="hidden md:inline">{tr('Compte', 'Account', 'الحساب')}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

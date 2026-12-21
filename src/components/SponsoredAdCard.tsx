@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Gift,
   MapPin,
+  Megaphone,
   X,
 } from 'lucide-react';
 import { TabType } from '../types';
@@ -23,6 +24,15 @@ import {
   SponsoredAdItem,
 } from '../data/sponsoredAds';
 import { AD_FREE_PASS_POINTS_COST } from '../data/activityPoints';
+import {
+  AD_SIM_ROTATION_MS,
+  AD_SIM_UPDATED_EVENT,
+  loadAdSimSettings,
+  openAdSimulatorModal,
+  recordAdSimEvent,
+  shouldRenderSimulatedAds,
+  type AdSimulationSettings,
+} from '../utils/adSimulation';
 import { useLanguage } from '../contexts/LanguageContext';
 import { sanitizeImageUrl } from '../utils/urlSecurity';
 
@@ -56,6 +66,13 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isRedeemingPass, setIsRedeemingPass] = useState(false);
+  const [simSettings, setSimSettings] = useState<AdSimulationSettings>(() => loadAdSimSettings());
+
+  useEffect(() => {
+    const syncSettings = () => setSimSettings(loadAdSimSettings());
+    window.addEventListener(AD_SIM_UPDATED_EVENT, syncSettings);
+    return () => window.removeEventListener(AD_SIM_UPDATED_EVENT, syncSettings);
+  }, []);
 
   const canRedeemPass = userEcoPoints >= AD_FREE_PASS_POINTS_COST;
   const handleRedeemPass = async () => {
@@ -73,20 +90,42 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
     [placement, dismissedAdIds]
   );
 
+  const shouldRender =
+    shouldRenderSimulatedAds(isFreeTier, simSettings) &&
+    !isDismissed &&
+    placementAds.length > 0;
+
   useEffect(() => {
     if (activeIndex >= placementAds.length) {
       setActiveIndex(0);
     }
   }, [activeIndex, placementAds.length]);
 
-  if (!isFreeTier || isDismissed || placementAds.length === 0) return null;
+  useEffect(() => {
+    if (!shouldRender || !simSettings.autoRotate || placementAds.length <= 1 || selectedAd) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % placementAds.length);
+    }, AD_SIM_ROTATION_MS);
+    return () => window.clearInterval(timer);
+  }, [shouldRender, simSettings.autoRotate, placementAds.length, selectedAd]);
 
-  const ad = placementAds[activeIndex] || placementAds[0];
+  const currentAdForImpression = placementAds[activeIndex] || placementAds[0];
+  useEffect(() => {
+    if (!shouldRender || !currentAdForImpression) return;
+    recordAdSimEvent(currentAdForImpression.id, 'impression');
+  }, [shouldRender, currentAdForImpression?.id]);
+
+  if (!shouldRender || !currentAdForImpression) return null;
+
+  const ad = currentAdForImpression;
   const copy = ad.copy[lang] || ad.copy.fr;
   const safeImage = sanitizeImageUrl(ad.image, { allowDataImage: true });
   const hasMultipleAds = placementAds.length > 1;
 
   const handleCopyCode = async (code: string) => {
+    recordAdSimEvent(ad.id, 'promoCopy');
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCode(true);
@@ -109,7 +148,10 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
           {safeImage && (
             <button
               type="button"
-              onClick={() => setSelectedAd(ad)}
+              onClick={() => {
+                recordAdSimEvent(ad.id, 'click');
+                setSelectedAd(ad);
+              }}
               className={`relative rounded-2xl overflow-hidden bg-slate-900 shrink-0 group ${
                 compact ? 'w-full sm:w-36 aspect-[16/10]' : 'w-full sm:w-44 aspect-[16/10]'
               }`}
@@ -136,7 +178,10 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
                   <span aria-hidden="true">·</span> {copy.highlight}
                 </p>
                 <h3
-                  onClick={() => setSelectedAd(ad)}
+                  onClick={() => {
+                    recordAdSimEvent(ad.id, 'click');
+                    setSelectedAd(ad);
+                  }}
                   className="font-serif-display font-bold text-sm sm:text-base text-slate-900 dark:text-white mt-0.5 cursor-pointer hover:text-amber-700 dark:hover:text-amber-300 transition line-clamp-2"
                 >
                   {copy.headline}
@@ -177,7 +222,10 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
                 {onDismiss && (
                   <button
                     type="button"
-                    onClick={() => onDismiss(ad.id)}
+                    onClick={() => {
+                      recordAdSimEvent(ad.id, 'dismiss');
+                      onDismiss(ad.id);
+                    }}
                     title={t.ads.hideAdTitle}
                     aria-label={t.ads.hideAdTitle}
                     className="w-8 h-8 rounded-full glass-surface border border-white/50 dark:border-white/10 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center justify-center shrink-0 transition"
@@ -249,11 +297,22 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
                     </span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={openAdSimulatorModal}
+                  className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                >
+                  <Megaphone className="w-3 h-3 shrink-0" />
+                  <span>{tr('Simulateur pub', 'Ad simulator', 'محاكي الإعلان')}</span>
+                </button>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedAd(ad)}
+                onClick={() => {
+                  recordAdSimEvent(ad.id, 'click');
+                  setSelectedAd(ad);
+                }}
                 className="min-h-[38px] px-3.5 py-1.5 copper-gradient text-slate-950 font-black text-xs rounded-xl inline-flex items-center gap-1.5 shadow-sm active:scale-95 transition whitespace-nowrap shrink-0"
               >
                 <span>{copy.ctaLabel}</span>

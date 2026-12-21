@@ -1057,7 +1057,7 @@ export async function updateUserProfileFields(
       profile.referralCode || buildExplorerReferralCode(safeUid, profile.name),
       32
     ).toUpperCase();
-    if (resolvedReferralCode) {
+    if (resolvedReferralCode.length >= 4) {
       updatePayload.referralCode = resolvedReferralCode;
     }
     if (typeof profile.referredByUid === 'string' && profile.referredByUid.trim()) {

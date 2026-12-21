@@ -23,6 +23,8 @@ import {
 import { scheduleShuttleNotification } from '../../utils/notificationService';
 import { CategoryIcon } from '../CategoryIcon';
 import { SponsoredAdCard } from '../SponsoredAdCard';
+import { GabtourFeatureCard } from '../GabtourFeatureCard';
+import { GABTOUR_LOGO_IMAGE, GABTOUR_SHUTTLE_SERVICES } from '../../data/gabtourData';
 import { ShuttleDriverVehiclePanel, VehiclePlateBadge } from '../ShuttleDriverBadge';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { localizeShuttle } from '../../i18n/catalogTranslations';
@@ -87,18 +89,24 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStopByShuttle, setSelectedStopByShuttle] = useState<Record<string, string>>({});
 
-  const departureHubs = useMemo(() => extractDepartureHubs(shuttles, lang), [shuttles, lang]);
-  const destinationHubs = useMemo(() => extractDestinationHubs(shuttles, lang), [shuttles, lang]);
+  const allShuttles = useMemo(() => {
+    const existingIds = new Set(shuttles.map((s) => s.id));
+    const additions = GABTOUR_SHUTTLE_SERVICES.filter((g) => !existingIds.has(g.id));
+    return [...additions, ...shuttles];
+  }, [shuttles]);
+
+  const departureHubs = useMemo(() => extractDepartureHubs(allShuttles, lang), [allShuttles, lang]);
+  const destinationHubs = useMemo(() => extractDestinationHubs(allShuttles, lang), [allShuttles, lang]);
 
   const filteredShuttles = useMemo(() => {
-    return filterShuttles(shuttles, {
+    return filterShuttles(allShuttles, {
       vehicleType: filterType,
       departureHub,
       destinationHub,
       searchQuery,
       lang,
     });
-  }, [shuttles, filterType, departureHub, destinationHub, searchQuery, lang]);
+  }, [allShuttles, filterType, departureHub, destinationHub, searchQuery, lang]);
 
   const hasActiveFilters =
     filterType !== 'ALL' ||
@@ -178,17 +186,29 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 px-3.5 py-4 sm:p-6 pb-24 lg:pb-12">
       {/* Header */}
-      <div className="flex items-center gap-2.5 sm:gap-3">
-        <CategoryIcon category="navettes" size="md" />
-        <div className="min-w-0">
-          <h2 className="font-serif-display text-lg sm:text-2xl text-slate-900 dark:text-white font-bold truncate">
-            {t.transports.title}
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
-            {t.transports.subtitle}
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+        <div className="inline-flex items-center self-start rounded-2xl bg-white border border-stone-200/80 dark:border-white/15 px-3 py-1.5 shadow-sm shrink-0">
+          <img
+            src={GABTOUR_LOGO_IMAGE}
+            alt="GABTOUR INTERNATIONAL"
+            className="h-9 sm:h-11 w-auto object-contain"
+          />
         </div>
+        <h2 className="sr-only">{t.transports.title}</h2>
+        <p className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
+          {t.transports.subtitle}
+        </p>
       </div>
+
+      {/* GABTOUR INTERNATIONAL — Official Cocobeach Tour & Coach Transport Partner */}
+      <GabtourFeatureCard
+        variant="full"
+        onAddRouteToCart={(shuttle) => {
+          addShuttleToCart(shuttle, 1);
+          onShuttleAddedToCart?.(shuttle);
+        }}
+        onReserveRoute={(shuttle) => onOpenBookingModal(shuttle)}
+      />
 
       {/* Multi-Hub Search, Hub Selectors & Vehicle Filter Controls */}
       <div className="glass-card border border-white/60 dark:border-white/12 rounded-2xl p-3.5 sm:p-4 space-y-3">
@@ -481,6 +501,11 @@ export const TransportsView: React.FC<TransportsViewProps> = ({
                         {shuttle.model}
                       </h3>
                       <VehiclePlateBadge plate={rawShuttle.vehiclePlate} compact />
+                      {rawShuttle.partnerName && rawShuttle.partnerName !== 'MANGOREMA Transports' && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-[10.5px] font-bold">
+                          {rawShuttle.partnerName}
+                        </span>
+                      )}
                     </div>
                   </div>
 

@@ -5,6 +5,7 @@
 
 import 'dotenv/config';
 import crypto from 'crypto';
+import fs from 'fs';
 import http from 'http';
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -51,7 +52,7 @@ import { attachCommunityWebSocketServer } from './server/wsCommunity.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number.parseInt(process.env.PORT || '3000', 10) || 3000;
 const MARKETPLACE_STORE_DIR = path.resolve(__dirname, 'data');
 const MARKETPLACE_SQLITE_FILE = path.resolve(MARKETPLACE_STORE_DIR, 'mangorema.db');
 const LEGACY_JSON_FILE = path.resolve(MARKETPLACE_STORE_DIR, 'marketplace-store.json');
@@ -1528,8 +1529,10 @@ async function startServer() {
   // =========================================================================
   const httpServer = http.createServer(app);
   const isHmrDisabled = process.env.DISABLE_HMR === 'true';
+  const isCloudRun = Boolean(process.env.K_SERVICE || process.env.K_REVISION);
+  const isProduction = process.env.NODE_ENV === 'production' || isCloudRun;
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -1608,9 +1611,18 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    const distIndexPath = path.join(distPath, 'index.html');
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+    } else {
+      console.warn(`[server] Production build directory not found at ${distPath}`);
+    }
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (fs.existsSync(distIndexPath)) {
+        res.sendFile(distIndexPath);
+      } else {
+        res.status(503).send('Application build is not available.');
+      }
     });
   }
 
@@ -1621,8 +1633,15 @@ export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElem
     process.exit(0);
   });
 
+  httpServer.on('error', (err) => {
+    console.error('HTTP server failed to bind:', err);
+    process.exit(1);
+  });
+
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`MANGOREMA full-stack server + SQLite WAL + WS running on http://0.0.0.0:${PORT}`);
+    console.log(
+      `MANGOREMA full-stack server (${isProduction ? 'production' : 'development'}) + SQLite + WS running on http://0.0.0.0:${PORT}`,
+    );
   });
 }
 

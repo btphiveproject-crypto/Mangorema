@@ -15,6 +15,9 @@ import {
   Compass,
   Thermometer,
   ChevronDown,
+  Waves,
+  ArrowUpRight,
+  ArrowDownRight,
 } from 'lucide-react';
 import {
   KEY_WEATHER_ZONES,
@@ -26,6 +29,7 @@ import {
   getTrailAdvisory,
   formatDayLabel,
 } from '../utils/weatherService';
+import { getZoneTideForecast, isCoastalWeatherZone } from '../utils/tideService';
 import { useLanguage } from '../contexts/LanguageContext';
 
 export const WeatherWidget: React.FC = () => {
@@ -75,6 +79,32 @@ export const WeatherWidget: React.FC = () => {
   const localizedAdvisory = weather
     ? getTrailAdvisory(weather.weatherCode, weather.precipitation, weather.windSpeed, lang)
     : null;
+
+  const tideForecast = getZoneTideForecast(selectedZone.id, Date.now(), lang);
+
+  const buildTideSvgPaths = (samples: NonNullable<typeof tideForecast>['samples']) => {
+    const width = 280;
+    const height = 56;
+    const padX = 4;
+    const padY = 6;
+    const heights = samples.map((s) => s.heightM);
+    const minH = Math.min(...heights) - 0.15;
+    const maxH = Math.max(...heights) + 0.15;
+    const range = Math.max(0.2, maxH - minH);
+
+    const coords = samples.map((s, idx) => {
+      const x = padX + (idx / Math.max(1, samples.length - 1)) * (width - padX * 2);
+      const y = padY + (1 - (s.heightM - minH) / range) * (height - padY * 2);
+      return { x, y };
+    });
+
+    const linePath = coords
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${height} L ${coords[0].x.toFixed(1)} ${height} Z`;
+
+    return { width, height, linePath, areaPath, start: coords[0] };
+  };
 
   return (
     <section
@@ -146,6 +176,14 @@ export const WeatherWidget: React.FC = () => {
                 </span>
               )}
               <span>{zoneLabels.shortName}</span>
+              {isCoastalWeatherZone(zone.id) && (
+                <Waves
+                  className={`w-3 h-3 shrink-0 ${
+                    isSelected ? 'text-slate-950/75' : 'text-sky-600 dark:text-sky-400'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
               {zoneData && (
                 <span
                   className={`font-mono tabular-nums text-[10.5px] ${
@@ -319,6 +357,163 @@ export const WeatherWidget: React.FC = () => {
               })}
             </div>
           )}
+
+          {/* Coastal Tidal Movements Panel */}
+          <div className="pt-3 border-t border-stone-200/80 dark:border-white/10 space-y-2.5">
+            {tideForecast ? (
+              (() => {
+                const svg = buildTideSvgPaths(tideForecast.samples);
+                const isRising = tideForecast.trend === 'rising';
+                return (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Waves className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <div className="min-w-0">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {tr('Mouvements des marées', 'Tide movements', 'حركة المد والجزر')}
+                          </h3>
+                          <p className="text-[10.5px] text-slate-600 dark:text-slate-400 truncate">
+                            {tideForecast.stationName}
+                            <span aria-hidden="true"> · </span>
+                            <span className="font-mono tabular-nums">
+                              {tr('Coeff.', 'Coeff.', 'المعامل')} {tideForecast.coefficient}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-end shrink-0">
+                        <div className="inline-flex items-center gap-1 text-xs font-black font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                          {isRising ? (
+                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <ArrowDownRight className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{tideForecast.currentHeightM.toFixed(2)} m</span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-400 block">
+                          {isRising
+                            ? tr('Marée montante', 'Rising tide', 'مد صاعد')
+                            : tr('Marée descendante', 'Falling tide', 'جزر نازل')}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 24h Tide Curve SVG */}
+                    <div className="space-y-1">
+                      <svg
+                        viewBox={`0 0 ${svg.width} ${svg.height}`}
+                        role="img"
+                        aria-label={tr(
+                          'Courbe des marées sur 24 heures',
+                          '24-hour tide curve',
+                          'منحنى المد والجزر لمدة 24 ساعة'
+                        )}
+                        className="w-full h-14 overflow-visible"
+                        preserveAspectRatio="none"
+                      >
+                        <defs>
+                          <linearGradient id={`tide-grad-${tideForecast.zoneId}`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="rgb(14 165 233)" stopOpacity="0.32" />
+                            <stop offset="100%" stopColor="rgb(14 165 233)" stopOpacity="0.02" />
+                          </linearGradient>
+                        </defs>
+                        <path d={svg.areaPath} fill={`url(#tide-grad-${tideForecast.zoneId})`} />
+                        <path
+                          d={svg.linePath}
+                          fill="none"
+                          stroke="rgb(2 132 199)"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <circle
+                          cx={svg.start.x}
+                          cy={svg.start.y}
+                          r="3.5"
+                          fill="rgb(245 158 11)"
+                          stroke="white"
+                          strokeWidth="1.5"
+                        />
+                      </svg>
+                      <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        <span>{tr('Maint.', 'Now', 'الآن')}</span>
+                        <span>+6h</span>
+                        <span>+12h</span>
+                        <span>+18h</span>
+                        <span>+24h</span>
+                      </div>
+                    </div>
+
+                    {/* Next High / Low Tide Times */}
+                    <div className="grid grid-cols-2 divide-x divide-stone-200 dark:divide-white/10 pt-1 text-[11px]">
+                      <div className="pe-3 flex items-center justify-between gap-2">
+                        <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1 truncate">
+                          <ArrowUpRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                          {tr('Pleine mer', 'High tide', 'المد الأعلى')}
+                        </span>
+                        <strong className="font-mono tabular-nums text-slate-900 dark:text-white shrink-0">
+                          {tideForecast.nextHigh.timeLabel} · {tideForecast.nextHigh.heightM.toFixed(1)}m
+                        </strong>
+                      </div>
+                      <div className="ps-3 flex items-center justify-between gap-2">
+                        <span className="text-slate-600 dark:text-slate-400 flex items-center gap-1 truncate">
+                          <ArrowDownRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          {tr('Basse mer', 'Low tide', 'الجزر الأدنى')}
+                        </span>
+                        <strong className="font-mono tabular-nums text-slate-900 dark:text-white shrink-0">
+                          {tideForecast.nextLow.timeLabel} · {tideForecast.nextLow.heightM.toFixed(1)}m
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Coastal Safety & Activity Advisory */}
+                    <p
+                      className={`text-[11px] leading-snug ${
+                        tideForecast.advisory.level === 'caution'
+                          ? 'text-amber-800 dark:text-amber-300 font-medium'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {tideForecast.advisory.text}{' '}
+                      <span className="opacity-75">
+                        ({tr('prévision astronomique locale', 'estimated astronomical tide', 'تقدير فلكي محلي')})
+                      </span>
+                    </p>
+                  </>
+                );
+              })()
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <Waves className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  {tr(
+                    'Zone intérieure (hors marée atlantique)',
+                    'Inland park (no Atlantic tide)',
+                    'منتزه داخلي (خارج نطاق المد)'
+                  )}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(['mondah', 'pongara', 'loango'] as const).map((cid) => {
+                    const target = KEY_WEATHER_ZONES.find((z) => z.id === cid);
+                    if (!target) return null;
+                    const label = t.weather.parkNames[cid]?.shortName || target.shortName;
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        onClick={() => setSelectedZone(target)}
+                        className="px-2 py-1 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 text-sky-800 dark:text-sky-300 font-semibold text-[10.5px] transition"
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <div className="glass-surface border border-white/50 dark:border-white/10 rounded-2xl p-5 flex items-center justify-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">

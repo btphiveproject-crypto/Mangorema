@@ -44,6 +44,7 @@ import {
   localizeShuttle,
 } from '../../i18n/catalogTranslations';
 import { SponsoredAdCard } from '../SponsoredAdCard';
+import { GabtourFeatureCard } from '../GabtourFeatureCard';
 import { TotemMedallion3D } from '../TotemMedallion3D';
 import {
   formatActivityPointsLabel,
@@ -830,6 +831,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
       </div>
+
+      {/* GABTOUR INTERNATIONAL — Tourist Promotion & Cocobeach Circuit */}
+      <GabtourFeatureCard
+        variant="compact"
+        onOpenTransports={() => onNavigateTab('transports')}
+      />
 
       {/* Dual Band: Eco Zero-Waste Action + Community Explorers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

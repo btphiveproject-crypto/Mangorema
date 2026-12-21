@@ -145,6 +145,22 @@ import { GoogleAuthHelpModal } from './components/GoogleAuthHelpModal';
 import { SplashScreen } from './components/SplashScreen';
 import { WorkspaceModeBar } from './components/WorkspaceModeBar';
 import {
+  AdInterstitialModal,
+  AdSimulatorModal,
+  SimulatedAdStrip,
+} from './components/AdSimulationSuite';
+import {
+  AD_SIM_OPEN_EVENT,
+  AD_SIM_REWARDED_POINTS,
+  AD_SIM_UPDATED_EVENT,
+  loadAdSimMetrics,
+  loadAdSimSettings,
+  saveAdSimSettings,
+  type AdSimMetricsMap,
+  type AdSimulationSettings,
+} from './utils/adSimulation';
+import type { SponsoredAdItem } from './data/sponsoredAds';
+import {
   AccessIdentificationScreen,
   type IdentificationStarterDraft,
 } from './components/AccessIdentificationScreen';
@@ -583,6 +599,28 @@ export default function App() {
   const [isFavoritePhotosModalOpen, setIsFavoritePhotosModalOpen] = useState(false);
   const [isTopThreeModalOpen, setIsTopThreeModalOpen] = useState(false);
   const [dismissedAdIds, setDismissedAdIds] = useState<string[]>([]);
+  const [adSimSettings, setAdSimSettings] = useState<AdSimulationSettings>(() => loadAdSimSettings());
+  const [adSimMetrics, setAdSimMetrics] = useState<AdSimMetricsMap>(() => loadAdSimMetrics());
+  const [isAdSimulatorOpen, setIsAdSimulatorOpen] = useState(false);
+  const [activeInterstitialAd, setActiveInterstitialAd] = useState<{
+    ad: SponsoredAdItem;
+    mode: 'interstitial' | 'rewarded';
+  } | null>(null);
+  const [isStickyStripHidden, setIsStickyStripHidden] = useState(false);
+
+  useEffect(() => {
+    const syncAdSim = () => {
+      setAdSimSettings(loadAdSimSettings());
+      setAdSimMetrics(loadAdSimMetrics());
+    };
+    const openAdSim = () => setIsAdSimulatorOpen(true);
+    window.addEventListener(AD_SIM_UPDATED_EVENT, syncAdSim);
+    window.addEventListener(AD_SIM_OPEN_EVENT, openAdSim);
+    return () => {
+      window.removeEventListener(AD_SIM_UPDATED_EVENT, syncAdSim);
+      window.removeEventListener(AD_SIM_OPEN_EVENT, openAdSim);
+    };
+  }, []);
 
   // Experts, Rentals & Marketplace State
   const [experts] = useState<ExpertGuide[]>(INITIAL_EXPERTS);
@@ -6677,6 +6715,7 @@ export default function App() {
         activeLandscape={resolvedLandscape}
         onChangeLandscape={handleChangeLandscape}
         onOpenIdentificationGate={() => setShowIdentificationGate(true)}
+        onOpenAdSimulator={() => setIsAdSimulatorOpen(true)}
       />
 
       <div className="relative z-10 w-full max-w-6xl min-w-0 mx-auto bg-transparent flex-1 flex flex-col lg:border-x border-white/45 dark:border-white/10 transition-colors duration-200">
@@ -7702,6 +7741,94 @@ export default function App() {
             />
           )}
         </Suspense>
+
+        <SimulatedAdStrip
+          visible={
+            workspaceMode === 'explorer' &&
+            !isStickyStripHidden &&
+            adSimSettings.showStickyStrip &&
+            (isFreeTier || adSimSettings.forcePreview)
+          }
+          autoRotate={adSimSettings.autoRotate}
+          dismissedAdIds={dismissedAdIds}
+          onNavigateTab={(tab) => {
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenInterstitial={(ad, mode) => setActiveInterstitialAd({ ad, mode })}
+          onOpenSimulator={() => setIsAdSimulatorOpen(true)}
+          onDismissStrip={() => setIsStickyStripHidden(true)}
+        />
+
+        <AdInterstitialModal
+          ad={activeInterstitialAd?.ad || null}
+          mode={activeInterstitialAd?.mode || 'interstitial'}
+          onClose={() => setActiveInterstitialAd(null)}
+          onNavigateTab={(tab) => {
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onClaimReward={async (ad) => {
+            const nextPoints = computeUpdatedEcoPoints(
+              userRef.current.ecoPoints ?? 0,
+              AD_SIM_REWARDED_POINTS
+            );
+            const updatedProfile: UserProfile = {
+              ...userRef.current,
+              ecoPoints: nextPoints,
+            };
+            userRef.current = updatedProfile;
+            setUser(updatedProfile);
+            if (firebaseUser && firebaseUser.emailVerified && authReady) {
+              await updateUserProfileFields(firebaseUser.uid, updatedProfile).catch((err) =>
+                console.error('Erreur crédit points pub récompensée:', err)
+              );
+            }
+            const partner = ad.copy[lang]?.partnerName || ad.copy.fr.partnerName;
+            showToast(
+              tr(
+                `+${AD_SIM_REWARDED_POINTS} pts éco crédités !`,
+                `+${AD_SIM_REWARDED_POINTS} eco-points credited!`,
+                `تمت إضافة +${AD_SIM_REWARDED_POINTS} نقطة بيئية!`
+              ),
+              tr(
+                `Merci d’avoir visionné la pub simulée de ${partner}.`,
+                `Thanks for watching the simulated ad from ${partner}.`,
+                `شكراً لمشاهدة الإعلان التجريبي من ${partner}.`
+              )
+            );
+          }}
+        />
+
+        <AdSimulatorModal
+          isOpen={isAdSimulatorOpen}
+          onClose={() => setIsAdSimulatorOpen(false)}
+          settings={adSimSettings}
+          onUpdateSettings={(next) => {
+            setAdSimSettings(next);
+            if (next.showStickyStrip) {
+              setIsStickyStripHidden(false);
+            }
+            saveAdSimSettings(next);
+          }}
+          metrics={adSimMetrics}
+          onMetricsChanged={setAdSimMetrics}
+          dismissedCount={dismissedAdIds.length}
+          onRestoreDismissed={() => {
+            setDismissedAdIds([]);
+            setIsStickyStripHidden(false);
+            showToast(
+              tr('Publicités restaurées', 'Ads restored', 'تمت استعادة الإعلانات'),
+              tr(
+                'Toutes les campagnes simulées sont à nouveau visibles.',
+                'All simulated campaigns are visible again.',
+                'أصبحت جميع الحملات التجريبية مرئية مجدداً.'
+              )
+            );
+          }}
+          isFreeTier={isFreeTier}
+          onLaunchInterstitial={(ad, mode) => setActiveInterstitialAd({ ad, mode })}
+        />
 
         <ActivityDetailModal
           event={selectedEventForDetail}

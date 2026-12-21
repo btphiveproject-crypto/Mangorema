@@ -4,6 +4,7 @@
  */
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 import type { VendorOrderFulfillment } from '../src/types.ts';
@@ -32,19 +33,63 @@ export class MarketplaceSqliteStore {
   );
 
   constructor(options: { dbFilePath: string; legacyJsonPath?: string }) {
-    const isMemory = options.dbFilePath === ':memory:';
-    if (!isMemory) {
-      fs.mkdirSync(path.dirname(options.dbFilePath), { recursive: true });
-    }
-    this.db = new DatabaseSync(options.dbFilePath);
-    if (!isMemory) {
-      this.db.exec('PRAGMA journal_mode = WAL;');
-      this.db.exec('PRAGMA synchronous = NORMAL;');
-    }
-    this.db.exec('PRAGMA busy_timeout = 5000;');
+    this.db = MarketplaceSqliteStore.openResilientDatabase(options.dbFilePath);
     this.initSchema();
     this.migrateLegacyJsonIfNeeded(options.legacyJsonPath);
     this.loadVendorCatalogIntoMemory();
+  }
+
+  private static openResilientDatabase(requestedPath: string): DatabaseSync {
+    const candidates =
+      requestedPath === ':memory:'
+        ? [':memory:']
+        : [
+            requestedPath,
+            path.join(os.tmpdir(), 'mangorema', path.basename(requestedPath) || 'mangorema.db'),
+            ':memory:',
+          ];
+
+    let lastError: unknown;
+    for (const candidate of candidates) {
+      let db: DatabaseSync | null = null;
+      try {
+        const isMemory = candidate === ':memory:';
+        if (!isMemory) {
+          fs.mkdirSync(path.dirname(candidate), { recursive: true });
+        }
+        db = new DatabaseSync(candidate);
+        if (!isMemory) {
+          try {
+            db.exec('PRAGMA journal_mode = WAL;');
+            db.exec('PRAGMA synchronous = NORMAL;');
+          } catch {
+            db.exec('PRAGMA journal_mode = DELETE;');
+          }
+        }
+        db.exec('PRAGMA busy_timeout = 5000;');
+        db.exec('SELECT 1;');
+        if (candidate !== requestedPath) {
+          console.warn(
+            `[MarketplaceSqliteStore] Fallback SQLite database active at: ${candidate}`,
+          );
+        }
+        return db;
+      } catch (err) {
+        lastError = err;
+        try {
+          db?.close();
+        } catch {
+          // Ignore close error on failed candidate
+        }
+        console.warn(
+          `[MarketplaceSqliteStore] Unable to open SQLite database at ${candidate}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new Error('Unable to initialize SQLite database');
   }
 
   private initSchema(): void {

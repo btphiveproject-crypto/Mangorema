@@ -466,6 +466,7 @@ export function filterShuttles(
           localized.destinationHub || '',
           ...(localized.pickupStops || []),
           raw.driverName,
+          raw.partnerName || '',
           raw.vehiclePlate || '',
           raw.vehicleType || '',
         ].join(' ')
