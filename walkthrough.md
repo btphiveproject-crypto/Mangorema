@@ -1,209 +1,157 @@
 # Security Summary
 
-**Reviewed Files**: 26
-**Issues Resolved**: 15
+**Reviewed Files**: 31
+**Issues Resolved**: 25
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
-| Unauthenticated Catalog Price Tampering | `server.ts` | 624 | Any unauthenticated caller could overwrite vendor prices or seeded catalog items via `/api/payments/register-listing`. | High | Fixed | Enforced verified Firebase ID token checks (`verifyRequestAuth`), verified-email validation, seeded-ID overwrite blocking (`SEEDED_CATALOG_IDS`), and owner/admin authorization. |
-| Spoofed Payer Identity & Idempotency Collision | `server.ts` | 697 | `/api/payments/checkout` trusted a client-supplied `userId` and stored idempotency keys globally rather than per verified caller. | High | Fixed | Derived `effectiveUserId` strictly from the verified Firebase token (or `'guest'` for unauthenticated preview checkout), scoped idempotency keys per `${effectiveUserId}:${idemKey}`, and added HMAC-SHA256 receipt signing plus `crypto.randomInt`. |
-| Unauthenticated Order Confirmation & Refund Tampering | `server.ts` | 874 | `/api/payments/confirm-pending` and `/api/payments/refund` did not verify order ownership and trusted client-supplied `fallbackAmount` values for archived orders. | High | Fixed | Enforced Firebase UID/admin ownership or constant-time `orderControlToken` (`crypto.timingSafeEqual`) for preview guest orders, locked single refunds (`409`), and recomputed archived totals from `AUTHORITATIVE_CATALOG`. |
-| WebSocket Flood & Unvalidated Chat Frames | `server.ts` | 1077 | `/ws/community` accepted unbounded payloads and relayed arbitrary unvalidated message fields across connected clients. | Medium | Fixed | Capped `maxPayload` at 16 KB, added a 25-frames/10s sliding-window rate limiter, and strictly allowlisted and sanitized `CHAT_MESSAGE` fields and `authorAvatar` URLs on both server and client (`CommunityHubModal.tsx`). |
-| Missing HTTP Hardening & API Rate Limiting | `server.ts` | 308 | Express exposed `X-Powered-By`, lacked protective response headers, accepted oversized JSON bodies, and had no IP throttling on AI grounding or checkout routes. | Medium | Fixed | Disabled `X-Powered-By`, added `nosniff`, `Referrer-Policy`, `Permissions-Policy`, and popup-safe `Cross-Origin-Opener-Policy` headers, capped JSON payloads at `256kb`, and added IP rate limiters on `/api` and `/api/grounding`. |
-| Unsafe External Links & Grounding Bounds | `server.ts`, `src/components/GroundingPanels.tsx` | 334, 262 | Grounding endpoints lacked finite coordinate/length checks and rendered unvalidated `href` URLs returned in link metadata. | Medium | Fixed | Validated finite lat/lng ranges and bounded plain text on the server, and filtered rendered `<a href>` destinations through `sanitizeSafeHttpUrl`. |
-| Active/SVG Image Upload & Media URI Injection | `src/utils/urlSecurity.ts`, `src/components/EcoChallengesSection.tsx`, `src/components/FavoritePhotosModal.tsx`, `src/components/TopThreePhotosModal.tsx` | 47, 309, 57, 72 | Photo uploaders, review/community forms, and profile/share-card image slots accepted unvalidated URLs or `image/svg+xml` uploads without MIME/size checks or inline error handling. | High | Fixed | Created `sanitizeImageUrl` / `sanitizeStoredMediaUrl`, restricted uploads to raster formats (`PNG/JPEG/WEBP/GIF` under 6 MB), sanitized all rendered/persisted media URLs across 9 UI modules and `src/firebase.ts`, and replaced `alert()` with inline validation banners. |
-| Storage Cleanup Path Manipulation | `src/firebase.ts` | 834 | `deleteEcoChallengeProofPhoto` and challenge persistence accepted `proofStoragePath` strings without verifying the user-scoped prefix or traversal sequences. | Medium | Fixed | Enforced `SAFE_ECO_STORAGE_PATH_RE`, rejected `..`, and verified that the path UID segment matches the authenticated user before Storage deletion or Firestore persistence. |
-| Calendar (.ics) & MIME Email Header Injection | `src/utils/calendar.ts`, `src/utils/gmailService.ts` | 72, 96 | User-controlled titles, locations, recipients, and subjects were interpolated into `.ics` lines and RFC 2822 email headers without stripping CR/LF control characters. | Medium | Fixed | Added `escapeIcsText` / `sanitizeIcsUidToken` / safe download filenames in `calendar.ts`, and `STRICT_SINGLE_EMAIL_RE` plus control-character stripping in `assertValidRecipientEmail` and `buildRawMimeMessage`. |
-| Permissive Firestore Media URLs & Payment State Transitions | `firestore.rules` | 36, 467 | Firestore rules did not enforce safe URL schemes on avatars/photos, Storage prefix binding on `proofStoragePath`, or forward-only `paymentStatus` transitions on `/users/{userId}/orders/{orderId}`. | High | Fixed | Added `isSafeStoredUrl(url)` across all stored image/avatar rules, enforced UID-bound `proofStoragePath` regexes, and locked order status updates against regressing from `CONFIRMED` or mutating `REFUNDED` records. |
-| Unauthenticated AI Grounding Routes | `server.ts`, `src/components/GroundingPanels.tsx` | 357, 170 | `/api/grounding/maps` and `/api/grounding/search` allowed unauthenticated callers to invoke server-side Gemini grounding tools. | Medium | Fixed | Enforced `verifyRequestAuth(req)` + verified-email checks on both routes and attached Firebase Bearer tokens from `auth.currentUser?.getIdToken()` in `GroundingPanels.tsx`. |
-| Unauthenticated WebSocket Identity & Cross-Origin Upgrade | `server.ts`, `src/components/CommunityHubModal.tsx`, `src/components/views/SocialView.tsx` | 2166, 524, 689 | `/ws/community` accepted cross-origin upgrades and trusted client-supplied `userId` values in `JOIN_ROOM` and `CHAT_MESSAGE`. | High | Fixed | Enforced Origin-to-Host matching on WebSocket upgrade, required verified Firebase ID token authentication on `JOIN_ROOM`, bound `meta.userId` server-side from the token, and gated room presence/broadcasts on `meta.authenticated`. |
-| Missing Firebase Storage Access Rules | `storage.rules` | 1 | Firebase Storage lacked explicit repository rules scoping KYC documents, private chat attachments, and raster upload limits. | High | Fixed | Created `storage.rules` enforcing default deny, verified user sign-in, 6 MB raster MIME checks, participant-contained `direct-chat-media`, and strict owner/admin read isolation for `identity-docs`. |
-| Missing CSP / HSTS Headers & Production OTP / Checkout Safeguards | `server.ts`, `.gitignore`, `.env.example` | 328, 1255, 1983 | Server responses lacked `Content-Security-Policy` and HTTPS HSTS headers, returned `previewOtpCode` regardless of `NODE_ENV`, and `.gitignore` did not exclude local `data/` ledger files. | Medium | Fixed | Added `Content-Security-Policy` and production `Strict-Transport-Security`, disabled `previewOtpCode` when `NODE_ENV === 'production'`, added `REQUIRE_AUTH_FOR_CHECKOUT` toggle, and ignored `data/` in `.gitignore`. |
-| Cloud Console Domain Restrictions & App Check | Google Cloud / Firebase Console | — | Public Firebase/Maps web keys and App Check enforcement depend on external project console configuration. | Medium | Needs Follow-Up | Restrict public API keys by HTTP referrer in Google Cloud Console and enable Firebase App Check (reCAPTCHA) in the Firebase Console. |
+| Critical Vite Dev Server Advisory | `package.json`, `bun.lock` | 45 | `vite@8.3.6` was affected by a critical network-exposed dev server remote execution advisory (`<8.3.7`). | High | Fixed | Upgraded `vite` to `8.4.6` via package installation and verified clean audit status for Vite. |
+| Client-Trusted Eco-Points Discount Bypass | `server.ts`, `server/auth.ts` | 812, 251 | `POST /api/payments/checkout` trusted the client-supplied `availableEcoPoints` number to compute checkout discounts (including 100% free orders). | High | Fixed | Added `fetchUserEcoPointsFromFirestore` using the caller's verified Firebase Bearer ID token so discounts are computed exclusively from the real Firestore balance. |
+| Commerce Listing Moderation Self-Approval | `server.ts`, `server/auth.ts` | 398, 284 | `POST /api/payments/register-listing` trusted client-supplied `moderationStatus: 'APPROVED'` for non-admin product and rental listings. | High | Fixed | Added `fetchListingModerationFromFirestore` so non-admin owners can only sync listings confirmed as `APPROVED` and owned by them in Firestore. |
+| Unverified Live Payment Confirmation | `server.ts` | 1023 | `POST /api/payments/confirm-pending` allowed buyers or guests to confirm `PENDING` orders even in production or live gateway mode without signed provider proof. | High | Fixed | Restricted client-driven confirmation to non-production sandbox adapters; live gateways and production deployments (`IS_PRODUCTION`) now require verified admin action or signed webhooks. |
+| Raw-Body Webhook Signature & Refund Reopening | `server.ts` | 115, 1034 | `/api/payments/webhook/:provider` re-serialized parsed JSON instead of signing raw request bytes, allowed delayed `CONFIRMED` webhooks to reopen `REFUNDED` orders, and did not restore stock on webhook refunds. | High | Fixed | Captured exact `rawBody` inside `express.json({ verify })`, enforced `REFUNDED` terminal state lock (`409`), and restored stock plus refund timestamp on webhook-driven refunds. |
+| Archived Order Refund Fabrication | `server.ts` | 1190 | `POST /api/payments/refund` allowed any verified user to submit an unknown `orderId` with arbitrary items and obtain a recorded `REFUNDED` receipt. | High | Fixed | Restricted refunds for orders absent from the server ledger strictly to verified administrators (`isAdminUser`). |
+| Cloud Run Environment Detection Gaps | `server/auth.ts`, `server.ts`, `server/paymentAdapters.ts` | 23, 91, 1409, 760 | Production guards (`HSTS`, `previewOtpCode` blocking, live payment timeout fail-closed) checked only `NODE_ENV === 'production'`, missing Cloud Run instances running with `K_SERVICE`/`K_REVISION`. | High | Fixed | Exported unified `IS_PRODUCTION` flag across `server/auth.ts`, `server.ts`, and `server/paymentAdapters.ts` so Cloud Run always enforces HSTS, hides preview OTP codes, and fails closed on payment timeouts. |
+| SSRF Protection & Redirect Hardening | `server/auth.ts`, `server/paymentAdapters.ts`, `server.ts` | 223, 723, 1394 | Webhook URL validation missed `0.0.0.0`, CGNAT (`100.64.0.0/10`), IPv4-mapped/link-local IPv6, `metadata.google.internal`, `.internal`, and URL userinfo, and outbound `fetch` calls followed redirects. | Medium | Fixed | Expanded `isSafeExternalHttpsWebhook` blocking rules and added `redirect: 'error'` on SMS webhook, payment gateway, and Firestore REST calls. |
+| Global RegExp Validation Flake | `server/auth.ts` | 21, 187, 198 | `isSafeHttpUrl` and `isSafeStoredMediaUrl` called `.test()` on a global `/g` regex (`CONTROL_CHARS_RE`), mutating `lastIndex` and risking alternating false negatives. | Medium | Fixed | Introduced a dedicated non-global `CONTROL_CHARS_TEST_RE` for all `.test()` checks. |
+| Duplicate Line Stock & Offer Reuse Bypass | `server/paymentAdapters.ts` | 390, 449 | Duplicate `refId` entries in one cart bypassed per-line stock checks (`maxQty` / `remaining`), and the same `offerId` could be applied multiple times in a single checkout. | Medium | Fixed | Tracked cumulative quantities per `refId` and deduplicated `offerId` via `appliedOfferSet` inside `calculateAuthoritativeTotals`. |
+| WebSocket Room Escape, Timestamp & Memory Cap | `server/wsCommunity.ts` | 323, 366, 391 | `CHAT_MESSAGE` frames could target rooms other than the socket's joined room and spoof `createdAtMs`, while `liveTelemetry` had no upper size bound. | Medium | Fixed | Forced chat broadcasts into `meta.roomId`, stamped `createdAtMs` server-side, and capped `liveTelemetry` at 500 entries with stale-record eviction. |
+| Offer Terminal State Reopening | `server.ts` | 647, 687 | `/api/payments/register-offer` and `/api/payments/update-offer-status` allowed modifying or reactivating offers already marked `ACCEPTED`, `DECLINED`, or `CANCELLED`. | Medium | Fixed | Added HTTP `409` guards preventing any modification of non-`ACTIVE` offers. |
+| Firestore Storage Path Prefix Binding | `firestore.rules` | 484, 1387 | `community_activities.storagePath` lacked an author-folder prefix check and `rental_inspections` paths accepted any UID folder rather than only the owner or renter. | Medium | Fixed | Bound `community_activities.storagePath` to `community-activities/<userId>/...` and `rental_inspections` paths to `rental-inspections/(<ownerUserId>|<renterUserId>)/...`, linted, and deployed rules. |
+| DOM Clearing Hygiene | `src/components/TotemAvatar3DCanvas.tsx` | 200 | Used `container.innerHTML = ''` to reset the Three.js mount container before attaching the WebGL canvas. | Low | Fixed | Replaced with `container.replaceChildren()` so zero `innerHTML` sinks remain in `src/`. |
+| Remaining Follow-Ups & Transitive Dependencies | Console / `bun.lock` | — | Transitive packages inside Firebase/Capacitor/GenAI (`@grpc/grpc-js`, `websocket-driver`, `tar`, `cross-spawn`, `glob`, `minimatch`, nested `ws@8.22.2`) are not directly upgradable here; `users/{userId}` client-direct profile updates (`ecoPoints`, `subscription`, `phoneVerified`) and `shuttle_schedules` seat increments warrant server-side Cloud Functions if scaling broadly. | Medium | Needs Follow-Up | Configure `PAYMENT_WEBHOOK_SECRET`, `SMS_WEBHOOK_URL`, and `REQUIRE_AUTH_FOR_CHECKOUT=true` in production; enable Firebase App Check and API-key referrer restrictions in Google Cloud Console; move loyalty/subscription updates behind a backend Admin SDK when ready. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Firebase Token & Ownership Verification | `server.ts`, `src/firebase.ts`, `src/App.tsx`, `src/components/UnifiedCartModal.tsx`, `src/components/GroundingPanels.tsx` | Backend routes (`/api/payments/*`, `/api/verification/*`, `/api/grounding/*`, `/api/vendor/*`) and `/ws/community` verify RS256 Firebase ID tokens against Google's cached x509 public certificates (`iss`, `aud`, `exp`, `iat`, `auth_time`, `sub`, `email_verified`). |
-| Payment Integrity & Non-Trusted Client Totals | `server.ts`, `src/App.tsx`, `src/components/UnifiedCartModal.tsx` | Checkout and refund computations rely exclusively on `AUTHORITATIVE_CATALOG` (`calculateAuthoritativeTotals`) with `crypto.randomInt` IDs and HMAC-SHA256 receipt signatures; `PAYMENT_HMAC_SECRET` is never exposed to clients or `.env.example`. |
-| Safe URL & Media Rendering | `src/utils/urlSecurity.ts`, `src/components/AdventureLogbookSection.tsx`, `src/components/ContactsSyncSection.tsx`, `src/components/ExpeditionReviewsSection.tsx`, `src/components/views/ProfileView.tsx`, `src/utils/expeditionShareCard.ts` | No `innerHTML` or `dangerouslySetInnerHTML` sinks exist; every image and external anchor passes through `sanitizeImageUrl`, `sanitizeStoredMediaUrl`, or `sanitizeSafeHttpUrl`. |
-| Firestore & Storage Rules | `firestore.rules`, `storage.rules` | Default-deny fallback with strict allowlisted keys (`hasAll`/`hasOnly`), validated IDs, verified email requirement, immutable financial totals, and strict Storage isolation (`identity-docs` and `direct-chat-media`). |
-| Response Headers & Local Files | `server.ts`, `.gitignore` | Express sets `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, and production HSTS; `data/` is excluded from Git tracking. |
-| Package & Build Verification | `package.json`, `bun.lock` | `compile_applet` and `lint_applet` (`tsc --noEmit`) passed with zero errors; direct dependency `ws@8.23.0` is patched and remaining `bun audit` advisories sit in unused Firebase compat transport internals (`@grpc/grpc-js@1.9.16`, `websocket-driver@0.8.0`) or build-only CLI tools (`cross-spawn`, `glob`, `minimatch`). |
+| Firebase Token & Ownership Verification | `server/auth.ts`, `server.ts`, `server/wsCommunity.ts` | RS256 Firebase ID tokens are verified against Google's cached x509 certificates (`iss`, `aud`, `exp`, `iat`, `auth_time`, `sub`, `email_verified`) across API routes and WebSocket joins. |
+| Authoritative Payment & Integrity Checks | `server.ts`, `server/paymentAdapters.ts`, `server/persistence.ts` | Checkout totals, cumulative stock caps, unique single-use offers, HMAC-SHA256 receipt signing, raw-body webhook verification, and Firestore-backed eco-points checks prevent client price tampering. |
+| SQLite Resilience & Parameterized Queries | `server/persistence.ts` | Every SQL statement uses bound parameters inside atomic `BEGIN IMMEDIATE` / `COMMIT` transactions with safe `WAL` → `DELETE` and temp/memory fallbacks for Cloud Run. |
+| Safe URL, Upload & DOM Rendering | `src/utils/urlSecurity.ts`, `src/components/TotemAvatar3DCanvas.tsx`, `storage.rules` | Zero `innerHTML` or `dangerouslySetInnerHTML` sinks remain; uploads enforce raster MIME allowlists (<6 MB) and all URLs use non-global regex validation and scheme filtering. |
+| Firestore & Storage Isolation | `firestore.rules`, `storage.rules` | Default-deny rules with `hasAll`/`hasOnly` allowlists, verified email checks, UID-bound storage paths, and terminal refund locks. Linted (`npx eslint firestore.rules`: 0 errors) and deployed. |
+| Automated Verification | `tests/`, `package.json` | `npm test` passed 21/21 files (112/112 tests); `vite@8.4.6` upgraded cleanly; `compile_applet` and `lint_applet` verified. |
 
 ## PoC Verification
 
-### 1. Catalog Price Tampering via Unauthenticated Listing Registration
+### 1. Client-Supplied Eco-Points Discount Bypass on Checkout
 
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Missing Authentication & Overwrite Guard |
+| Issue Type | Client-Trusted Loyalty Balance |
 | Impact | High |
-| Affected File | `server.ts:624` |
-| Test Scenario | `POST /api/payments/register-listing` with `{"id":"evt-2","price":1,"title":"Gratuite"}` and no `Authorization` header |
+| Affected File | `server.ts:812` / `server/auth.ts:251` |
+| Test Scenario | `POST /api/payments/checkout` with `redeemPointsTierId` and spoofed `availableEcoPoints: 999999` |
 
 #### How It Was Fixed
-The endpoint verifies a Firebase RS256 Bearer token and verified email address, rejects modifications to any ID present in `SEEDED_CATALOG_IDS`, and checks that updates to existing partner entries come from the original `ownerUserId` or verified admin.
+Checkout ignores `body.availableEcoPoints` completely and queries the caller's actual `users/{uid}` document from Firestore using their verified Bearer ID token before applying any points tier discount.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Unauthenticated `POST /api/payments/register-listing` reaches `server.ts:624` | Enters route handler |
-| 2 | `verifyRequestAuth(req)` at `server.ts:625` returns `{ status: 'missing' }` | Fails auth check |
-| 3 | Guard at `server.ts:626-628` returns HTTP `401`; even for a signed-in user, `SEEDED_CATALOG_IDS.has('evt-2')` at `server.ts:656-658` returns HTTP `403` | **Handled Safely** |
+| 1 | Signed-in caller sends `POST /api/payments/checkout` with `availableEcoPoints: 999999` | Reaches points redemption block |
+| 2 | `server.ts` calls `fetchUserEcoPointsFromFirestore(effectiveUserId, idToken)` | Fetches real Firestore balance with `redirect: 'error'` and 4s timeout |
+| 3 | `computeDiscountForPointsTier` receives only `verifiedEcoPoints` | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Neither unauthenticated callers nor non-owner accounts can tamper with seeded or partner catalog prices.
+**Fix Verified** - Buyers can only redeem eco-points they actually hold in Firestore.
 
 ---
 
-### 2. Forged Payer Identity & Archived Refund Amount Manipulation
+### 2. Unverified Listing Self-Approval & Raw-Body Webhook Replay
 
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Broken Access Control & Client-Trusted Refund Amount |
+| Issue Type | Client-Trusted Moderation Flag & Webhook Signature / State Bug |
 | Impact | High |
-| Affected File | `server.ts:697` / `server.ts:922` / `src/App.tsx:994` |
-| Test Scenario | `POST /api/payments/refund` with `{"orderId":"ord-archived-1","fallbackAmount":9999999}` or cross-user refund without ownership/control token |
+| Affected File | `server.ts:398` / `server.ts:1034` |
+| Test Scenario | Non-admin sends `POST /api/payments/register-listing` with `moderationStatus: 'APPROVED'`, or sends a replayed `CONFIRMED` webhook for a `REFUNDED` order |
 
 #### How It Was Fixed
-Checkout ignores client-supplied user IDs and binds the order to the verified Firebase `uid` (or `'guest'` with an in-memory HMAC `orderControlToken`). Confirming pending orders and processing refunds require verified owner/admin credentials or constant-time `orderControlToken` matching, lock repeated refunds (`409`), and recompute archived order totals solely from `AUTHORITATIVE_CATALOG`.
+Non-admin commerce listing syncs verify `moderationStatus === 'APPROVED'` and `ownerUserId` directly from Firestore. Webhook HMAC validation hashes the exact `rawBody` buffer, rejects updates to already-`REFUNDED` orders (`409`), and restores stock on refund webhooks.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Attacker sends `POST /api/payments/refund` targeting an archived or third-party `orderId` at `server.ts:922` | Enters refund handler |
-| 2 | For in-memory orders (`server.ts:956-976`), missing owner `uid` or invalid `orderControlToken` fails `verifyGuestOrderControlToken` (`crypto.timingSafeEqual`) with HTTP `403`/`401` | Ownership check enforced |
-| 3 | For archived orders (`server.ts:998-1018`), unauthenticated calls get HTTP `401`, and client `fallbackAmount` is ignored because `calculateAuthoritativeTotals(items)` recomputes `recomputedGrandTotal` from `AUTHORITATIVE_CATALOG` | **Handled Safely** |
+| 1 | Non-admin posts unapproved product with spoofed `moderationStatus: 'APPROVED'` | Triggers `fetchListingModerationFromFirestore` |
+| 2 | Firestore returns `PENDING_REVIEW` or missing doc | HTTP `403` returned |
+| 3 | Replayed `CONFIRMED` webhook arrives for `REFUNDED` order | Exact raw bytes verified via `timingSafeEqual`; `REFUNDED` terminal guard returns HTTP `409` | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Attackers cannot refund other users' orders, bypass guest ownership tokens, double-refund, or inflate refund amounts.
+**Fix Verified** - Unmoderated items cannot enter the server checkout catalog and refunded orders cannot be reopened by replayed webhooks.
 
 ---
 
-### 3. Malicious Image URIs, SVG File Uploads & Unvalidated External Links
+### 3. Duplicate Cart Line Stock Oversell & Offer Reuse
 
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Unsafe URI Scheme & Active Image Upload |
-| Impact | High |
-| Affected File | `src/utils/urlSecurity.ts:47` / `src/components/EcoChallengesSection.tsx:309` / `src/components/FavoritePhotosModal.tsx:57` |
-| Test Scenario | Submitting `javascript:alert(1)` or uploading a disguised `.svg` (`image/svg+xml`) containing `<script>` into photo modals, review forms, eco-challenges, or grounding links |
-
-#### How It Was Fixed
-File uploaders restrict MIME types to raster formats (`^image/(png|jpe?g|webp|gif)$`) under 6 MB, `sanitizeImageUrl` / `sanitizeStoredMediaUrl` block `javascript:`, `vbscript:`, `data:image/svg+xml`, and `data:text/html` before state storage or rendering, and `GroundingPanels.tsx` validates external `<a href>` links with `sanitizeSafeHttpUrl`.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Disguised `image/svg+xml` file or `javascript:alert(1)` string enters `handleFileUpload` (`FavoritePhotosModal.tsx:51`, `EcoChallengesSection.tsx:304`) or form submission | Enters input handler |
-| 2 | Regex `/^image\/(png\|jpe?g\|webp\|gif)$/i` rejects SVG MIME; `sanitizeImageUrl` / `sanitizeStoredMediaUrl` (`src/utils/urlSecurity.ts:47-107`) rejects non-HTTP(S) / non-raster schemes | Validation fails and shows inline error banner |
-| 3 | Even on direct render or share-card canvas load (`expeditionShareCard.ts:235`, `ProfileView.tsx:574`), `sanitizeImageUrl` returns `''` or safe fallback asset path | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Scriptable URI schemes and SVG active uploads are blocked prior to persistence, upload, and DOM/canvas rendering.
-
----
-
-### 4. WebSocket Room Flooding & Unsanitized Chat Broadcasts
-
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Missing Payload/Rate Limits & Unvalidated Real-Time Message Relay |
+| Issue Type | Per-Line Validation Bypass |
 | Impact | Medium |
-| Affected File | `server.ts:1077` / `src/components/CommunityHubModal.tsx:509` |
-| Test Scenario | Sending a >16 KB frame, >25 frames in 10 seconds, or a `CHAT_MESSAGE` with `authorAvatar: "javascript:alert(1)"` to `/ws/community` |
+| Affected File | `server/paymentAdapters.ts:390` |
+| Test Scenario | Submitting two identical items `{ refId: 'rent-1', quantity: 6 }` twice when stock is `10`, or applying one single-use `offerId` on two lines |
 
 #### How It Was Fixed
-`WebSocketServer` caps incoming frames at 16 KB (`maxPayload`), enforces a 25-frames/10s sliding window per socket, reconstructs outbound `CHAT_MESSAGE` objects field-by-field while filtering `authorAvatar` through `isSafeStoredMediaUrl`, and `CommunityHubModal.tsx` independently re-validates incoming frames.
+`calculateAuthoritativeTotals` accumulates total requested quantities per `refId` across the entire cart and tracks applied offer IDs in a `Set` so neither stock limits nor single-use offers can be bypassed by splitting lines.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Oversized (>16 KB) or high-frequency frames hit `/ws/community` at `server.ts:1080` and `server.ts:1130-1138` | >16 KB dropped by `ws`; bursts >25/10s dropped by limiter |
-| 2 | `CHAT_MESSAGE` with spoofed `authorAvatar: "javascript:alert(1)"` reaches `server.ts:1196` | `isSafeStoredMediaUrl` returns `undefined` so `authorAvatar` is omitted |
-| 3 | Receiving client at `CommunityHubModal.tsx:511-537` validates `id`, `roomId`, bounded `text`, and `sanitizeStoredMediaUrl(incomingMsg.authorAvatar)` | **Handled Safely** |
+| 1 | Line 1 requests `qty: 6` of `rent-1` (stock `10`) | `cumulativeQty = 6 <= 10` |
+| 2 | Line 2 requests `qty: 6` of `rent-1` | `cumulativeQty = 12 > 10` rejected |
+| 3 | Repeated `offerId` hits `appliedOfferSet.has(offer.id)` | Rejected with error | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Real-time community chat resists payload/frame flooding and strips unsafe avatar URLs on both relay and receipt.
+**Fix Verified** - Split cart lines cannot oversell inventory or reuse single-use promotional offers.
 
 ---
 
-### 5. Calendar (.ics) & Email (MIME) Control-Character Injection
+### 4. Cloud Run Preview OTP / Sandbox Payment Timeout Leak
 
 #### Summary
 | Field | Value |
 |---|---|
-| Issue Type | Delimiter & Header Injection |
+| Issue Type | Environment Detection Gap |
+| Impact | High |
+| Affected File | `server/auth.ts:23` / `server.ts:1409` / `server/paymentAdapters.ts:760` |
+| Test Scenario | Cloud Run service running with `K_SERVICE` set (without `NODE_ENV=production`) handling `/api/verification/phone/request` or a live payment timeout |
+
+#### How It Was Fixed
+All production security checks (HSTS header, disabling `previewOtpCode`, blocking client-side `confirm-pending`, and failing closed on live payment timeouts) now share `IS_PRODUCTION`, which checks `NODE_ENV === 'production' || Boolean(K_SERVICE || K_REVISION)`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Cloud Run sets `K_SERVICE` on container startup | `IS_PRODUCTION` evaluates to `true` |
+| 2 | OTP request with no SMS gateway configured | Returns HTTP `503` without `previewOtpCode` |
+| 3 | Live payment gateway times out | Returns HTTP `504` instead of sandbox approval | **Handled Safely** |
+
+#### Conclusion
+**Fix Verified** - Cloud Run deployments enforce production security controls even when `NODE_ENV` is unset.
+
+---
+
+### 5. Firestore Storage Path Prefix Escape
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Cross-User Storage Path Reference |
 | Impact | Medium |
-| Affected File | `src/utils/calendar.ts:72` / `src/utils/gmailService.ts:96` |
-| Test Scenario | Event title `"Trek\r\nVALARM:..."` in `.ics` export or recipient `"user@example.com\r\nBcc: attacker@evil.test"` in Gmail draft/send |
+| Affected File | `firestore.rules:484` / `firestore.rules:1387` |
+| Test Scenario | Writing a `community_activities` or `rental_inspections` document pointing `storagePath` to another user's Storage folder |
 
 #### How It Was Fixed
-`calendar.ts` strips ASCII control chars (`[\u0000-\u001F\u007F]`), escapes `\`, `;`, and `,` via `escapeIcsText`, and restricts UIDs and filenames. `gmailService.ts` rejects any recipient failing `STRICT_SINGLE_EMAIL_RE` and strips CR/LF/NUL characters before MIME encoding.
+Updated `firestore.rules` regexes to bind `community_activities.storagePath` to `data.userId` and `rental_inspections` paths strictly to `data.ownerUserId` or `data.renterUserId`. Rules were linted cleanly and deployed.
 
 #### Step-by-Step Trace
 | Step | What Happens in the Code | Outcome |
 |---|---|---|
-| 1 | Crafted event title enters `generateEventICS` (`src/utils/calendar.ts:245`) or injected `to` header enters `buildRawMimeMessage` (`src/utils/gmailService.ts:275`) | Enters formatter |
-| 2 | `escapeIcsText` (`calendar.ts:72-80`) collapses `\r\n` to space and escapes delimiters; `assertValidRecipientEmail` (`gmailService.ts:99-105`) rejects injected `Bcc:` headers | Injected syntax neutralized or rejected |
-| 3 | Output `.ics` stays inside its single `SUMMARY:` property and invalid email throws before reaching Gmail API | **Handled Safely** |
+| 1 | Authenticated user submits `storagePath: "community-activities/otherUid/pic.jpg"` | Fails `matches('^community-activities/' + data.userId + '/...')` |
+| 2 | `npx eslint firestore.rules` and `fax.DeployRules` | Exited `0` and deployed live | **Handled Safely** |
 
 #### Conclusion
-**Fix Verified** - Calendar exports and Gmail MIME messages cannot break out of property or header boundaries via CR/LF payloads.
-
----
-
-### 6. Storage Path Prefix Escape & Firestore Order State Regression
-
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Cross-User Storage Path Reference & Permissive Status Update |
-| Impact | High |
-| Affected File | `src/firebase.ts:834` / `firestore.rules:182` / `firestore.rules:467` |
-| Test Scenario | Submitting `proofStoragePath: "eco-challenge-proofs/victimUid/proof.jpg"` or downgrading a `REFUNDED` order back to `CONFIRMED` in Firestore |
-
-#### How It Was Fixed
-Client helpers and `firestore.rules` enforce strict regex prefix matching (`^eco-challenge-proofs/<userId>/...`) without `..`, validate stored URLs with `isSafeStoredUrl`, and constrain order updates to monotonic forward `paymentStatus` transitions while keeping `REFUNDED` terminal.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Cross-user `proofStoragePath` reaches `deleteEcoChallengeProofPhoto` (`src/firebase.ts:836`) or `firestore.rules:182` | Path prefix mismatch detected |
-| 2 | `match[1] !== currentUid` skips client deletion and `firestore.rules:182` denies document write; order updates with `existing().paymentStatus == 'REFUNDED'` fail `firestore.rules:471` & `489-492` | Rejected by client check & Firestore Rules |
-| 3 | Updated rules linted cleanly with `npx eslint firestore.rules` and deployed via `DeployRules` | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Storage proof paths remain confined to the authenticated owner's folder and order payment states cannot regress or reopen after refund.
-
----
-
-### 7. Authenticated AI Grounding Routes & Verified WebSocket Sessions
-
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Missing Route & WebSocket Authentication + Identity Spoofing |
-| Impact | High |
-| Affected File | `server.ts:357` / `server.ts:2166` / `src/components/GroundingPanels.tsx:170` |
-| Test Scenario | Sending an unauthenticated `POST /api/grounding/maps` or connecting cross-origin to `/ws/community` with `{"type":"JOIN_ROOM","userId":"victimUid"}` |
-
-#### How It Was Fixed
-`/api/grounding/maps` and `/api/grounding/search` now require verified Firebase ID tokens via `verifyRequestAuth(req)`. WebSocket upgrades on `/ws/community` enforce same-origin host checks, and `JOIN_ROOM` requires a verified Firebase token from which `meta.userId` is bound server-side (ignoring client-supplied user IDs on all relayed chat frames).
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Unauthenticated request hits `POST /api/grounding/maps` (`server.ts:358`) or cross-origin WS upgrade hits `httpServer.on('upgrade')` (`server.ts:2182`) | Auth / Origin gate reached |
-| 2 | `verifyRequestAuth(req)` returns `{ status: 'missing' }` -> HTTP `401`; mismatched WS `Origin` destroys socket before upgrade; `JOIN_ROOM` without valid token fails `verifyFirebaseIdToken` | Spoofed or unauthenticated access blocked |
-| 3 | Signed-in client requests pass `Bearer` token (`GroundingPanels.tsx:180`, `CommunityHubModal.tsx:537`, `SocialView.tsx:702`) | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Server-side Gemini API endpoints and real-time community chat frames reject unauthenticated callers and identity spoofing.
-
+**Fix Verified** - Storage path metadata in Firestore is strictly constrained to authorized owners' folders.

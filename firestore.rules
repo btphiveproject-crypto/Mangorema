@@ -481,7 +481,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
         && data.description is string && data.description.size() >= 3 && data.description.size() <= 600
         && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000 && isSafeStoredUrl(data.photoUrl)))
-        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() >= 3 && data.storagePath.size() <= 300 && !data.storagePath.matches('.*\\.\\..*')))
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() >= 3 && data.storagePath.size() <= 300 && data.storagePath.matches('^community-activities/' + data.userId + '/[a-zA-Z0-9_.\\-]+$') && !data.storagePath.matches('.*\\.\\..*')))
         && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500))
         && (!('elevationM' in data) || (data.elevationM is int && data.elevationM >= 0 && data.elevationM <= 10000))
         && data.visibility is string && data.visibility == 'PUBLIC'
@@ -1385,11 +1385,11 @@ service cloud.firestore {
         && data.depositStatus in ['HELD', 'RELEASED', 'PARTIAL_RETAINED']
         && (!('retainedAmount' in data) || (data.retainedAmount is number && data.retainedAmount >= 0 && data.retainedAmount <= data.depositAmount))
         && (!('pickupPhotoUrl' in data) || (data.pickupPhotoUrl is string && data.pickupPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.pickupPhotoUrl)))
-        && (!('pickupStoragePath' in data) || (data.pickupStoragePath is string && data.pickupStoragePath.size() <= 300 && data.pickupStoragePath.matches('^rental-inspections/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_.\\-]+$') && !data.pickupStoragePath.matches('.*\\.\\..*')))
+        && (!('pickupStoragePath' in data) || (data.pickupStoragePath is string && data.pickupStoragePath.size() <= 300 && data.pickupStoragePath.matches('^rental-inspections/(' + data.ownerUserId + '|' + data.renterUserId + ')/[a-zA-Z0-9_.\\-]+$') && !data.pickupStoragePath.matches('.*\\.\\..*')))
         && (!('pickupNotes' in data) || (data.pickupNotes is string && data.pickupNotes.size() <= 400))
         && (!('pickupAtLabel' in data) || (data.pickupAtLabel is string && data.pickupAtLabel.size() <= 64))
         && (!('returnPhotoUrl' in data) || (data.returnPhotoUrl is string && data.returnPhotoUrl.size() <= 1000 && isSafeStoredUrl(data.returnPhotoUrl)))
-        && (!('returnStoragePath' in data) || (data.returnStoragePath is string && data.returnStoragePath.size() <= 300 && data.returnStoragePath.matches('^rental-inspections/[a-zA-Z0-9_\\-]+/[a-zA-Z0-9_.\\-]+$') && !data.returnStoragePath.matches('.*\\.\\..*')))
+        && (!('returnStoragePath' in data) || (data.returnStoragePath is string && data.returnStoragePath.size() <= 300 && data.returnStoragePath.matches('^rental-inspections/(' + data.ownerUserId + '|' + data.renterUserId + ')/[a-zA-Z0-9_.\\-]+$') && !data.returnStoragePath.matches('.*\\.\\..*')))
         && (!('returnNotes' in data) || (data.returnNotes is string && data.returnNotes.size() <= 400))
         && (!('returnAtLabel' in data) || (data.returnAtLabel is string && data.returnAtLabel.size() <= 64))
         && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 400))

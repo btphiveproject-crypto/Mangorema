@@ -8,7 +8,12 @@ import type {
   FulfillmentStatus,
   MarketplaceVendorSplit,
 } from '../src/types.ts';
-import { isSafeExternalHttpsWebhook, sanitizePlainText, VALID_ID_RE } from './auth.ts';
+import {
+  IS_PRODUCTION,
+  isSafeExternalHttpsWebhook,
+  sanitizePlainText,
+  VALID_ID_RE,
+} from './auth.ts';
 
 export interface ServerCatalogEntry {
   id: string;
@@ -388,6 +393,8 @@ export function calculateAuthoritativeTotals(params: {
   const storeDeliveryFees: number[] = [];
   const lines: ComputedLineSplit[] = [];
   const appliedOfferIds: string[] = [];
+  const appliedOfferSet = new Set<string>();
+  const requestedQtyByRefId = new Map<string, number>();
 
   for (const item of items) {
     if (!item || typeof item.refId !== 'string') {
@@ -403,13 +410,18 @@ export function calculateAuthoritativeTotals(params: {
 
     const qty = Math.floor(Number(item.quantity));
     const remaining = getAvailableStock(catalogEntry);
-    if (!Number.isFinite(qty) || qty < 1 || qty > catalogEntry.maxQty) {
+    const cumulativeQty = (requestedQtyByRefId.get(catalogEntry.id) || 0) + qty;
+    if (
+      !Number.isFinite(qty) ||
+      qty < 1 ||
+      cumulativeQty > catalogEntry.maxQty
+    ) {
       return {
         ok: false,
         error: `Quantité demandée invalide pour "${catalogEntry.title}".`,
       };
     }
-    if (enforceStock && qty > remaining) {
+    if (enforceStock && cumulativeQty > remaining) {
       return {
         ok: false,
         error:
@@ -418,6 +430,7 @@ export function calculateAuthoritativeTotals(params: {
             : `Plus que ${remaining} unité(s) disponible(s) pour "${catalogEntry.title}".`,
       };
     }
+    requestedQtyByRefId.set(catalogEntry.id, cumulativeQty);
 
     if (item.fulfillmentMode === 'DELIVERY') {
       requiresDelivery = true;
@@ -451,7 +464,8 @@ export function calculateAuthoritativeTotals(params: {
         offer.recipientUserId !== buyerUid ||
         offer.listingId !== catalogEntry.id ||
         offer.status !== 'ACTIVE' ||
-        offer.expiresAtMs <= nowMs
+        offer.expiresAtMs <= nowMs ||
+        appliedOfferSet.has(offer.id)
       ) {
         return {
           ok: false,
@@ -459,6 +473,7 @@ export function calculateAuthoritativeTotals(params: {
         };
       }
       effectiveUnitPrice = offer.offerPrice;
+      appliedOfferSet.add(offer.id);
       appliedOfferIds.push(offer.id);
     }
 
@@ -727,6 +742,7 @@ export async function executeExternalPaymentBridge(params: {
         reference: localValidation.ussdPushRef,
       }),
       signal: AbortSignal.timeout(8000),
+      redirect: 'error',
     });
 
     if (!resp.ok) {
@@ -765,7 +781,7 @@ export async function executeExternalPaymentBridge(params: {
     };
   } catch (err) {
     console.warn(`[payment-gateway] Live ${params.method} bridge error:`, err);
-    if (process.env.NODE_ENV === 'production') {
+    if (IS_PRODUCTION) {
       return {
         ok: false,
         statusCode: 504,

@@ -23,8 +23,12 @@ import type {
 import {
   computeGuestOrderControlToken,
   createIpRateLimiter,
+  extractBearerToken,
+  fetchListingModerationFromFirestore,
+  fetchUserEcoPointsFromFirestore,
   getGeminiClient,
   hashOtpCode,
+  IS_PRODUCTION,
   isAdminUser,
   isSafeExternalHttpsWebhook,
   isSafeHttpUrl,
@@ -89,7 +93,7 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     if (
-      process.env.NODE_ENV === 'production' &&
+      IS_PRODUCTION &&
       (req.secure || req.headers['x-forwarded-proto'] === 'https')
     ) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -114,7 +118,14 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '256kb' }));
+  app.use(
+    express.json({
+      limit: '256kb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ ok: true, status: 'healthy' });
   });
@@ -398,15 +409,21 @@ async function startServer() {
         ? 'activity'
         : 'product';
 
-    if (
-      (kind === 'product' || kind === 'rental') &&
-      body.moderationStatus !== 'APPROVED' &&
-      !isAdminUser(authResult.user)
-    ) {
-      res.status(403).json({
-        error: 'Validation par un modérateur requise avant mise en ligne dans le catalogue.',
-      });
-      return;
+    if ((kind === 'product' || kind === 'rental') && !isAdminUser(authResult.user)) {
+      const idToken = extractBearerToken(req);
+      const remoteListing = idToken
+        ? await fetchListingModerationFromFirestore(listingId, idToken)
+        : null;
+      if (
+        !remoteListing?.exists ||
+        remoteListing.moderationStatus !== 'APPROVED' ||
+        remoteListing.ownerUserId !== authResult.user.uid
+      ) {
+        res.status(403).json({
+          error: 'Validation par un modérateur requise avant mise en ligne dans le catalogue.',
+        });
+        return;
+      }
     }
 
     const maxQty = Math.min(200, Math.max(0, Math.round(Number(body.stockOrCapacity ?? 10))));
@@ -648,6 +665,12 @@ async function startServer() {
       res.status(403).json({ error: 'Accès refusé sur cette offre.' });
       return;
     }
+    if (existing && existing.status !== 'ACTIVE') {
+      res.status(409).json({
+        error: 'Cette offre personnalisée a déjà été clôturée et ne peut plus être modifiée.',
+      });
+      return;
+    }
 
     const serverOffer: ServerStoreOffer = {
       id: offerId,
@@ -687,6 +710,10 @@ async function startServer() {
     const isRecipient = existing.recipientUserId === authResult.user.uid;
     if (!isOwner && !isRecipient && !isAdminUser(authResult.user)) {
       res.status(403).json({ error: 'Accès refusé.' });
+      return;
+    }
+    if (existing.status !== 'ACTIVE') {
+      res.status(409).json({ error: 'Cette offre a déjà été clôturée.' });
       return;
     }
     if (
@@ -815,15 +842,21 @@ async function startServer() {
 
       const rawPointsTierId =
         typeof body.redeemPointsTierId === 'string' ? body.redeemPointsTierId.trim() : '';
-      const rawAvailablePts =
-        typeof body.availableEcoPoints === 'number' && Number.isFinite(body.availableEcoPoints)
-          ? Math.max(0, Math.floor(body.availableEcoPoints))
-          : 0;
+      let verifiedEcoPoints = 0;
+      if (effectiveUserId !== 'guest' && rawPointsTierId) {
+        const idToken = extractBearerToken(req);
+        if (idToken) {
+          verifiedEcoPoints = await fetchUserEcoPointsFromFirestore(
+            effectiveUserId,
+            idToken,
+          );
+        }
+      }
       const pointsRedemption =
-        effectiveUserId !== 'guest' && rawPointsTierId
+        effectiveUserId !== 'guest' && rawPointsTierId && verifiedEcoPoints > 0
           ? computeDiscountForPointsTier({
               tierId: rawPointsTierId,
-              availablePoints: rawAvailablePts,
+              availablePoints: verifiedEcoPoints,
               eligibleSubtotalXaf: itemsSubtotal,
             })
           : { tier: null, discountXaf: 0, pointsToSpend: 0 };
@@ -1027,6 +1060,15 @@ async function startServer() {
       return;
     }
 
+    const adminCaller = authResult.status === 'ok' && isAdminUser(authResult.user);
+    if ((IS_PRODUCTION || record.gatewayMode === 'LIVE_GATEWAY') && !adminCaller) {
+      res.status(403).json({
+        error:
+          'La confirmation d’un paiement en attente doit être validée par l’opérateur (webhook signé).',
+      });
+      return;
+    }
+
     record.paymentStatus = 'CONFIRMED';
     record.fulfillmentStatus = 'CONFIRMED';
     store.updateOrderStatusAndFulfillments(record);
@@ -1042,10 +1084,14 @@ async function startServer() {
     }
     const sigHeader = req.headers['x-mangorema-signature'];
     const signature = typeof sigHeader === 'string' ? sigHeader.trim() : '';
-    const rawPayload = JSON.stringify(req.body || {});
+    const rawBodyBuf = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (!rawBodyBuf || rawBodyBuf.length === 0) {
+      res.status(400).json({ error: 'Corps webhook manquant.' });
+      return;
+    }
     const expectedSig = crypto
       .createHmac('sha256', PAYMENT_WEBHOOK_SECRET)
-      .update(rawPayload)
+      .update(rawBodyBuf)
       .digest('hex');
 
     const sigBuf = Buffer.from(signature, 'utf8');
@@ -1064,6 +1110,10 @@ async function startServer() {
       res.status(404).json({ error: 'Commande webhook introuvable.' });
       return;
     }
+    if (record.paymentStatus === 'REFUNDED') {
+      res.status(409).json({ error: 'Cette commande est déjà remboursée (état terminal).' });
+      return;
+    }
 
     if (status === 'CONFIRMED') {
       record.paymentStatus = 'CONFIRMED';
@@ -1073,6 +1123,25 @@ async function startServer() {
     } else if (status === 'FAILED' || status === 'REFUNDED') {
       record.paymentStatus = status;
       record.fulfillmentStatus = status === 'REFUNDED' ? 'REFUNDED' : 'CANCELLED';
+      if (status === 'REFUNDED') {
+        record.refundedAtLabel = new Date().toLocaleDateString('fr-FR', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        const orderFulfillments = store.getFulfillmentsForOrder(cleanOrderId);
+        for (const vf of orderFulfillments) {
+          store.restoreStockForItems(
+            vf.items.map((it) => ({
+              refId: it.refId,
+              kind: it.kind,
+              quantity: it.quantity,
+            })),
+          );
+        }
+      }
     } else {
       res.status(400).json({ error: 'Statut webhook non reconnu.' });
       return;
@@ -1198,8 +1267,10 @@ async function startServer() {
       });
       return;
     }
-    if (!authResult.user.emailVerified) {
-      res.status(403).json({ error: 'Adresse e-mail vérifiée requise.' });
+    if (!authResult.user.emailVerified || !isAdminUser(authResult.user)) {
+      res.status(403).json({
+        error: 'Seul un administrateur vérifié peut rembourser une commande archivée introuvable.',
+      });
       return;
     }
     if (!Array.isArray(items) || items.length === 0 || items.length > 30) {
@@ -1403,6 +1474,7 @@ async function startServer() {
             brand: 'MANGOREMA',
           }),
           signal: AbortSignal.timeout(8000),
+          redirect: 'error',
         });
         if (smsRes.ok) {
           res.json({
@@ -1419,7 +1491,7 @@ async function startServer() {
       }
     }
 
-    if (process.env.NODE_ENV === 'production') {
+    if (IS_PRODUCTION) {
       phoneOtpChallenges.delete(authResult.user.uid);
       res.status(503).json({
         error: 'Passerelle SMS non configurée en production (SMS_WEBHOOK_URL manquant).',

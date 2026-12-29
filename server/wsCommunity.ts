@@ -320,6 +320,16 @@ export function attachCommunityWebSocketServer(params: {
           const cleanNote = sanitizePlainText(loc.note, 240);
           if (cleanNote) snapshotItem.note = cleanNote;
 
+          if (liveTelemetry.size >= 500 && !liveTelemetry.has(locationId)) {
+            const cutoff = Date.now() - 12 * 60 * 60 * 1000;
+            for (const [k, v] of liveTelemetry.entries()) {
+              if (v.updatedAtMs < cutoff) liveTelemetry.delete(k);
+            }
+            if (liveTelemetry.size >= 500) {
+              const oldestKey = liveTelemetry.keys().next().value;
+              if (oldestKey) liveTelemetry.delete(oldestKey);
+            }
+          }
           liveTelemetry.set(locationId, snapshotItem);
 
           // Broadcast ONLY to verified superadmin sockets
@@ -364,10 +374,7 @@ export function attachCommunityWebSocketServer(params: {
           const cleanText = sanitizePlainText(msg.text, 500);
           if (!SHORT_ID_RE.test(msgId) || !cleanText) return;
 
-          const targetRoom =
-            typeof msg.roomId === 'string' && VALID_ROOMS.has(msg.roomId)
-              ? msg.roomId
-              : meta.roomId;
+          const targetRoom = meta.roomId;
 
           const safeUserId = meta.userId;
           const safeAuthorName = sanitizePlainText(msg.authorName, 80, meta.displayName);
@@ -390,10 +397,7 @@ export function attachCommunityWebSocketServer(params: {
             authorName: safeAuthorName,
             text: cleanText,
             createdAtLabel: safeCreatedAtLabel,
-            createdAtMs:
-              typeof msg.createdAtMs === 'number' && Number.isFinite(msg.createdAtMs)
-                ? msg.createdAtMs
-                : Date.now(),
+            createdAtMs: Date.now(),
           };
           if (safeAvatar) {
             sanitizedMessage.authorAvatar = safeAvatar;

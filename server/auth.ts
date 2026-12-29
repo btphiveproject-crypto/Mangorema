@@ -18,22 +18,36 @@ export const ADMIN_EMAIL = 'stephaneakagah@gmail.com';
 export const VALID_ID_RE = /^[a-zA-Z0-9_-]{3,128}$/;
 export const SHORT_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 export const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
+const CONTROL_CHARS_TEST_RE = /[\u0000-\u001F\u007F]/;
+
+export const IS_PRODUCTION =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.env.K_SERVICE || process.env.K_REVISION);
 
 export const PAYMENT_HMAC_SECRET =
   process.env.PAYMENT_HMAC_SECRET || crypto.randomBytes(32).toString('hex');
 export const PAYMENT_WEBHOOK_SECRET = (process.env.PAYMENT_WEBHOOK_SECRET || '').trim();
 
 let FIREBASE_PROJECT_ID = '';
+let FIRESTORE_DATABASE_ID = '(default)';
 try {
   const cfgRaw = fs.readFileSync(
     path.resolve(ROOT_DIR, 'firebase-applet-config.json'),
     'utf8',
   );
-  const parsedCfg = JSON.parse(cfgRaw) as { projectId?: string };
+  const parsedCfg = JSON.parse(cfgRaw) as {
+    projectId?: string;
+    firestoreDatabaseId?: string;
+  };
   FIREBASE_PROJECT_ID =
     typeof parsedCfg.projectId === 'string' ? parsedCfg.projectId.trim() : '';
+  FIRESTORE_DATABASE_ID =
+    typeof parsedCfg.firestoreDatabaseId === 'string' && parsedCfg.firestoreDatabaseId.trim()
+      ? parsedCfg.firestoreDatabaseId.trim()
+      : '(default)';
 } catch {
   FIREBASE_PROJECT_ID = '';
+  FIRESTORE_DATABASE_ID = '(default)';
 }
 
 export interface VerifiedFirebaseUser {
@@ -187,7 +201,7 @@ export function sanitizePlainText(
 export function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string') return false;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > 2048 || CONTROL_CHARS_RE.test(trimmed)) return false;
+  if (!trimmed || trimmed.length > 2048 || CONTROL_CHARS_TEST_RE.test(trimmed)) return false;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';
@@ -199,7 +213,7 @@ export function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
 export function isSafeStoredMediaUrl(rawUrl: unknown): string | undefined {
   if (typeof rawUrl !== 'string') return undefined;
   const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > 500 || CONTROL_CHARS_RE.test(trimmed)) return undefined;
+  if (!trimmed || trimmed.length > 500 || CONTROL_CHARS_TEST_RE.test(trimmed)) return undefined;
   if (
     trimmed.startsWith('/assets/') &&
     !trimmed.startsWith('//') &&
@@ -228,22 +242,106 @@ export function isSafeExternalHttpsWebhook(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (
+      !host ||
       host === 'localhost' ||
-      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::' ||
       host === '::1' ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata' ||
       host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.localhost') ||
+      /^0\./.test(host) ||
+      /^127\./.test(host) ||
       /^10\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
       /^192\.168\./.test(host) ||
       /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^::ffff:/i.test(host) ||
+      /^f[cd][0-9a-f]{2}:/i.test(host) ||
+      /^fe[89ab][0-9a-f]:/i.test(host)
     ) {
       return false;
     }
     return true;
   } catch {
     return false;
+  }
+}
+
+export function extractBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match && match[1] ? match[1].trim() : null;
+}
+
+export async function fetchUserEcoPointsFromFirestore(
+  uid: string,
+  idToken: string,
+): Promise<number> {
+  if (!FIREBASE_PROJECT_ID || !SHORT_ID_RE.test(uid) || !idToken) return 0;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/users/${encodeURIComponent(uid)}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!resp.ok) return 0;
+    const data = (await resp.json()) as {
+      fields?: {
+        ecoPoints?: { integerValue?: string; doubleValue?: number };
+      };
+    };
+    const field = data.fields?.ecoPoints;
+    if (!field) return 0;
+    const val =
+      typeof field.doubleValue === 'number'
+        ? field.doubleValue
+        : typeof field.integerValue === 'string'
+        ? Number(field.integerValue)
+        : 0;
+    return Number.isFinite(val) && val >= 0 ? Math.min(1_000_000, Math.floor(val)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function fetchListingModerationFromFirestore(
+  listingId: string,
+  idToken: string,
+): Promise<{ exists: boolean; moderationStatus?: string; ownerUserId?: string } | null> {
+  if (!FIREBASE_PROJECT_ID || !VALID_ID_RE.test(listingId) || !idToken) return null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIRESTORE_DATABASE_ID)}/documents/vendor_listings/${encodeURIComponent(listingId)}`;
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    });
+    if (resp.status === 404) return { exists: false };
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      fields?: {
+        moderationStatus?: { stringValue?: string };
+        ownerUserId?: { stringValue?: string };
+      };
+    };
+    return {
+      exists: true,
+      moderationStatus: data.fields?.moderationStatus?.stringValue,
+      ownerUserId: data.fields?.ownerUserId?.stringValue,
+    };
+  } catch {
+    return null;
   }
 }
 
